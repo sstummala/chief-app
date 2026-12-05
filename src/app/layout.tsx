@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
+import { ChiefNav } from '@/components/chief/ChiefNav';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -26,7 +27,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     >
       <body className="min-h-full">
         <ThemeProvider>
-          <main className="px-4 py-6 sm:px-6">{children}</main>
+          <main className="px-4 py-6 sm:px-6">
+            <ChiefNav />
+            {children}
+          </main>
           <Toaster />
         </ThemeProvider>
       </body>

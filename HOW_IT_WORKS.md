@@ -38,9 +38,13 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 ## 6. Current state
 
 - **Nightly plan (2026-12-05):** moved over from the case conference app's Schedule Builder, with the same email layouts and rules. New: it reads the master schedule, so each night's team fills in by itself (new residents join the roster with their class), shows who on that rotation is on vacation, and puts the weekend call from the call sheets into Friday's email with one click.
-- Coming next: start-of-rotation and weekly email templates, a conference prep tracker (Pre-Op, M&M, journal club), and evaluation tracking (weekly medical student evaluations, MedHub rotation and attending evaluations).
+- **Weekly and start-of-rotation emails (2026-12-05):** a new page builds both from the master schedule and the conference calendar. The weekly email lists that week's conferences, each service's team, who is on vacation and the weekend call. The start-of-rotation email welcomes the team for a block (a block starts when the team changes), with logistics, expectations, their conferences in that block and any vacation. GynOnc expectations start from her own "Gyn Onc Rotation Expectations" note; logistics and the other services' expectations are hers to fill in once, and the app keeps them. Every email can be edited before copying into Outlook. Her chief year starts January 2027, so these were written from her notes and her email rule (clean, professional but conversational, direct, bullets fine), not copied from a past email.
+- **Conferences (2026-12-05):** paste the coordinator's Pre-Op and M&M assignment email and every date through June is listed with who is on it ("(vacay)" is kept as on vacation). Journal club and anything else can be added by hand.
+- Coming next: prep checklists for each conference (Pre-Op, M&M, journal club), and evaluation tracking (weekly medical student evaluations, MedHub rotation and attending evaluations).
 
 ## 7. Open questions
+
+- When she has a real start-of-rotation or weekly email from a past chief, match its layout.
 
 - Should the app suggest the R2 backup plan (who covers beeper, antepartum or REI when someone is out)?
 - Should the app also run on the internet (Vercel) so it works from her phone? That needs a sign-in first.

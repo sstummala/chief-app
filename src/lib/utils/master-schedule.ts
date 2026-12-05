@@ -8,7 +8,7 @@
  *
  * Shape of the export this was built from (Jan–Jun 2027, sheet
  * "Rotations, Vacations"):
- *   • A row of week-start dates (Sundays), repeated above each class's block.
+ *   • A row of week-start dates (Mondays), repeated above each class's block.
  *   • One row per resident: name in column B, the rotation written once at the
  *     start of each block (merged cells), the name again at the end.
  *   • A "Vacations" row: each week column lists names, one per line.
@@ -44,7 +44,7 @@ export interface WeekendCall {
 export interface MasterSchedule {
   fileName: string;
   importedAt: string;
-  /** Week start dates (Sundays), YYYY-MM-DD, ascending. */
+  /** Week start dates (Mondays), YYYY-MM-DD, ascending. */
   weeks: string[];
   people: MasterPerson[];
   /** Week start → names on vacation that week (as written in the sheet). */
@@ -130,10 +130,10 @@ export function canonicalName(name: string, people: { name: string }[]): string 
 
 const text = (c: Cell) => (c === null || c === undefined ? '' : String(c).trim());
 
-/** Columns holding a date in this row, when there are at least five. */
+/** Columns holding a date in this row, when there are at least three. */
 function dateColumns(row: Cell[]): { col: number; date: Date }[] {
   const found = row.map((c, col) => ({ col, date: cellDate(c) })).filter((x): x is { col: number; date: Date } => !!x.date);
-  return found.length >= 5 ? found : [];
+  return found.length >= 3 ? found : [];
 }
 
 /** A row of block numbers 1, 2, 3 … — each class's block starts with one. */
@@ -170,7 +170,7 @@ export function parseRotationsGrid(grid: Grid): Pick<MasterSchedule, 'weeks' | '
 
     if (row.some((c) => /^vacations?$/i.test(text(c)))) {
       for (const { col, date } of weekCols) {
-        const names = text(row[col]).split(/\n|,/).map((s) => s.trim()).filter(Boolean);
+        const names = text(row[col]).split(/\n|,/).map((s) => s.trim()).filter((s) => s && !/^vacations?$/i.test(s));
         if (names.length) vacations[date] = names;
       }
       continue;

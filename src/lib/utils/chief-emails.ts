@@ -1,0 +1,203 @@
+/**
+ * The weekly email and the start-of-rotation email.
+ *
+ * Her rule for emails sent as her (2026-11-04): clean, professional but
+ * conversational, direct; bullets are fine. So both are short sections of
+ * bullets with a one-line greeting, built from the master schedule and the
+ * conference calendar, then edited in the app before sending.
+ *
+ * Her chief year starts January 2027, so there were no past emails of hers to
+ * copy (2026-12-05). The default rotation expectations for GynOnc are her own
+ * lines from her "Gyn Onc Rotation Expectations" note, shortened.
+ */
+
+import { teamOn, weekIndexOf, weekendCallFor, sameName, type MasterSchedule } from './master-schedule';
+import { eventLine, eventsBetween, type ConferenceEvent } from './conferences';
+import { STORAGE_KEYS } from './storage-keys';
+import type { ChiefService } from './team-sync';
+
+function addDays(dateIso: string, n: number): string {
+  const d = new Date(dateIso + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+const md = (iso: string) => {
+  const d = new Date(iso + 'T12:00:00Z');
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+};
+
+const longDay = (iso: string) =>
+  new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/** Monday of the week holding this date. */
+export function mondayOfIso(dateIso: string): string {
+  const d = new Date(dateIso + 'T12:00:00Z');
+  const back = (d.getUTCDay() + 6) % 7;
+  return addDays(dateIso, -back);
+}
+
+const bullets = (lines: string[]) => lines.map((l) => `- ${l}`).join('\n');
+
+export interface ChiefEmailSettings {
+  signOff: string;
+  /** Extra lines for the weekly email, e.g. "Evals due Friday". One per line. */
+  weeklyReminders: string;
+  /** Service name → expectations, one per line. */
+  expectations: Record<string, string>;
+  /** Service name → logistics (rounds time and place, pager, clinic), one per line. */
+  logistics: Record<string, string>;
+}
+
+export const DEFAULT_EXPECTATIONS: Record<string, string> = {
+  'UUMC GynOnc': [
+    'Know your patients: age; cancer type, grade and stage; treatment history and most recent treatment (chemo as "cycle # day # on date"); PMH, PSH, meds',
+    'Update the one-liner every day and come with a proposed plan',
+    'Round morning and evening (or at least touch base with the floor RN). Concerning page: go see the patient',
+    'Notes done before rounds, with only active problems; proofread daily',
+    'Before rolling: negative UPT, T&S, CBC with diff, BMP/CMP',
+    'Read about the case: why we are operating, steps, anatomy, likely complications. No more than 3 learners in the OR',
+    'No "zero coverage" days without approval from the rounding attending and program director',
+    'Clinic: come if you are not in the OR or seeing an inpatient or consult; notes done by the end of clinic; orient students',
+    'PA: Thursday afternoon coverage, robot assist, clinic and floor. Junior resident owns consults',
+  ].join('\n'),
+};
+
+export function defaultSettings(): ChiefEmailSettings {
+  return { signOff: 'Thanks,\nShilpa', weeklyReminders: '', expectations: { ...DEFAULT_EXPECTATIONS }, logistics: {} };
+}
+
+export function loadEmailSettings(): ChiefEmailSettings {
+  if (typeof window === 'undefined') return defaultSettings();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_SETTINGS);
+    if (!raw) return defaultSettings();
+    const saved = JSON.parse(raw) as Partial<ChiefEmailSettings>;
+    const d = defaultSettings();
+    return { ...d, ...saved, expectations: { ...d.expectations, ...saved.expectations }, logistics: { ...saved.logistics } };
+  } catch {
+    return defaultSettings();
+  }
+}
+
+export function saveEmailSettings(s: ChiefEmailSettings): void {
+  localStorage.setItem(STORAGE_KEYS.EMAIL_SETTINGS, JSON.stringify(s));
+}
+
+const lines = (s: string | undefined) => (s ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+
+// ── Weekly email ──────────────────────────────────────────────────────────────
+
+export interface WeeklyEmail { subject: string; body: string }
+
+export function weeklyEmail(
+  anyDayInWeek: string,
+  master: MasterSchedule | null,
+  services: ChiefService[],
+  conferences: ConferenceEvent[],
+  settings: ChiefEmailSettings,
+): WeeklyEmail {
+  const monday = mondayOfIso(anyDayInWeek);
+  const friday = addDays(monday, 4);
+  const sections: string[] = [`Hi all,\n\nHere's the week of ${longDay(monday)}.`];
+
+  const confs = eventsBetween(conferences, monday, addDays(monday, 6)).map(eventLine);
+  confs.push('Thu: didactics from 1230, forward pagers');
+  sections.push(`Conferences\n${bullets(confs)}`);
+
+  if (master && weekIndexOf(master, monday) >= 0) {
+    const teamLines = services.map((s) => {
+      const t = teamOn(master, monday, s.masterRotations);
+      return t && t.team.length ? `${s.name}: ${t.team.map((p) => `${p.name} (R${p.pgy})`).join(', ')}` : null;
+    }).filter((x): x is string => !!x);
+    if (teamLines.length) sections.push(`Teams\n${bullets(teamLines)}`);
+
+    const vac = master.vacations[master.weeks[weekIndexOf(master, monday)]] ?? [];
+    if (vac.length) sections.push(`Vacation this week\n${bullets([vac.join(', ')])}`);
+
+    const call = weekendCallFor(master, friday);
+    if (call) sections.push(`Weekend call (Fri ${md(call.friday)})\n${bullets(call.lines)}`);
+  }
+
+  const reminders = lines(settings.weeklyReminders);
+  if (reminders.length) sections.push(`Reminders\n${bullets(reminders)}`);
+
+  sections.push(settings.signOff.trim());
+  return { subject: `Week of ${longDay(monday)}`, body: sections.join('\n\n') };
+}
+
+// ── Start of rotation ─────────────────────────────────────────────────────────
+
+export interface RotationBlock {
+  start: string;
+  /** Last day (a Sunday). */
+  end: string;
+  team: { name: string; pgy: number }[];
+}
+
+/**
+ * A service's blocks: runs of weeks with the same team. A new block starts
+ * the week the team changes (residents rotate on different weeks, so a
+ * service can have several short blocks).
+ */
+export function blocksFor(master: MasterSchedule, service: ChiefService): RotationBlock[] {
+  const out: RotationBlock[] = [];
+  let key = '';
+  master.weeks.forEach((week, i) => {
+    const t = teamOn(master, addDays(week, 1), service.masterRotations);
+    // Vacation does not take someone off the team for the welcome email.
+    const team = master.people
+      .filter((p) => (p.rotations[i] ?? '') && t && [...t.team.map((x) => x.name), ...t.onVacation].includes(p.name))
+      .map((p) => ({ name: p.name, pgy: p.pgy }))
+      .sort((a, b) => b.pgy - a.pgy || a.name.localeCompare(b.name));
+    const k = team.map((p) => p.name).join('|');
+    const end = addDays(week, 6);
+    if (k && k === key) out[out.length - 1].end = end;
+    else if (k) out.push({ start: week, end, team });
+    key = k;
+  });
+  return out;
+}
+
+export function startOfRotationEmail(
+  block: RotationBlock,
+  service: ChiefService,
+  master: MasterSchedule | null,
+  conferences: ConferenceEvent[],
+  settings: ChiefEmailSettings,
+): WeeklyEmail {
+  const firstNames = block.team.map((p) => p.name).join(', ');
+  const start = block.start;
+  const sections: string[] = [
+    `Hi ${firstNames || 'team'},\n\nWelcome to ${service.name}! Here's what to know for ${longDay(start)} to ${longDay(block.end)}.`,
+  ];
+
+  const byLevel = [4, 3, 2, 1].map((l) => {
+    const n = block.team.filter((p) => p.pgy === l).map((p) => p.name);
+    return n.length ? `R${l}: ${n.join(', ')}` : null;
+  }).filter((x): x is string => !!x);
+  if (byLevel.length) sections.push(`Team\n${bullets(byLevel)}`);
+
+  const logistics = lines(settings.logistics[service.name]);
+  sections.push(`Logistics\n${bullets([...logistics, 'Thursday didactics from 1230: forward pagers (PA can cover)', 'Nightly assignments come by email the night before'])}`);
+
+  const exp = lines(settings.expectations[service.name]);
+  if (exp.length) sections.push(`Expectations\n${bullets(exp)}`);
+
+  const mine = eventsBetween(conferences, start, block.end).filter((e) =>
+    e.people.some((p) => block.team.some((t) => sameName(t.name, p.name))));
+  if (mine.length) sections.push(`Your conferences this block\n${bullets(mine.map(eventLine))}`);
+
+  if (master) {
+    const vac: string[] = [];
+    for (const [week, names] of Object.entries(master.vacations)) {
+      if (week < block.start || week > block.end) continue;
+      const on = names.filter((n) => block.team.some((t) => sameName(t.name, n)));
+      if (on.length) vac.push(`Week of ${longDay(week)}: ${on.join(', ')}`);
+    }
+    if (vac.length) sections.push(`Vacation during the block\n${bullets(vac)}`);
+  }
+
+  sections.push(`Reach out with any questions.\n\n${settings.signOff.trim()}`);
+  return { subject: `${service.name}: welcome, ${longDay(start)}–${longDay(block.end)}`, body: sections.join('\n\n') };
+}
