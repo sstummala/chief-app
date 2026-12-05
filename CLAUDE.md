@@ -1,0 +1,29 @@
+# CLAUDE.md
+
+Chief resident tools for the University of Utah OB/GYN residency. Single user (Shilpa), runs on her Mac.
+
+@AGENTS.md
+
+## Keep the running document current
+`HOW_IT_WORKS.md` is Shilpa's plain-language description of the app. When you add, change, retire or fix a feature, update section 6 "Current state" (and 7 "Open questions") and the "Last updated" date in the same change. Write for a clinician, not an engineer. Never put patient information in it.
+
+## Commands
+```bash
+npm run dev      # dev server on port 3001
+npm run check    # type check + lint errors + every unit test. Run before calling a change done.
+npm test         # unit tests (scripts/run-tests.mjs runs every src/**/__tests__/*.test.ts)
+npm run build && pm2 restart chief-app   # update the copy running on her Mac
+```
+
+## Rules
+- **No patient information, ever.** The app stores names of residents, attendings and students, rotation and call assignments, and procedure-only case lines. Conference patient lists stay in the case conference app (it de-identifies). The chief app tracks conference *tasks and deadlines* only.
+- Everything is localStorage. Keys are in `src/lib/utils/storage-keys.ts`. The four `obgyn-schedule-*` keys keep the case conference app's names so its backup file loads here unchanged (`backup.ts`).
+- Tests are plain `node:assert/strict` scripts. Test data must be made up — never commit the real master schedule.
+
+## Where things are
+- `src/app/page.tsx` — the nightly plan page: service tabs, date, master schedule strip, roster, planner.
+- `src/components/chief/NightlyPlanner.tsx`, `ScheduleBlockList.tsx`, `ScheduleRosterPanel.tsx` — moved from the case conference app (2026-12-05). Logic in `src/lib/utils/schedule-builder.ts` and `nightly-plan.ts` (rules and email layouts are documented at the top of `nightly-plan.ts`).
+- `src/lib/utils/master-schedule.ts` — reads the program's master schedule export. Classes are told apart by block-number rows (last block = R4, then R3; the first block holds R1 and R2, split by R2-only rotations: PAG, REI, Ante, R2 Float, IMC OB Days). The export's date row had the wrong year, so dates are forced to run forward. Call sheets are any sheet whose name ends in "Call". Names with small typos are matched (`sameName`).
+- `src/lib/utils/team-sync.ts` — services (tabs) and which master-schedule rotations staff each; who the planner offers for a day.
+- `src/app/api/schedule/extract-or-cases` — reads a photo of the OR board into procedure-only case lines (Claude, key from the browser's Settings or `ANTHROPIC_API_KEY`). There is no sign-in, so do not deploy this app to a public URL with a server-side key until auth is added.
+- `src/components/ui/` — shadcn primitives copied from the case conference app. Do not edit by hand.

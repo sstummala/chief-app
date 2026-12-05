@@ -1,0 +1,46 @@
+# How the chief app works
+
+_Last updated: 2026-12-05_
+
+Shilpa's plain-language description of the app. No patient information goes in this file.
+
+## 1. What it is for
+
+Cutting the chief's busy work: the nightly assignment email, start-of-rotation and weekly emails, conference preparation, and the evaluations she owes. Only Shilpa uses it for now.
+
+## 2. Where it runs
+
+On her Mac at http://localhost:3001 (the case conference app stays on 3000). Everything she enters is saved in that browser. "Download backup" in the ⋯ menu saves it to a file, and "Load backup" reads it back, including a backup from the case conference app.
+
+To start it the first time, from the app folder: copy `.env.local` from the case conference app (it holds the Claude key used to read OR board photos), then `npm install`, `npm run build`, and `pm2 start ecosystem.config.js`. After a code change: `npm run build && pm2 restart chief-app`.
+
+## 3. Where the information comes from
+
+- **Master schedule export (.xlsx)** from the program: rotation blocks, vacations, and the R4 and R2–R3 weekend call sheets. Load it from the ⋯ menu. When a new half-year comes out, load the new file.
+- **Her roster:** residents arrive from the master schedule with their class. Students and PAs, continuity clinic half days and regular days off are added by hand in the roster.
+- Nothing about patients is stored. OR case lines are procedures only, and photos of the OR board are read once and thrown away.
+
+## 4. Rules the nightly plan checks
+
+These are warnings, never blocks. She decides.
+- GynOnc OR needs an R3 or R4 plus a second learner. An R2 on GynOnc is flagged.
+- An R1 alone in a benign room is reminded that it's basic cases only.
+- Every pager service needs a holder.
+- People who are out, on their regular day off, at continuity clinic or double-booked are flagged.
+- Thursday didactics from 12:30, with pagers forwarded.
+- IHC: an R3 or R4 takes overnight onc PRN home call, and it should alternate nights.
+- Fairness: suggestions pick whoever has had the fewest OR, pager, clinic and overnight days in the last two weeks.
+
+## 5. The three services
+
+UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" rotation) and IHC / IMED Gyn ("IHC Gyn", including Gyn A and Gyn B). Plans saved under other names in the case conference app show up as extra tabs after a backup is loaded.
+
+## 6. Current state
+
+- **Nightly plan (2026-12-05):** moved over from the case conference app's Schedule Builder, with the same email layouts and rules. New: it reads the master schedule, so each night's team fills in by itself (new residents join the roster with their class), shows who on that rotation is on vacation, and puts the weekend call from the call sheets into Friday's email with one click.
+- Coming next: start-of-rotation and weekly email templates, a conference prep tracker (Pre-Op, M&M, journal club), and evaluation tracking (weekly medical student evaluations, MedHub rotation and attending evaluations).
+
+## 7. Open questions
+
+- Should the app suggest the R2 backup plan (who covers beeper, antepartum or REI when someone is out)?
+- Should the app also run on the internet (Vercel) so it works from her phone? That needs a sign-in first.

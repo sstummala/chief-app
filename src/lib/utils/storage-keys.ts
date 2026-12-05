@@ -1,0 +1,19 @@
+/**
+ * Every localStorage key the chief app uses.
+ *
+ * The four schedule keys are the same names the case conference app uses, so a
+ * backup file from that app can be loaded here unchanged (see backup.ts).
+ */
+export const STORAGE_KEYS = {
+  // Nightly plan (moved from the case conference app's Schedule Builder)
+  SCHEDULE_RESIDENTS:        'obgyn-schedule-residents-v1',
+  SCHEDULE_ROTATION_CONFIGS: 'obgyn-schedule-rotation-configs-v1',
+  SCHEDULE_WEEKS:            'obgyn-schedule-weeks-v1',
+  SCHEDULE_UNAVAILABILITY:   'obgyn-schedule-unavailability-v1',
+
+  // Chief app
+  MASTER_SCHEDULE:           'chief-master-schedule-v1',
+  SELECTED_SERVICE:          'chief-selected-service-v1',
+} as const;
+
+export type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];

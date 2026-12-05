@@ -1,0 +1,505 @@
+/**
+ * The nightly plan: one day's assignments, written the night before and sent
+ * as an email. Built on the 'onc-daily' DayPlan in schedule-builder.ts.
+ *
+ * Everything here is a suggestion or a warning, never a block — the chief
+ * decides. Rules come from Shilpa (2026-10-19):
+ *   • GynOnc OR: at least a PGY3 or PGY4 plus a second learner (PGY1 or student).
+ *     PGY2s are usually not on GynOnc cases.
+ *   • PGY1s on their own take only basic benign cases (basic hysteroscopy,
+ *     basic laparoscopy, robot bedside assist).
+ *   • Someone holds each service's pager at all times; the R3 is default first call.
+ *   • Didactics every Thursday from 12:30 (pagers forwarded).
+ *   • IHC: an R3/R4 takes overnight onc PRN home call, alternating nights.
+ *   • Built-in continuity clinic half days and regular days off are respected.
+ *
+ * Two email layouts, matching the emails she shared:
+ *   • 'sections' — UUMC GynOnc and Beeper: Rounds / Conference / Clinic / Pager
+ *     / OR rooms with cases / call.
+ *   • 'by-person' — IHC: rounding per service with census, one line per person
+ *     listing their day, ORs grouped by hospital, then the call lines.
+ * Case lines are procedures only. Patient names never go in the app.
+ */
+
+import {
+  loadWeekSchedule, mondayOf, previousWorkdays, unavailableResidentIdsOn, emptyDayPlan, personTag,
+  type DayPlan, type AssignmentBlock, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
+  type RotationScheduleConfig, type ServiceDay,
+} from './schedule-builder';
+
+export const DIDACTICS_LINE = 'Afternoon didactics, forward pagers at 1230';
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function weekdayOf(dateIso: string): number {
+  return new Date(dateIso + 'T12:00:00').getDay();
+}
+
+export function weekdayName(dateIso: string): string {
+  return WEEKDAY_NAMES[weekdayOf(dateIso)];
+}
+
+export function servicesOf(config: Pick<RotationScheduleConfig, 'services'>): string[] {
+  return config.services?.length ? config.services : ['Onc'];
+}
+
+export function pagerServicesOf(config: Pick<RotationScheduleConfig, 'services' | 'pagers'>): string[] {
+  return config.pagers ?? servicesOf(config);
+}
+
+const isOncService = (name: string) => /onc/i.test(name);
+
+/** The saved plan for a date (empty when nothing is saved yet). */
+export function planFor(rotationName: string, dateIso: string): DayPlan {
+  return loadWeekSchedule(rotationName, mondayOf(dateIso)).dayPlans?.[dateIso] ?? emptyDayPlan();
+}
+
+export function serviceDay(plan: DayPlan, service: string): ServiceDay {
+  return plan.services?.[service] ?? {};
+}
+
+/** Which service an OR block belongs to: its own setting, else the rotation's first service. */
+export function blockService(block: AssignmentBlock, config: Pick<RotationScheduleConfig, 'services'>): string {
+  return block.service || servicesOf(config)[0];
+}
+
+export function isEmptyPlan(p: DayPlan): boolean {
+  const svc = Object.values(p.services ?? {});
+  return p.or.length === 0 && p.clinic.length === 0 && !p.overnightId && !p.roundingAttending
+    && svc.every((s) => !s.pagerId && !s.attending && !s.time && !(s.teamIds?.length));
+}
+
+// ── Who is doing what ────────────────────────────────────────────────────────
+
+const isResident = (r: ScheduleResident) => !r.role || r.role === 'resident';
+const isSenior = (r: ScheduleResident) => isResident(r) && r.pgyLevel >= 3;
+const isJuniorLearner = (r: ScheduleResident) => r.role === 'student' || (isResident(r) && r.pgyLevel === 1);
+
+function idsIn(blocks: AssignmentBlock[]): Set<string> {
+  return new Set(blocks.flatMap((b) => b.residentIds));
+}
+
+function mentions(text: string | undefined, r: ScheduleResident): boolean {
+  if (!text) return false;
+  const last = r.name.trim().split(/\s+/).pop() ?? r.name;
+  return text.toLowerCase().includes(last.toLowerCase());
+}
+
+function pagerHolders(plan: DayPlan): string[] {
+  return Object.values(plan.services ?? {}).map((s) => s.pagerId).filter((id): id is string => !!id);
+}
+
+// ── Fairness ─────────────────────────────────────────────────────────────────
+
+export interface Tally { or: number; clinic: number; pager: number; night: number; days: number }
+
+/**
+ * Per person over the last `workdays` weekdays before `dateIso`: OR days,
+ * clinic days, pager days (any service) and overnight PRN nights, from the
+ * saved plans. `days` is how many of those weekdays had a saved plan at all.
+ */
+export function tallyRecent(
+  rotationName: string,
+  dateIso: string,
+  residents: ScheduleResident[],
+  workdays = 10,
+): Map<string, Tally> {
+  const tally = new Map<string, Tally>(residents.map((r) => [r.id, { or: 0, clinic: 0, pager: 0, night: 0, days: 0 }]));
+  for (const day of previousWorkdays(dateIso, workdays)) {
+    const plan = planFor(rotationName, day);
+    const planned = !isEmptyPlan(plan);
+    const inOr = idsIn(plan.or);
+    const inClinic = idsIn(plan.clinic);
+    const pagers = pagerHolders(plan);
+    for (const r of residents) {
+      const t = tally.get(r.id)!;
+      if (planned) t.days += 1;
+      if (inOr.has(r.id)) t.or += 1;
+      if (inClinic.has(r.id)) t.clinic += 1;
+      if (pagers.includes(r.id)) t.pager += 1;
+      if (plan.overnightId === r.id) t.night += 1;
+    }
+  }
+  return tally;
+}
+
+// ── Availability ─────────────────────────────────────────────────────────────
+
+/** Why someone can't take a new assignment on this day, or null when they can. */
+export function unavailableReason(
+  r: ScheduleResident,
+  dateIso: string,
+  unavailability: UnavailabilityStore,
+): string | null {
+  if (unavailableResidentIdsOn(unavailability, dateIso).has(r.id)) return 'marked out';
+  if (r.offWeekdays?.includes(weekdayOf(dateIso))) return `off ${weekdayName(dateIso)}s`;
+  return null;
+}
+
+// ── Suggestions ──────────────────────────────────────────────────────────────
+
+function fewest(people: ScheduleResident[], score: (r: ScheduleResident) => number): ScheduleResident | null {
+  if (people.length === 0) return null;
+  return people.reduce((best, r) => (score(r) < score(best) ? r : best));
+}
+
+/**
+ * Pager holder for one service: a resident who is in, preferably not in the
+ * OR, not in continuity clinic that day and not already holding another
+ * pager, with the fewest recent pager days. GynOnc ties go R3 (default first
+ * call), then R4, then R2; benign pagers go to the R2, then the R1, then seniors.
+ */
+export function suggestPager(
+  plan: DayPlan,
+  service: string,
+  dateIso: string,
+  residents: ScheduleResident[],
+  unavailability: UnavailabilityStore,
+  tally: Map<string, Tally>,
+): ScheduleResident | null {
+  const otherPagers = new Set(Object.entries(plan.services ?? {}).filter(([k]) => k !== service).map(([, s]) => s.pagerId));
+  const onc = isOncService(service);
+  const pool = residents.filter((r) => isResident(r) && (onc ? r.pgyLevel >= 2 : true)
+    && !unavailableReason(r, dateIso, unavailability) && !otherPagers.has(r.id));
+  const inOr = idsIn(plan.or);
+  const notOperating = pool.filter((r) => !inOr.has(r.id));
+  const candidates = notOperating.length > 0 ? notOperating : pool;
+  const order = onc ? [3, 4, 2] : [2, 1, 3, 4];
+  const rank = (r: ScheduleResident) => order.indexOf(r.pgyLevel) + (r.continuity?.weekday === weekdayOf(dateIso) ? 5 : 0);
+  return fewest(candidates, (r) => (tally.get(r.id)?.pager ?? 0) * 10 + rank(r));
+}
+
+/**
+ * A team for one OR block. GynOnc rooms get a senior (R3/R4) plus a second
+ * learner (R1 or student); other rooms get the free resident with the fewest
+ * recent OR days plus a student when one is free. People already in clinic,
+ * another OR, out, or on their continuity half day are skipped.
+ */
+export function suggestOrTeam(
+  plan: DayPlan,
+  blockId: string,
+  config: Pick<RotationScheduleConfig, 'services'>,
+  dateIso: string,
+  residents: ScheduleResident[],
+  unavailability: UnavailabilityStore,
+  tally: Map<string, Tally>,
+): string[] {
+  const block = plan.or.find((b) => b.id === blockId);
+  const busy = new Set([
+    ...idsIn(plan.clinic),
+    ...plan.or.filter((b) => b.id !== blockId).flatMap((b) => b.residentIds),
+  ]);
+  const weekday = weekdayOf(dateIso);
+  const free = residents.filter((r) =>
+    !busy.has(r.id) && !unavailableReason(r, dateIso, unavailability) && r.continuity?.weekday !== weekday);
+  const orDays = (r: ScheduleResident) => tally.get(r.id)?.or ?? 0;
+
+  if (block && isOncService(blockService(block, config))) {
+    const lead = fewest(free.filter(isSenior), orDays);
+    const second = fewest(free.filter((r) => isJuniorLearner(r) && r.id !== lead?.id), orDays);
+    return [lead, second].filter((r): r is ScheduleResident => !!r).map((r) => r.id);
+  }
+  const lead = fewest(free.filter(isResident), orDays);
+  const student = fewest(free.filter((r) => r.role === 'student'), orDays);
+  return [lead, student].filter((r): r is ScheduleResident => !!r).map((r) => r.id);
+}
+
+/**
+ * Overnight onc PRN (IHC): an R3/R4 who is in, preferring whoever did not take
+ * last night, then the fewest recent nights.
+ */
+export function suggestOvernight(
+  rotationName: string,
+  dateIso: string,
+  residents: ScheduleResident[],
+  unavailability: UnavailabilityStore,
+  tally: Map<string, Tally>,
+): ScheduleResident | null {
+  const lastNight = planFor(rotationName, previousWorkdays(dateIso, 1)[0]).overnightId;
+  const pool = residents.filter((r) => isSenior(r) && !unavailableReason(r, dateIso, unavailability));
+  return fewest(pool, (r) => (r.id === lastNight ? 100 : 0) + (tally.get(r.id)?.night ?? 0));
+}
+
+/**
+ * Tomorrow, started from the last saved day: same rounding attendings, places,
+ * times and teams; same clinic and OR blocks (attending, room, people). Cases,
+ * pagers and the overnight are left empty because they change every day.
+ */
+export function startFrom(prev: DayPlan): DayPlan {
+  const services: Record<string, ServiceDay> = {};
+  for (const [k, s] of Object.entries(prev.services ?? {})) {
+    services[k] = { attending: s.attending, time: s.time, location: s.location, teamIds: s.teamIds };
+  }
+  return {
+    ...emptyDayPlan(),
+    services,
+    roundsNote: prev.roundsNote,
+    clinic: prev.clinic.map((b) => ({ ...b, id: crypto.randomUUID() })),
+    or: prev.or.map((b) => ({ ...b, id: crypto.randomUUID(), cases: [] })),
+  };
+}
+
+// ── Checks ───────────────────────────────────────────────────────────────────
+
+export interface PlanCheck { level: 'warn' | 'info'; text: string }
+
+export function checkDay(
+  plan: DayPlan,
+  config: Pick<RotationScheduleConfig, 'services' | 'pagers' | 'overnight'>,
+  dateIso: string,
+  residents: ScheduleResident[],
+  unavailability: UnavailabilityStore,
+): PlanCheck[] {
+  const checks: PlanCheck[] = [];
+  const byId = new Map(residents.map((r) => [r.id, r]));
+  const weekday = weekdayOf(dateIso);
+  const people = (ids: string[]) => ids.map((id) => byId.get(id)).filter((r): r is ScheduleResident => !!r);
+
+  for (const svc of pagerServicesOf(config)) {
+    if (!serviceDay(plan, svc).pagerId) checks.push({ level: 'warn', text: `No one is holding the ${svc} pager.` });
+  }
+  if (config.overnight && !plan.overnightId) checks.push({ level: 'warn', text: 'No R3/R4 on overnight onc PRN.' });
+
+  for (const block of plan.or) {
+    const team = people(block.residentIds);
+    const name = block.label || 'An OR';
+    const onc = isOncService(blockService(block, config));
+    if (team.length === 0) { checks.push({ level: 'warn', text: `${name} has no one assigned.` }); continue; }
+    if (onc) {
+      if (!team.some(isSenior)) checks.push({ level: 'warn', text: `${name} has no R3 or R4.` });
+      else if (team.length < 2) checks.push({ level: 'warn', text: `${name} has only one person (usual minimum is a senior plus an R1 or student).` });
+      for (const r of team) {
+        if (isResident(r) && r.pgyLevel === 2) checks.push({ level: 'info', text: `${r.name} (R2) is on ${name}; R2s usually aren't on GynOnc cases.` });
+      }
+    } else {
+      const residentsHere = team.filter(isResident);
+      if (residentsHere.length > 0 && residentsHere.every((r) => r.pgyLevel === 1)) {
+        checks.push({ level: 'info', text: `${name} has only an R1. Fine for basic hysteroscopy, basic laparoscopy or robot bedside assist — check the case list.` });
+      }
+    }
+  }
+
+  // Double-booked or unavailable people.
+  const placements = new Map<string, string[]>();
+  for (const b of [...plan.or, ...plan.clinic]) {
+    for (const id of b.residentIds) placements.set(id, [...(placements.get(id) ?? []), b.label || 'a block']);
+  }
+  for (const [id, where] of placements) {
+    const r = byId.get(id);
+    if (!r) continue;
+    const noted = [...plan.or, ...plan.clinic].some((b) => b.residentIds.includes(id) && b.note) || !!plan.personNotes?.[id];
+    if (where.length > 1 && !noted) checks.push({ level: 'info', text: `${r.name} is in ${where.join(' and ')}. Add a note (e.g. "AM only") if that's a split day.` });
+    const why = unavailableReason(r, dateIso, unavailability);
+    if (why) checks.push({ level: 'warn', text: `${r.name} is assigned but ${why}.` });
+  }
+  for (const [svc, s] of Object.entries(plan.services ?? {})) {
+    const holder = s.pagerId ? byId.get(s.pagerId) : undefined;
+    const why = holder && unavailableReason(holder, dateIso, unavailability);
+    if (holder && why) checks.push({ level: 'warn', text: `${holder.name} holds the ${svc} pager but is ${why}.` });
+  }
+
+  // Built-in continuity clinic.
+  for (const r of residents) {
+    if (r.continuity?.weekday !== weekday) continue;
+    const listed = mentions(plan.conference, r) || plan.clinic.some((b) => b.residentIds.includes(r.id)) || !!plan.personNotes?.[r.id];
+    if (!listed) checks.push({ level: 'info', text: `${r.name} has ${r.continuity.half} continuity clinic on ${weekdayName(dateIso)}s. Add it to clinic or their note.` });
+  }
+
+  // Thursday didactics.
+  if (weekday === 4 && !/didactic/i.test(plan.conference ?? '')) {
+    const pa = residents.find((r) => r.role === 'pa');
+    checks.push({
+      level: 'info',
+      text: `Thursday: didactics from 1230 aren't on the plan yet. Pagers get forwarded${pa ? ` (${pa.name} can cover)` : ''}.`,
+    });
+  }
+
+  return checks;
+}
+
+// ── Email ────────────────────────────────────────────────────────────────────
+
+function names(ids: string[] | undefined, byId: Map<string, ScheduleResident>): string {
+  return (ids ?? []).map((id) => byId.get(id)?.name).filter(Boolean).join(', ');
+}
+
+function pagerLine(s: ServiceDay, byId: Map<string, ScheduleResident>): string {
+  const holder = s.pagerId ? byId.get(s.pagerId)?.name : undefined;
+  const backup = s.pagerBackupId ? byId.get(s.pagerBackupId)?.name : undefined;
+  return [holder ?? 'TBD', s.pagerNote?.trim()].filter(Boolean).join(' ') + (backup ? `; ${backup} backup` : '');
+}
+
+function orBlockLines(b: AssignmentBlock, byId: Map<string, ScheduleResident>, indent: string): string[] {
+  const who = names(b.residentIds, byId) || 'Unassigned';
+  const out = [`${indent}${[b.label, b.room].filter((x) => x?.trim()).join(' ')}: ${who}${b.note ? ` (${b.note})` : ''}`];
+  for (const c of b.cases ?? []) if (c.trim()) out.push(`${indent}  ${c.trim()}`);
+  return out;
+}
+
+function callLines(dateIso: string, header: WeekHeader, overnightName?: string): string[] {
+  const weekday = weekdayOf(dateIso);
+  const out: string[] = [];
+  for (const row of header.onCall ?? []) {
+    const who = row.byDay?.[weekday]?.trim();
+    if (row.label.trim() && who) out.push(`${row.label.trim()} on call: ${who}`);
+  }
+  if (overnightName) out.push(`Overnight onc PRN: ${overnightName}`);
+  if (header.nights?.trim()) out.push(`Gyn Nights: ${header.nights.trim()}`);
+  if (header.vacation?.trim()) out.push(`Coverage: ${header.vacation.trim()}`);
+  if (weekday === 5 && header.weekendCall?.trim()) out.push('', 'Weekend call:', header.weekendCall.trim());
+  return out;
+}
+
+function dateHeading(dateIso: string): string {
+  const [, m, d] = dateIso.split('-');
+  return `${weekdayName(dateIso)} ${Number(m)}/${Number(d)}`;
+}
+
+/** The nightly email for one day, laid out like the team's current emails. */
+export function formatNightEmail(
+  plan: DayPlan,
+  config: Pick<RotationScheduleConfig, 'services' | 'pagers' | 'emailStyle' | 'overnight'>,
+  dateIso: string,
+  residents: ScheduleResident[],
+  header: WeekHeader = {},
+  unavailability: UnavailabilityStore = {},
+): string {
+  return config.emailStyle === 'by-person'
+    ? formatByPerson(plan, config, dateIso, residents, header, unavailability)
+    : formatSections(plan, config, dateIso, residents, header);
+}
+
+/** UUMC GynOnc / Beeper layout. */
+function formatSections(
+  plan: DayPlan,
+  config: Pick<RotationScheduleConfig, 'services' | 'pagers'>,
+  dateIso: string,
+  residents: ScheduleResident[],
+  header: WeekHeader,
+): string {
+  const byId = new Map(residents.map((r) => [r.id, r]));
+  const services = servicesOf(config);
+  const multi = services.length > 1;
+  const lines: string[] = [dateHeading(dateIso)];
+
+  for (const svc of services) {
+    const s = serviceDay(plan, svc);
+    const attending = s.attending || (svc === services[0] ? plan.roundingAttending || header.roundingByWeekday?.[weekdayOf(dateIso)] : undefined);
+    const team = names(s.teamIds, byId);
+    const rounds = [
+      team && `(${team})`,
+      attending && `w/ ${attending}`,
+      s.time && `at ${s.time}`,
+      s.location && `in ${s.location}`,
+    ].filter(Boolean).join(' ');
+    if (rounds || s.census) lines.push(`Rounds${multi ? ` (${svc})` : ''}: ${rounds}${s.census ? ` — ${s.census}` : ''}`);
+  }
+  if (plan.roundsNote?.trim()) lines.push(plan.roundsNote.trim());
+  if (plan.preRounding?.trim()) lines.push(...plan.preRounding.trim().split('\n').map((l) => l.trim()).filter(Boolean));
+
+  lines.push('', `Conference: ${plan.conference?.trim() || 'None'}`);
+  lines.push('Clinic:' + (plan.clinic.length === 0 ? ' None' : ''));
+  for (const b of plan.clinic) lines.push(`  ${b.label}: ${names(b.residentIds, byId) || 'No resident/student'}${b.note ? ` (${b.note})` : ''}`);
+
+  for (const svc of pagerServicesOf(config)) {
+    lines.push(`Pager${pagerServicesOf(config).length > 1 ? ` (${svc})` : ''}: ${pagerLine(serviceDay(plan, svc), byId)}`);
+  }
+  if (plan.floorConsults?.trim()) lines.push(`Floor/consults: ${plan.floorConsults.trim()}`);
+
+  lines.push('', 'OR:' + (plan.or.length === 0 ? ' None' : ''));
+  for (const b of plan.or) lines.push(...orBlockLines(b, byId, '  '));
+
+  const notes = Object.entries(plan.personNotes ?? {}).filter(([id, n]) => byId.has(id) && n.trim());
+  if (notes.length > 0) lines.push('', ...notes.map(([id, n]) => `${byId.get(id)!.name}: ${n.trim()}`));
+
+  const call = callLines(dateIso, header);
+  if (call.length > 0) lines.push('', ...call);
+  if (plan.extraNote?.trim()) lines.push('', plan.extraNote.trim());
+  if (header.signOff?.trim()) lines.push('', header.signOff.trim());
+  return lines.join('\n');
+}
+
+/** One person's day as a short list, e.g. "Onc rounding/pager, Straubhar OR". */
+export function dutiesFor(
+  r: ScheduleResident,
+  plan: DayPlan,
+  services: string[],
+  dateIso: string,
+  unavailability: UnavailabilityStore,
+): string[] {
+  const out: string[] = [];
+  const why = unavailableReason(r, dateIso, unavailability);
+  if (why) out.push(why === 'marked out' ? 'out' : why);
+  for (const svc of services) {
+    const s = serviceDay(plan, svc);
+    const rounds = s.teamIds?.includes(r.id);
+    const pager = s.pagerId === r.id;
+    if (rounds && pager) out.push(`${svc} rounding/pager`);
+    else if (rounds) out.push(`${svc} rounding`);
+    else if (pager) out.push(`${svc} pager`);
+    if (s.pagerBackupId === r.id) out.push(`${svc} pager backup`);
+  }
+  for (const b of [...plan.clinic, ...plan.or]) if (b.residentIds.includes(r.id)) out.push(b.label || 'OR');
+  if (plan.overnightId === r.id) out.push('overnight onc PRN');
+  const note = plan.personNotes?.[r.id]?.trim();
+  if (note) out.push(note);
+  return out;
+}
+
+/** IHC layout. */
+function formatByPerson(
+  plan: DayPlan,
+  config: Pick<RotationScheduleConfig, 'services' | 'pagers'>,
+  dateIso: string,
+  residents: ScheduleResident[],
+  header: WeekHeader,
+  unavailability: UnavailabilityStore,
+): string {
+  const byId = new Map(residents.map((r) => [r.id, r]));
+  const services = servicesOf(config);
+  const lines: string[] = [dateHeading(dateIso)];
+  const roundingAt = lines.push('Rounding:') - 1;
+
+  for (const svc of services) {
+    const s = serviceDay(plan, svc);
+    const attending = s.attending || (svc === services[0] ? plan.roundingAttending || header.roundingByWeekday?.[weekdayOf(dateIso)] : undefined);
+    const inside = [attending, names(s.teamIds, byId)].filter(Boolean).join('; ');
+    const when = [s.time && `at ${s.time}`, s.location && `in ${s.location}`].filter(Boolean).join(' ');
+    if (!inside && !when && !s.census) continue;
+    lines.push(`  ${svc}${inside ? ` (${inside})` : ''}${when ? ` ${when}` : ''}${s.census ? `: ${s.census}` : ''}`);
+  }
+  if (lines.length === roundingAt + 1) lines.pop(); // no service has rounding info yet
+  if (plan.roundsNote?.trim()) lines.push(plan.roundsNote.trim());
+
+  if (plan.conference?.trim()) lines.push('', `Conference: ${plan.conference.trim()}`);
+  lines.push('', 'Clinic:' + (plan.clinic.length === 0 ? ' None' : ''));
+  for (const b of plan.clinic) lines.push(`  ${b.label}: ${names(b.residentIds, byId) || 'No resident/student'}${b.note ? ` (${b.note})` : ''}`);
+
+  lines.push('');
+  const order = [...residents].sort((a, b) => (b.role === 'resident' || !b.role ? b.pgyLevel : 0) - (a.role === 'resident' || !a.role ? a.pgyLevel : 0));
+  for (const r of order) {
+    const d = dutiesFor(r, plan, services, dateIso, unavailability);
+    if (d.length === 0) continue;
+    lines.push(`${personTag(r)}: ${r.name} - ${d.join(', ')}`);
+  }
+
+  // ORs grouped by hospital heading.
+  const sites = [...new Set(plan.or.map((b) => b.site?.trim() || ''))];
+  for (const site of sites) {
+    lines.push('', `${site ? `${site} ` : ''}OR:`);
+    for (const b of plan.or.filter((x) => (x.site?.trim() || '') === site)) lines.push(...orBlockLines(b, byId, '  '));
+  }
+
+  const onc = serviceDay(plan, services[0]);
+  const overnight = plan.overnightId ? byId.get(plan.overnightId)?.name : undefined;
+  const call = [
+    ...(onc.attending || header.roundingByWeekday?.[weekdayOf(dateIso)]
+      ? [`${services[0]} attending rounding: ${onc.attending || header.roundingByWeekday?.[weekdayOf(dateIso)]}`]
+      : []),
+    ...callLines(dateIso, header, overnight),
+  ];
+  if (call.length > 0) lines.push('', ...call);
+  if (plan.extraNote?.trim()) lines.push('', plan.extraNote.trim());
+  if (header.signOff?.trim()) lines.push('', header.signOff.trim());
+  return lines.join('\n');
+}
