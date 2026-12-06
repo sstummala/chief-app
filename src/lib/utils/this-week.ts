@@ -6,6 +6,7 @@
  *   • emails to send: the weekly email (due the Friday before each week on the
  *     master schedule, dropped once the week starts) and
  *     each start-of-rotation email (due 3 days before the block, on a workday)
+ *   • her own to-dos and follow-ups with people (todos.ts)
  * Items are due in the next 7 days or overdue by up to 14 days; the next 7
  * days after that are shown as "Coming up".
  */
@@ -18,6 +19,7 @@ import { blocksFor, startOfRotationEmail, weeklyEmail, type ChiefEmailSettings }
 import { evalsDue } from './evaluations';
 import type { ChiefService } from './team-sync';
 import { STORAGE_KEYS } from './storage-keys';
+import type { Todo } from './todos';
 
 function addDays(dateIso: string, n: number): string {
   const d = new Date(dateIso + 'T12:00:00Z');
@@ -30,7 +32,7 @@ const md = (iso: string) => {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
 };
 
-export type TodoSource = 'conference' | 'eval' | 'email';
+export type TodoSource = 'conference' | 'eval' | 'email' | 'todo';
 
 export interface TodoItem {
   key: string;
@@ -40,6 +42,8 @@ export interface TodoItem {
   done: boolean;
   /** For emails: the text to copy. */
   email?: { subject: string; body: string };
+  /** For her own to-dos: who it is a follow-up with. */
+  person?: string;
 }
 
 /** Ticks for evals and emails. Conference steps keep their own ticks (PrepDone). */
@@ -57,6 +61,7 @@ export interface WeekInput {
   todoDone: TodoDone;
   services: ChiefService[];
   emailSettings: ChiefEmailSettings;
+  todos: Todo[];
 }
 
 function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
@@ -113,12 +118,22 @@ function nextMonday(dateIso: string): string {
   return addDays(dateIso, ((8 - day) % 7) || 7);
 }
 
-/** `now`: overdue (up to 14 days) or due in the next 7 days. `comingUp`: the 7 days after. */
+const byDue = (a: TodoItem, b: TodoItem) => a.due.localeCompare(b.due) || a.source.localeCompare(b.source);
+
+/**
+ * `now`: overdue (up to 14 days; her own to-dos however old) or due in the
+ * next 7 days. `comingUp`: the 7 days after, plus every later to-do of hers.
+ */
 export function buildWeek(input: WeekInput): { now: TodoItem[]; comingUp: TodoItem[] } {
   const { today } = input;
+  const soon = addDays(today, 6);
+  const todos: TodoItem[] = input.todos.map((t) => ({
+    key: t.id, due: t.due, text: t.text, source: 'todo' as const, done: !!t.done, ...(t.person ? { person: t.person } : {}),
+  }));
   return {
-    now: itemsBetween(input, addDays(today, -14), addDays(today, 6)).filter((i) => !i.done || i.due >= today),
-    comingUp: itemsBetween(input, addDays(today, 7), addDays(today, 13)),
+    now: [...itemsBetween(input, addDays(today, -14), soon), ...todos.filter((t) => t.due <= soon)]
+      .filter((i) => !i.done || i.due >= today).sort(byDue),
+    comingUp: [...itemsBetween(input, addDays(today, 7), addDays(today, 13)), ...todos.filter((t) => t.due > soon && !t.done)].sort(byDue),
   };
 }
 

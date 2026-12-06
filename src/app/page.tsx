@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { CalendarCheck, ChevronDown, ChevronRight, Copy, Mail } from 'lucide-react';
+import { CalendarCheck, ChevronDown, ChevronRight, Copy, Mail, Plus, X } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +15,7 @@ import { loadConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
 import { loadEmailSettings } from '@/lib/utils/chief-emails';
 import { chiefServices } from '@/lib/utils/team-sync';
+import { loadTodos, parseQuickAdd, saveTodos } from '@/lib/utils/todos';
 import { buildWeek, loadTodoDone, saveTodoDone, type TodoDone, type TodoItem, type WeekInput } from '@/lib/utils/this-week';
 
 function todayIso(): string {
@@ -27,9 +28,9 @@ const dayLabel = (iso: string, today: string) => {
   return new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
 };
 
-const TAG: Record<TodoItem['source'], string> = { conference: 'Conference', eval: 'Eval', email: 'Email' };
+const TAG: Record<TodoItem['source'], string> = { conference: 'Conference', eval: 'Eval', email: 'Email', todo: 'To-do' };
 
-function Row({ item, today, onToggle }: { item: TodoItem; today: string; onToggle: () => void }) {
+function Row({ item, today, onToggle, onDelete }: { item: TodoItem; today: string; onToggle: () => void; onDelete?: () => void }) {
   const overdue = !item.done && item.due < today;
   async function copy() {
     if (!item.email) return;
@@ -43,7 +44,7 @@ function Row({ item, today, onToggle }: { item: TodoItem; today: string; onToggl
         <p className={cn('text-sm', item.done && 'text-muted-foreground line-through')}>{item.text}</p>
         <p className="text-xs text-muted-foreground">
           <span className={cn(overdue && 'font-medium text-destructive')}>{overdue ? `Overdue, ${dayLabel(item.due, today)}` : dayLabel(item.due, today)}</span>
-          {' · '}{TAG[item.source]}
+          {' · '}{item.person ? `Follow-up with ${item.person}` : TAG[item.source]}
         </p>
       </div>
       {item.email && !item.done && (
@@ -58,6 +59,11 @@ function Row({ item, today, onToggle }: { item: TodoItem; today: string; onToggl
           </a>
         </div>
       )}
+      {onDelete && (
+        <Button size="icon-sm" variant="ghost" onClick={onDelete} aria-label="Delete" title="Delete">
+          <X className="h-3.5 w-3.5" />
+        </Button>
+      )}
     </li>
   );
 }
@@ -66,6 +72,7 @@ export default function ThisWeekPage() {
   const [input, setInput] = useState<WeekInput | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const [showLater, setShowLater] = useState(false);
+  const [quick, setQuick] = useState('');
 
   useEffect(() => {
     setInput({
@@ -80,6 +87,7 @@ export default function ThisWeekPage() {
       todoDone: loadTodoDone(),
       services: chiefServices(Object.keys(loadAllConfigs())),
       emailSettings: loadEmailSettings(),
+      todos: loadTodos(),
     });
   }, []);
 
@@ -88,7 +96,11 @@ export default function ThisWeekPage() {
 
   function toggle(item: TodoItem) {
     if (!input) return;
-    if (item.source === 'conference') {
+    if (item.source === 'todo') {
+      const todos = input.todos.map((t) => (t.id === item.key ? { ...t, done: !item.done } : t));
+      saveTodos(todos);
+      setInput({ ...input, todos });
+    } else if (item.source === 'conference') {
       const next: PrepDone = { ...input.prepDone, [item.key]: !item.done };
       if (!next[item.key]) delete next[item.key];
       saveDone(next);
@@ -99,6 +111,25 @@ export default function ThisWeekPage() {
       saveTodoDone(next);
       setInput({ ...input, todoDone: next });
     }
+  }
+
+  function addQuick() {
+    if (!input) return;
+    const people = [...new Set([...input.roster.map((r) => r.name), ...(input.master?.people.map((p) => p.name) ?? [])])];
+    const parsed = parseQuickAdd(quick, input.today, people);
+    if (!parsed) return;
+    const todos = [...input.todos, { id: crypto.randomUUID(), ...parsed }];
+    saveTodos(todos);
+    setInput({ ...input, todos });
+    setQuick('');
+    toast.success(`Added for ${dayLabel(parsed.due, input.today)}${parsed.person ? `, follow-up with ${parsed.person}` : ''}`);
+  }
+
+  function remove(item: TodoItem) {
+    if (!input) return;
+    const todos = input.todos.filter((t) => t.id !== item.key);
+    saveTodos(todos);
+    setInput({ ...input, todos });
   }
 
   function saveName() {
@@ -137,9 +168,19 @@ export default function ThisWeekPage() {
         </p>
       )}
 
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); addQuick(); }}>
+        <Input
+          value={quick}
+          onChange={(e) => setQuick(e.target.value)}
+          placeholder="Add a to-do, e.g. Check in with Alder about feedback fri"
+          aria-label="Add a to-do"
+        />
+        <Button type="submit" variant="outline" disabled={!quick.trim()}><Plus className="h-4 w-4" />Add</Button>
+      </form>
+
       {week.now.length > 0 ? (
         <ul className="divide-y divide-border">
-          {week.now.map((i) => <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} />)}
+          {week.now.map((i) => <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} onDelete={i.source === 'todo' ? () => remove(i) : undefined} />)}
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">You&apos;re clear for the next 7 days.</p>
@@ -153,7 +194,7 @@ export default function ThisWeekPage() {
           </button>
           {showLater && (
             <ul className="divide-y divide-border">
-              {week.comingUp.map((i) => <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} />)}
+              {week.comingUp.map((i) => <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} onDelete={i.source === 'todo' ? () => remove(i) : undefined} />)}
             </ul>
           )}
         </section>

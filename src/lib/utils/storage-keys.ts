@@ -20,6 +20,7 @@ export const STORAGE_KEYS = {
   PREP_DONE:                 'chief-prep-done-v1',
   MY_NAME:                   'chief-my-name-v1',
   TODO_DONE:                 'chief-todo-done-v1',
+  TODOS:                     'chief-todos-v1',
 } as const;
 
 export type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];

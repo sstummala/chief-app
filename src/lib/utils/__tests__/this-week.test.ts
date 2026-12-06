@@ -53,7 +53,7 @@ const input: WeekInput = {
   today: '2027-01-11', myName: 'Chiefson', master, weeks, roster,
   conferences: [{ id: 'mm-2027-01-14', date: '2027-01-14', kind: 'M&M', title: 'OB', people: [{ name: 'Chiefson' }] },
     { id: 'mm-2027-01-21', date: '2027-01-21', kind: 'M&M', title: 'GYN', people: [{ name: 'Someone Else' }] }],
-  templates: DEFAULT_TEMPLATES, prepDone: {}, todoDone: {},
+  templates: DEFAULT_TEMPLATES, prepDone: {}, todoDone: {}, todos: [],
   services: chiefServices([]), emailSettings: defaultSettings(),
 };
 const w = buildWeek(input);
