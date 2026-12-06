@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  CalendarDays, Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, History, ListChecks, Mail, Plus, Trash2, BellRing,
+  CalendarDays, Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, ExternalLink, History, Link2, ListChecks, Mail, Plus, Trash2, BellRing,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,10 @@ import {
 import { conferenceName, countdown, forMyTeam, groupLabel, remindersFor, roles, type Reminder } from '@/lib/utils/conference-reminders';
 import { loadMasterSchedule, type MasterSchedule } from '@/lib/utils/master-schedule';
 import { loadEmailSettings } from '@/lib/utils/chief-emails';
+import {
+  applyListDone, listLinkFor, listMadeText, loadCaseConferenceUrl, loadListStatus, parseListDone, saveCaseConferenceUrl, saveListStatus,
+  type ListStatus,
+} from '@/lib/utils/case-conference-link';
 
 function todayIso(): string {
   const d = new Date();
@@ -68,6 +72,8 @@ export default function ConferencesPage() {
   const [draft, setDraft] = useState({ date: '', kind: 'Journal club' as ConferenceKind, title: '', people: '' });
   const [open, setOpen] = useState<string | null>(null);
   const [templateDrafts, setTemplateDrafts] = useState<Record<string, string>>({});
+  const [lists, setLists] = useState<ListStatus>({});
+  const [ccUrl, setCcUrl] = useState('');
 
   useEffect(() => {
     setEvents(loadConferences());
@@ -78,6 +84,26 @@ export default function ConferencesPage() {
     setMyName(loadMyName());
     setMaster(loadMasterSchedule());
     setSignOff(loadEmailSettings().signOff);
+    setCcUrl(loadCaseConferenceUrl());
+    // Back from the case conference app with a finished list: tick its list steps.
+    const back = parseListDone(window.location.search);
+    let listStatus = loadListStatus();
+    if (back) {
+      window.history.replaceState(null, '', window.location.pathname);
+      const r = applyListDone(back, loadConferences(), t, loadDone(), listStatus, todayIso());
+      if (r) {
+        saveDone(r.prepDone);
+        setDone(r.prepDone);
+        saveListStatus(r.lists);
+        listStatus = r.lists;
+        setOpen(r.event.id);
+        const next = tasksFor(r.event, t, r.prepDone).find((x) => !x.done);
+        toast.success(`${conferenceName(r.event)} ${dayShort(r.event.date)}: list made.${next ? ` Next: ${next.text.toLowerCase()} by ${dayShort(next.due)}.` : ''}`);
+      } else {
+        toast.error('That conference is no longer in the calendar, so nothing was ticked.');
+      }
+    }
+    setLists(listStatus);
     setMounted(true);
     loadSeedConferencesIfEmpty(todayIso()).then((n) => {
       if (n > 0) {
@@ -121,6 +147,13 @@ export default function ConferencesPage() {
   async function copy(r: Reminder) {
     await navigator.clipboard.writeText(`Subject: ${r.email.subject}\n\n${r.email.body}`);
     toast.success('Message copied. Paste it into Outlook, then tick it as sent.');
+  }
+
+  function setCaseConferenceAddress() {
+    const v = window.prompt('Address of the case conference app on this Mac', ccUrl);
+    if (v === null) return;
+    saveCaseConferenceUrl(v);
+    setCcUrl(loadCaseConferenceUrl());
   }
 
   function save(next: ConferenceEvent[]) {
@@ -173,6 +206,7 @@ export default function ConferencesPage() {
           { label: "Edit presenters' timelines", icon: ListChecks, onClick: () => togglePanel('timelines') },
           { label: showPast ? 'Hide past conferences' : 'Show past conferences', icon: History, onClick: () => setShowPast((v) => !v) },
           { label: everyone ? 'Reminders for my team only' : 'Reminders for every conference', icon: BellRing, onClick: () => setEveryone((v) => !v) },
+          { label: 'Case conference app address', icon: Link2, onClick: setCaseConferenceAddress },
         ]}
       />
 
@@ -271,6 +305,8 @@ export default function ConferencesPage() {
               }
               const rs = remindersOf(e.id);
               const steps = tasksFor(e, templates, {});
+              const listLink = listLinkFor(e, ccUrl, window.location.origin);
+              const made = lists[e.id];
               const isOpen = open === e.id;
               return (
                 <li key={e.id} className={cn('rounded-2xl border border-border bg-card p-3 shadow-sm', past && 'opacity-60')}>
@@ -321,6 +357,16 @@ export default function ConferencesPage() {
                               </span>
                             );
                           })}
+                        </div>
+                      )}
+                      {listLink && (made || !past) && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          {made && <span className="inline-flex items-center gap-1 font-medium text-[var(--ok)]"><Check className="h-3 w-3" />{listMadeText(made)}</span>}
+                          {!past && (
+                            <a href={listLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
+                              <ExternalLink className="h-3 w-3" />{made ? 'Open the list in Case Conference' : 'Build the list in Case Conference'}
+                            </a>
+                          )}
                         </div>
                       )}
                       {steps.length > 0 && (

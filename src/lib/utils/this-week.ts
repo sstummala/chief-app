@@ -48,6 +48,8 @@ export interface TodoItem {
   email?: { subject: string; body: string };
   /** For her own to-dos: who it is a follow-up with. */
   person?: string;
+  /** For conference prep steps: the conference, so a list step can open the case conference app. */
+  eventId?: string;
 }
 
 /** Ticks for evals and emails. Conference steps keep their own ticks (PrepDone). */
@@ -84,7 +86,7 @@ function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
     for (const t of tasksFor(e, input.templates, input.prepDone)) {
       if (t.due < from || t.due > to) continue;
       const what = e.title ? `${e.kind} ${md(e.date)} (${e.title})` : `${e.kind} ${md(e.date)}`;
-      out.push({ key: t.stepKey, due: t.due, text: `${what}: ${t.text}`, source: 'conference', done: t.done });
+      out.push({ key: t.stepKey, due: t.due, text: `${what}: ${t.text}`, source: 'conference', done: t.done, eventId: e.id });
     }
   }
 

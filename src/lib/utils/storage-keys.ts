@@ -25,6 +25,8 @@ export const STORAGE_KEYS = {
   CALL_SWAPS:                'chief-call-swaps-v1',
   PEOPLE_NOTES:              'chief-people-notes-v1',
   SERVICE_DEFAULTS:          'chief-service-defaults-v1',
+  CONFERENCE_LISTS:          'chief-conference-lists-v1',
+  CASE_CONFERENCE_URL:       'chief-case-conference-url-v1',
 } as const;
 
 export type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];

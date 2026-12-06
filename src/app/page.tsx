@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  BookOpen, CalendarPlus, Check, ChevronDown, ChevronRight, Copy, Mail,
+  BookOpen, CalendarPlus, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Mail,
   MoreHorizontal, Plus, Undo2, X, Sunset,
 } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -28,6 +28,7 @@ import { loadTodos, parseQuickAdd, saveTodos } from '@/lib/utils/todos';
 import { buildWeek, loadTodoDone, saveTodoDone, upcoming, weekAhead, type TodoDone, type TodoItem, type WeekInput } from '@/lib/utils/this-week';
 import { firstNameFrom, greetingFor, splitWeek, summaryLine, todayNote } from '@/lib/utils/home';
 import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
+import { isListStep, listLinkFor, loadCaseConferenceUrl } from '@/lib/utils/case-conference-link';
 
 function todayIso(): string {
   const d = new Date();
@@ -76,7 +77,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   );
 }
 
-function Row({ item, today, onToggle, onDelete }: { item: TodoItem; today: string; onToggle: () => void; onDelete?: () => void }) {
+function Row({ item, today, onToggle, onDelete, listHref }: { item: TodoItem; today: string; onToggle: () => void; onDelete?: () => void; listHref?: string | null }) {
   const overdue = !item.done && item.due < today;
   const soon = !item.done && !overdue && item.due <= addDaysIso(today, 1);
   async function copy() {
@@ -106,6 +107,13 @@ function Row({ item, today, onToggle, onDelete }: { item: TodoItem; today: strin
           <span aria-hidden>·</span>
           <Tag source={item.source}>{item.person ? `Follow-up · ${item.person}` : TAG[item.source]}</Tag>
         </p>
+        {listHref && !item.done && (
+          <div className="mt-2">
+            <a href={listHref} target="_blank" rel="noreferrer" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+              <ExternalLink className="h-3.5 w-3.5" />Build it in Case Conference
+            </a>
+          </div>
+        )}
         {item.email && !item.done && (
           <div className="mt-2 flex gap-2">
             <Button size="sm" variant="outline" onClick={copy}><Copy className="h-3.5 w-3.5" />Copy email</Button>
@@ -186,6 +194,7 @@ export default function ThisWeekPage() {
   const [swaps, setSwaps] = useState<CallSwap[]>([]);
   const [notes, setNotes] = useState<PeopleNotes>({});
   const [showAhead, setShowAhead] = useState(false);
+  const [ccUrl, setCcUrl] = useState('');
 
   useEffect(() => {
     setInput({
@@ -207,6 +216,7 @@ export default function ThisWeekPage() {
     setSwaps(loadCallSwaps());
     setNotes(loadPeopleNotes());
     setShowAhead(new Date().getDay() === 0);
+    setCcUrl(loadCaseConferenceUrl());
     // First run: pull in the coordinator's conference email kept on this Mac.
     loadSeedConferencesIfEmpty(todayIso()).then((n) => {
       if (n > 0) setInput((cur) => (cur ? { ...cur, conferences: loadConferences() } : cur));
@@ -352,10 +362,17 @@ export default function ThisWeekPage() {
     toast.success('Saved. In Google Calendar: Settings, Import & export, Import. Importing a newer file later updates the same events.');
   }
 
+  // A prep step done in the case conference app opens its Conference Lists page for that conference.
+  function listHref(i: TodoItem): string | null {
+    if (!input || i.source !== 'conference' || !i.eventId || !isListStep(i.text)) return null;
+    const e = input.conferences.find((c) => c.id === i.eventId);
+    return e ? listLinkFor(e, ccUrl, window.location.origin) : null;
+  }
+
   const rows = (items: TodoItem[]) => (
     <ul className="divide-y divide-border">
       {items.map((i) => (
-        <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} onDelete={i.source === 'todo' ? () => remove(i) : undefined} />
+        <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} onDelete={i.source === 'todo' ? () => remove(i) : undefined} listHref={listHref(i)} />
       ))}
     </ul>
   );
