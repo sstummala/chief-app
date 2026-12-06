@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, Bell, BookOpen, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Copy, Mail,
-  MoreHorizontal, Plus, Scale, Sun, Telescope, Undo2, Users, Wand2, X, Sunset,
+  BookOpen, CalendarPlus, Check, ChevronDown, ChevronRight, Copy, Mail,
+  MoreHorizontal, Plus, Undo2, X, Sunset,
 } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,7 +26,7 @@ import { PeopleSection } from '@/components/chief/PeopleSection';
 import { calendarFile } from '@/lib/utils/ics';
 import { loadTodos, parseQuickAdd, saveTodos } from '@/lib/utils/todos';
 import { buildWeek, loadTodoDone, saveTodoDone, upcoming, weekAhead, type TodoDone, type TodoItem, type WeekInput } from '@/lib/utils/this-week';
-import { firstNameFrom, greetingFor, splitWeek } from '@/lib/utils/home';
+import { firstNameFrom, greetingFor, splitWeek, summaryLine, todayNote } from '@/lib/utils/home';
 import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
 
 function todayIso(): string {
@@ -43,6 +43,16 @@ const dayLabel = (iso: string, today: string) => {
 };
 
 const TAG: Record<TodoItem['source'], string> = { conference: 'Conference', eval: 'Eval', email: 'Email', todo: 'To-do' };
+const TAG_VAR: Record<TodoItem['source'], string> = { conference: 'conference', eval: 'eval', email: 'email', todo: 'todo' };
+
+function Tag({ source, children }: { source: TodoItem['source']; children: React.ReactNode }) {
+  const v = TAG_VAR[source];
+  return (
+    <span className="rounded-full px-2 py-px text-[11.5px] font-semibold" style={{ background: `var(--tag-${v})`, color: `var(--tag-${v}-ink)` }}>
+      {children}
+    </span>
+  );
+}
 
 // ── Pieces ────────────────────────────────────────────────────────────────────
 
@@ -52,7 +62,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   return (
     <div className="relative h-16 w-16 shrink-0" title={`${done} of ${total} done`}>
       <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90">
-        <circle cx="32" cy="32" r={r} fill="none" strokeWidth="6" className="stroke-primary/15" />
+        <circle cx="32" cy="32" r={r} fill="none" strokeWidth="6" style={{ stroke: 'var(--ring-track)' }} />
         <circle
           cx="32" cy="32" r={r} fill="none" strokeWidth="6" strokeLinecap="round"
           className="stroke-primary transition-[stroke-dashoffset] duration-500"
@@ -75,27 +85,26 @@ function Row({ item, today, onToggle, onDelete }: { item: TodoItem; today: strin
     toast.success('Copied. Paste it into Outlook.');
   }
   return (
-    <li className={cn(
-      'flex items-start gap-3 border-l-[3px] py-3 pl-3 pr-1',
-      overdue ? 'border-l-red-400' : soon ? 'border-l-amber-400' : item.done ? 'border-l-emerald-400' : 'border-l-transparent',
-    )}>
+    <li className="flex items-start gap-3 py-3.5">
       <button
         onClick={onToggle}
         aria-label={item.done ? 'Mark not done' : 'Mark done'}
         className={cn(
-          'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
-          item.done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-border hover:border-primary',
+          'mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 transition-colors',
+          item.done ? 'chief-pop text-white' : 'border-[var(--color-border-strong)] hover:border-primary',
         )}
+        style={item.done ? { background: 'var(--ok)', borderColor: 'var(--ok)' } : undefined}
       >
         {item.done && <Check className="h-3 w-3" strokeWidth={3} />}
       </button>
       <div className="min-w-0 flex-1">
-        <p className={cn('leading-snug', item.done && 'text-muted-foreground line-through')}>{item.text}</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          <span className={cn(overdue && 'font-medium text-red-600', soon && 'font-medium text-amber-700')}>
-            {overdue ? `Overdue since ${dayLabel(item.due, today)}` : dayLabel(item.due, today)}
+        <p className={cn('text-[15px] leading-snug', item.done && 'text-muted-foreground line-through')}>{item.text}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
+          <span className={cn((overdue || soon) && 'font-semibold')} style={overdue ? { color: 'var(--late)' } : soon ? { color: 'var(--soon)' } : undefined}>
+            {item.done ? 'Done ✓' : overdue ? `Was due ${dayLabel(item.due, today)}` : dayLabel(item.due, today)}
           </span>
-          {' · '}{item.person ? `Follow-up with ${item.person}` : TAG[item.source]}
+          <span aria-hidden>·</span>
+          <Tag source={item.source}>{item.person ? `Follow-up · ${item.person}` : TAG[item.source]}</Tag>
         </p>
         {item.email && !item.done && (
           <div className="mt-2 flex gap-2">
@@ -119,25 +128,30 @@ function Row({ item, today, onToggle, onDelete }: { item: TodoItem; today: strin
 }
 
 function Section({
-  icon: Icon, title, count, tone = 'default', defaultOpen = true, children,
+  emoji, title, count, note, defaultOpen = true, delay = 0, children,
 }: {
-  icon: React.ComponentType<{ className?: string }>;
+  emoji: string;
   title: string;
   count?: number;
-  tone?: 'default' | 'warn';
+  /** One friendly line under the title. */
+  note?: string;
   defaultOpen?: boolean;
+  delay?: number;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <section className="rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]">
-      <button onClick={() => setOpen((v) => !v)} className="flex w-full items-center gap-2.5 px-4 py-3 text-left">
-        <Icon className={cn('h-5 w-5', tone === 'warn' ? 'text-amber-600' : 'text-primary')} />
-        <span className="flex-1 font-semibold">{title}</span>
-        {count !== undefined && <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">{count}</span>}
-        {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+    <section className="chief-rise overflow-hidden rounded-[22px] border border-border bg-card shadow-[var(--shadow-card)]" style={{ animationDelay: `${delay}ms` }}>
+      <button onClick={() => setOpen((v) => !v)} className="w-full px-5 pb-2 pt-4 text-left">
+        <span className="flex items-center gap-2.5">
+          <span className="text-xl leading-none" aria-hidden>{emoji}</span>
+          <h2 className="flex-1 text-[19px] font-bold">{title}</h2>
+          {count !== undefined && <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">{count}</span>}
+          {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+        </span>
+        {note && open && <span className="mt-1 block text-[13px] text-muted-foreground">{note}</span>}
       </button>
-      {open && <div className="border-t border-border px-4 pb-3">{children}</div>}
+      {open && <div className="border-t border-border px-5 pb-3">{children}</div>}
     </section>
   );
 }
@@ -342,23 +356,26 @@ export default function ThisWeekPage() {
     </ul>
   );
 
-  const summary = openWeek === 0
-    ? 'Nothing due this week. Enjoy it.'
-    : `${openToday} thing${openToday === 1 ? '' : 's'} today, ${openWeek} this week.`;
+  const summary = summaryLine(hour, openToday, openWeek);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 text-[15px]">
+    <div className="mx-auto max-w-2xl space-y-3.5 text-[15px]">
       {/* Greeting */}
-      <section className="flex items-center gap-4 rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+      <section className="chief-rise relative overflow-hidden rounded-[24px] p-6 shadow-[var(--shadow-card)] sm:p-7" style={{ background: 'var(--hero)', color: 'var(--hero-ink)' }}>
+        <svg className="pointer-events-none absolute -bottom-8 -right-5" width="220" height="160" viewBox="0 0 220 160" aria-hidden>
+          <circle cx="150" cy="110" r="70" fill="var(--hero-art)" />
+          <path d="M0 150 Q60 90 120 130 T220 110 V160 H0Z" fill="var(--hero-art-2)" />
+        </svg>
+        <div className="relative flex items-start gap-4">
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{greetingFor(hour)}{firstName ? `, ${firstName}` : ''}.</h1>
-          <p className="mt-1 text-muted-foreground">{summary}</p>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Link href="/nightly" className={buttonVariants({ size: 'default' })}>
-              <Mail className="h-4 w-4" />Tonight&apos;s email for {dayLabel(nextWorkday(), '')}
+          <h1 className="text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]" style={{ color: 'var(--hero-ink)' }}>{greetingFor(hour)}{firstName ? `, ${firstName}` : ''}</h1>
+          <p className="mt-1.5 text-[16px] opacity-85">{summary}</p>
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            <Link href="/nightly" className={cn(buttonVariants({ size: 'lg' }), 'rounded-full px-5 shadow-sm')}>
+              <Mail className="h-4 w-4" />Tonight&apos;s email · {dayLabel(nextWorkday(), '')}
             </Link>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="outline" size="icon" aria-label="More actions" title="More actions" />}>
+              <DropdownMenuTrigger render={<Button variant="outline" size="icon-lg" className="rounded-full border-current/40 bg-transparent text-current hover:bg-white/20" aria-label="More actions" title="More actions" />}>
                 <MoreHorizontal className="h-4 w-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
@@ -375,7 +392,22 @@ export default function ThisWeekPage() {
           </div>
         </div>
         <ProgressRing done={doneCount} total={allNow.length} />
+        </div>
       </section>
+
+      {/* Counts */}
+      <div className="grid grid-cols-3 gap-2.5">
+        {[
+          [openToday, 'due today'],
+          [openWeek, 'this week'],
+          [soonConflicts.length + bal.flags.length, 'to keep an eye on'],
+        ].map(([n, label], i) => (
+          <div key={i} className="chief-rise rounded-[18px] border border-border bg-card px-4 py-3 shadow-[var(--shadow-card)]" style={{ animationDelay: `${60 + i * 40}ms` }}>
+            <div className="font-[family-name:var(--font-heading-chief)] text-[26px] font-bold leading-none text-primary tabular-nums">{n}</div>
+            <div className="mt-1 text-[13px] text-muted-foreground">{label}</div>
+          </div>
+        ))}
+      </div>
 
       {/* Sunday preview */}
       {ahead && (
@@ -427,36 +459,39 @@ export default function ThisWeekPage() {
         <Input
           value={quick}
           onChange={(e) => setQuick(e.target.value)}
-          placeholder="Add a to-do: Check in with Alder about feedback fri"
+          placeholder="What's on your mind? e.g. Check in with Alder about feedback fri"
           aria-label="Add a to-do"
-          className="h-11 rounded-xl bg-card text-[15px]"
+          className="h-12 rounded-full bg-card px-5 text-[15px] shadow-[var(--shadow-card)]"
         />
-        <Button type="submit" className="h-11 rounded-xl" disabled={!quick.trim()}><Plus className="h-4 w-4" /><span className="hidden sm:inline">Add</span></Button>
+        <Button type="submit" className="h-12 rounded-full px-5" disabled={!quick.trim()}><Plus className="h-4 w-4" /><span className="hidden sm:inline">Add</span></Button>
       </form>
 
-      <Section icon={Sun} title="Today" count={openToday}>
-        {todayItems.length ? rows(todayItems) : <p className="py-3 text-sm text-muted-foreground">Nothing for today.</p>}
+      <Section emoji="☀️" title="Today" count={openToday} note={todayNote(todayItems, input.today)} delay={120}>
+        {todayItems.length ? rows(todayItems) : <p className="py-4 text-sm text-muted-foreground">Nothing due today. Nice.</p>}
       </Section>
 
-      <Section icon={CalendarDays} title="This week" count={thisWeek.filter((i) => !i.done).length}>
-        {thisWeek.length ? rows(thisWeek) : <p className="py-3 text-sm text-muted-foreground">Nothing else this week.</p>}
+      <Section emoji="🗓️" title="This week" count={thisWeek.filter((i) => !i.done).length} delay={160}>
+        {thisWeek.length ? rows(thisWeek) : <p className="py-4 text-sm text-muted-foreground">The rest of the week is clear.</p>}
       </Section>
 
       {headsUp > 0 && (
-        <Section icon={Bell} title="Heads-up" count={headsUp} tone={soonConflicts.length ? 'warn' : 'default'}>
+        <Section emoji="💡" title="Heads-up" count={headsUp} delay={200}>
           <ul className="space-y-2.5 py-3 text-sm">
             {teaching.map((t) => (
-              <li key={t.service} className="flex gap-2.5"><BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span><span className="text-muted-foreground">Teach on {t.service}:</span> {t.topic}</span></li>
+              <li key={t.service} className="flex gap-2.5"><span aria-hidden>📚</span><span><span className="font-semibold">Teach on {t.service}:</span> {t.topic}</span></li>
             ))}
             {soonConflicts.map((c, i) => (
               <li key={`c${i}`} className="flex gap-2.5">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <span aria-hidden>⚠️</span>
                 <div className="min-w-0 flex-1">
                   <p>{c.text}</p>
                   {c.fix && (
-                    <Button size="sm" variant="outline" className="mt-1.5" onClick={() => applyFix(c.fix!)}>
-                      <Wand2 className="h-3.5 w-3.5" />{c.fix.label}
-                    </Button>
+                    <button
+                      onClick={() => applyFix(c.fix!)}
+                      className="mt-2 rounded-full border-[1.5px] border-primary px-3 py-1 text-[13px] font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                    >
+                      ✨ {c.fix.label}
+                    </button>
                   )}
                 </div>
               </li>
@@ -469,24 +504,24 @@ export default function ThisWeekPage() {
               </li>
             ))}
             {bal.flags.map((f, i) => (
-              <li key={`b${i}`} className="flex gap-2.5"><Scale className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />{f.text}</li>
+              <li key={`b${i}`} className="flex gap-2.5"><span aria-hidden>⚖️</span>{f.text}</li>
             ))}
           </ul>
         </Section>
       )}
 
       {week.comingUp.length > 0 && (
-        <Section icon={Telescope} title="Coming up" count={week.comingUp.length} defaultOpen={false}>
+        <Section emoji="🔭" title="Coming up" count={week.comingUp.length} defaultOpen={false} delay={240}>
           {rows(week.comingUp)}
         </Section>
       )}
 
-      <Section icon={Users} title="People" count={people.length || undefined} defaultOpen={false}>
+      <Section emoji="👥" title="People" count={people.length || undefined} note="Notes for 1:1s: feedback, wellness, follow-ups." defaultOpen={false} delay={260}>
         <PeopleSection people={people} notes={notes} setNotes={setNotes} todos={input.todos} today={input.today} />
       </Section>
 
       {bal.rows.length > 0 && (
-        <Section icon={Scale} title="Balance" defaultOpen={false}>
+        <Section emoji="⚖️" title="Balance" note="Weekend calls and presentations per resident." defaultOpen={false} delay={280}>
           <div className="overflow-x-auto">
             <table className="mt-2 w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">

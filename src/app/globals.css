@@ -56,14 +56,14 @@
 /* ── Light mode · Apple Health App Design System ─────────────────── */
 :root {
   /* Backgrounds - warm paper, white cards */
-  --color-bg: #F7F5F0;
-  --color-surface: #FFFFFF;
-  --color-surface-soft: #F8FAFC;
+  --color-bg: #F6F1E7;
+  --color-surface: #FFFCF6;
+  --color-surface-soft: #F3EBDD;
 
   /* Primary (eucalyptus teal — primary action color) */
-  --color-primary: #3B7F76;
-  --color-primary-light: #EAF3F1;
-  --color-primary-hover: #2F6A62;
+  --color-primary: #B5562F;
+  --color-primary-light: #F6E3D6;
+  --color-primary-hover: #9C4826;
 
   /* Secondary colors - Apple Health style accents */
   --color-secondary: #FF3B30;
@@ -71,13 +71,13 @@
   --color-warning: #FF9500;
 
   /* Borders - Minimal, very light */
-  --color-border: #E9E4DA;
-  --color-border-strong: #D9D2C5;
+  --color-border: #EADFCC;
+  --color-border-strong: #D8CAB2;
 
   /* Text - Apple's SF typography scale */
-  --color-text: #2B2F36;
-  --color-text-muted: #6B7068;
-  --color-text-soft: #94A3B8;
+  --color-text: #2E2A24;
+  --color-text-muted: #857C6E;
+  --color-text-soft: #A89D8B;
 
   /* Border Radius Scale - Apple-style soft corners */
   --radius-sm: 8px;
@@ -85,7 +85,7 @@
   --radius-lg: 16px;
 
   /* Shadows - Apple's signature subtle depth */
-  --shadow-card: 0 0.5px 2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --shadow-card: 0 1px 2px rgba(80,50,20,.06), 0 6px 18px rgba(80,50,20,.06);
   --shadow-card-hover: 0 2px 8px rgba(0, 0, 0, 0.1);
 
   /* ── Tailwind/shadcn compatibility layer ── */
@@ -126,28 +126,41 @@
   --chart-3: #66A09E;
   --chart-4: var(--color-warning);
   --chart-5: #8A6B3F;
+  /* Chief look A, "Warm planner" (2026-12-06): her pick for daylight */
+  --font-heading-chief: ui-serif, "New York", Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif;
+  --hero: linear-gradient(135deg, #F3D9C4, #EBC6A8);
+  --hero-ink: #3A2A1E;
+  --hero-art: #F7E6D6;
+  --hero-art-2: #E2B696;
+  --ring-track: rgba(181, 86, 47, .18);
+  --late: #B23B2E;
+  --soon: #B7791F;
+  --ok: #6E9A6B;
+  --tag-conference: #F3E1D3; --tag-conference-ink: #9A4A26;
+  --tag-email: #E4EEE2;      --tag-email-ink: #4D7A4A;
+  --tag-eval: #EAE4F3;       --tag-eval-ink: #6A55A0;
+  --tag-todo: #FBEBC9;       --tag-todo-ink: #8A6414;
 }
 
-/* ── Dark mode · Apple Dark Mode Theme ─────────────────────────────────────── */
 .dark {
   /* Custom design tokens for dark mode - Apple's dark aesthetic */
-  --color-bg: #000000;
-  --color-surface: #1C1C1E;
-  --color-surface-soft: #2C2C2E;
+  --color-bg: #0E1424;
+  --color-surface: #151D31;
+  --color-surface-soft: #1E2940;
 
   /* Primary color - teal, lifted for dark backgrounds */
-  --color-primary: #2DD4BF;
-  --color-primary-light: #134E4A;
-  --color-primary-hover: #5EEAD4;
+  --color-primary: #5EEAD4;
+  --color-primary-light: #123A3A;
+  --color-primary-hover: #99F6E4;
 
   /* Borders - Apple's dark mode subtle dividers */
-  --color-border: #38383A;
-  --color-border-strong: #48484A;
+  --color-border: #222D46;
+  --color-border-strong: #3A4766;
 
   /* Text - Apple's dark mode typography */
-  --color-text: #FFFFFF;
-  --color-text-muted: #8E8E93;
-  --color-text-soft: #636366;
+  --color-text: #E7ECF5;
+  --color-text-muted: #8D97B0;
+  --color-text-soft: #5F6A85;
 
   /* Status colors - Apple Health dark mode */
   --color-secondary: #FF453A;
@@ -156,7 +169,7 @@
   --color-warning-bg: #3D2620;
 
   /* Apple's signature dark mode shadows */
-  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.8);
+  --shadow-card: 0 8px 30px rgba(0,0,0,.35);
 
   /* Tailwind/shadcn compatibility layer */
   --background: var(--color-bg);
@@ -166,13 +179,13 @@
   --popover: var(--color-surface);
   --popover-foreground: var(--color-text);
   --primary: var(--color-primary);
-  --primary-foreground: #0F1419;
+  --primary-foreground: #0B1322;
   --secondary: var(--color-primary-light);
   --secondary-foreground: var(--color-primary);
   --muted: var(--color-surface-soft);
   --muted-foreground: var(--color-text-muted);
   --accent: var(--color-primary);
-  --accent-foreground: #0F1419;
+  --accent-foreground: #0B1322;
   --destructive: var(--color-warning);
   --border: var(--color-border);
   --input: var(--color-border-strong);
@@ -195,6 +208,20 @@
   --chart-3: #5FA399;
   --chart-4: var(--color-warning);
   --chart-5: #D97D75;
+  /* Chief look C, "Night shift": follows the Mac's dark mode */
+  --font-heading-chief: "Inter Display", system-ui, -apple-system, sans-serif;
+  --hero: radial-gradient(120% 140% at 90% 0%, #1F3B57 0%, #152238 55%, #111A2E 100%);
+  --hero-ink: #E7ECF5;
+  --hero-art: rgba(94, 234, 212, .06);
+  --hero-art-2: rgba(94, 234, 212, .05);
+  --ring-track: rgba(94, 234, 212, .15);
+  --late: #FB7185;
+  --soon: #FBBF24;
+  --ok: #34D399;
+  --tag-conference: #2A2350; --tag-conference-ink: #C4B5FD;
+  --tag-email: #13304A;      --tag-email-ink: #7DD3FC;
+  --tag-eval: #123A33;       --tag-eval-ink: #6EE7B7;
+  --tag-todo: #3B2A1A;       --tag-todo-ink: #FCD34D;
 }
 
 @layer base {
@@ -217,6 +244,7 @@
 
   /* ── Heading styles: neutral, professional ── */
   h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading-chief);
     color: var(--color-text);
     letter-spacing: -0.01em;
     font-weight: 600;
@@ -314,3 +342,10 @@
   background-color: transparent;
   backdrop-filter: none;
 }
+
+/* Gentle entrance for cards, and a small pop when an item is ticked */
+@keyframes chief-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes chief-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.chief-rise { animation: chief-rise .35s ease-out both; }
+.chief-pop { animation: chief-pop .25s ease-out; }
+@media (prefers-reduced-motion: reduce) { .chief-rise, .chief-pop { animation: none; } }

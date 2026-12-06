@@ -17,3 +17,22 @@ export function firstNameFrom(signOff: string): string {
 export function splitWeek(items: TodoItem[], today: string): { today: TodoItem[]; thisWeek: TodoItem[] } {
   return { today: items.filter((i) => i.due <= today), thisWeek: items.filter((i) => i.due > today) };
 }
+
+/** The line under the greeting: short, warm, never nagging. */
+export function summaryLine(hour: number, today: number, week: number): string {
+  const things = (n: number) => `${n} thing${n === 1 ? '' : 's'}`;
+  if (week === 0) return 'Nothing due this week. Enjoy it.';
+  if (today === 0) return `You're clear today. ${things(week)} later this week.`;
+  if (hour >= 17 || hour < 5) return `Long day? Just ${things(today)} left today, ${week} this week.`;
+  if (today <= 2) return `A calm one: ${things(today)} today, ${week} this week.`;
+  return `${things(today)} today and ${week} this week. One at a time.`;
+}
+
+/** The line under "Today". */
+export function todayNote(items: TodoItem[], today: string): string | undefined {
+  const open = items.filter((i) => !i.done);
+  if (!open.length) return items.length ? 'All done for today. 🎉' : undefined;
+  const late = open.filter((i) => i.due < today).length;
+  if (late) return `Start with the ${late === 1 ? 'one that slipped' : `${late} that slipped`}, then you're clear.`;
+  return open.length === 1 ? 'Just one today.' : `${open.length} for today.`;
+}
