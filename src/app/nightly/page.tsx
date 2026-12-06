@@ -14,7 +14,7 @@ import {
   type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekSchedule,
 } from '@/lib/utils/schedule-builder';
 import {
-  loadMasterSchedule, readMasterScheduleFile, saveMasterSchedule, teamOn, weekendCallFor, type MasterSchedule,
+  loadMasterSchedule, readMasterScheduleFile, sameName, saveMasterSchedule, teamOn, weekendCallFor, type MasterSchedule,
 } from '@/lib/utils/master-schedule';
 import { chiefServices, missingFromRoster, plannerPeople } from '@/lib/utils/team-sync';
 import { backupEntries, makeBackup } from '@/lib/utils/backup';
@@ -22,12 +22,6 @@ import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
 
 function shortDate(dateIso: string): string {
   return new Date(dateIso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
-function shiftDays(dateIso: string, n: number): string {
-  const d = new Date(dateIso + 'T12:00:00');
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export default function NightlyPlanPage() {
@@ -86,6 +80,17 @@ export default function NightlyPlanPage() {
     () => plannerPeople(roster, showEveryone ? null : team?.team ?? null, savedPlanJson),
     [roster, team, showEveryone, savedPlanJson],
   );
+
+  // This week's team as roster ids, and who may be carried into a new day (team + students + PAs).
+  const teamIds = useMemo(
+    () => (team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : []),
+    [team, roster],
+  );
+  const allowedIds = useMemo(
+    () => (team ? new Set(plannerPeople(roster, team.team, '').map((r) => r.id)) : undefined),
+    [team, roster],
+  );
+  const onVacation = useMemo(() => team?.onVacation ?? [], [team]);
 
   const weekendCall = master && dateIso ? weekendCallFor(master, dateIso) : null;
   const weekendText = weekendCall?.lines.join('\n') ?? '';
@@ -157,7 +162,7 @@ export default function NightlyPlanPage() {
       <PageHeader
         title="Nightly plan"
         icon={Mail}
-        description={`Tomorrow's assignments for ${service.name}, written as the email you send.`}
+        description="Tonight's email: the day fills itself in from the last one, so you change only what's different."
         more={[
           { label: master ? 'Replace master schedule (.xlsx)' : 'Load master schedule (.xlsx)', icon: FileSpreadsheet, onClick: () => xlsxInput.current?.click() },
           { label: showRoster ? 'Hide roster' : 'Edit roster', icon: Users, onClick: () => setShowRoster((v) => !v) },
@@ -179,20 +184,6 @@ export default function NightlyPlanPage() {
               {s.name}
             </button>
           ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Button variant="outline" size="sm" onClick={() => setDateIso(shiftDays(dateIso, -7))} aria-label="Previous week"><ChevronLeft className="h-4 w-4" /></Button>
-          <input
-            type="date"
-            value={dateIso}
-            onChange={(e) => e.target.value && setDateIso(e.target.value)}
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-            aria-label="Day to plan"
-          />
-          <Button variant="outline" size="sm" onClick={() => setDateIso(shiftDays(dateIso, 7))} aria-label="Next week"><ChevronRight className="h-4 w-4" /></Button>
-          {dateIso !== nextWorkday() && (
-            <Button variant="ghost" size="sm" onClick={() => setDateIso(nextWorkday())}>Next workday</Button>
-          )}
         </div>
       </PageHeader>
 
@@ -255,6 +246,10 @@ export default function NightlyPlanPage() {
         unavailability={unavailability}
         onMarkOut={markOut}
         onClearOut={clearOut}
+        teamIds={teamIds}
+        allowedIds={allowedIds}
+        onVacation={onVacation}
+        weekendCallText={weekendText}
       />
     </div>
   );

@@ -1,9 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, Info, Copy, Mail, Camera, Loader2, Wand2, CalendarRange, ChevronDown, ChevronRight, CheckCircle2, History, Plus, X,
+  AlertTriangle, Info, Copy, Mail, Camera, Loader2, Wand2, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, Plus, X, Sparkles, Undo2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,29 +14,28 @@ import { apiKeyHeaders } from '@/lib/utils/api-key';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
   weekDaysFrom, loadDayPlan, setDayPlan, saveWeekSchedule, unavailableResidentIdsOn, previousWorkdays, personTag,
+  emptyDayPlan, loadWeekSchedule, shiftWeek, nextWorkday, mondayOf,
   type DayPlan, type ScheduleResident, type UnavailabilityStore, type WeekSchedule, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
 import {
-  checkDay, formatNightEmail, planFor, startFrom, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
+  checkDay, formatNightEmail, planFor, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
   weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, dutiesFor, DIDACTICS_LINE,
 } from '@/lib/utils/nightly-plan';
+import {
+  prefillDay, prefillHeader, learnDefault, loadServiceDefaults, saveServiceDefaults, namesOf, serviceSummary,
+} from '@/lib/utils/nightly-prefill';
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
 
-function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <section className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+const mmdd = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 function PersonSelect({
   value, residents, onChange, placeholder, label,
@@ -55,17 +54,59 @@ function PersonSelect({
 }
 
 const SmallAction = ({ onClick, children }: { onClick: () => void; children: React.ReactNode }) => (
-  <button type="button" onClick={onClick} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+  <button type="button" onClick={onClick} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline">
     {children}
   </button>
 );
 
+/** One folded line: label, what it says now, and the editor underneath when opened. */
+function Fold({
+  label, summary, empty = 'Tap to fill in', open, onToggle, action, warn, children,
+}: {
+  label: string; summary: string; empty?: string; open: boolean; onToggle: () => void;
+  action?: React.ReactNode; warn?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <div className={cn('rounded-lg border bg-background/50 transition-colors', open ? 'border-primary/40' : 'border-border/70 hover:border-border')}>
+      <div className="flex items-center gap-2 px-3 py-2">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
+          <span className="w-28 shrink-0 truncate text-sm font-medium">{label}</span>
+          <span className={cn(
+            'min-w-0 flex-1 truncate text-sm',
+            warn ? 'text-[var(--soon)]' : summary ? 'text-foreground/85' : 'italic text-muted-foreground',
+          )}>
+            {summary || empty}
+          </span>
+        </button>
+        {action}
+      </div>
+      {open && <div className="space-y-2 border-t border-border/60 px-3 py-3">{children}</div>}
+    </div>
+  );
+}
+
+/** A one-line field that needs no folding. */
+function Line({ label, children, action }: { label: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/50 px-3 py-1.5">
+      <span className="w-[8.5rem] shrink-0 pl-6 text-sm font-medium">{label}</span>
+      <div className="min-w-0 flex-1">{children}</div>
+      {action}
+    </div>
+  );
+}
+
+const lineInput = 'h-7 border-0 bg-transparent px-1 text-sm shadow-none focus-visible:ring-1';
+
 /**
- * The nightly plan for one day: edit on the left; checks, last-two-weeks
- * fairness and the email itself on the right. Saves as you type.
+ * The nightly plan: a Mon–Fri grid of the week on top; under it the chosen
+ * day as one folded line per item (tap to edit) beside the email as it will
+ * be sent. An empty upcoming day fills itself from the last planned day.
  */
 export function NightlyPlanner({
   rotationName, config, dateIso, onDateChange, week, onWeekChange, residents, unavailability, onMarkOut, onClearOut,
+  teamIds, allowedIds, onVacation, weekendCallText,
 }: {
   rotationName: string;
   config: RotationScheduleConfig;
@@ -77,18 +118,36 @@ export function NightlyPlanner({
   unavailability: UnavailabilityStore;
   onMarkOut: (residentId: string) => void;
   onClearOut: (residentId: string) => void;
+  /** Roster ids of this week's team from the master schedule. */
+  teamIds: string[];
+  /** Team plus students and PAs: who may be carried into a new day. Undefined without a master schedule. */
+  allowedIds?: Set<string>;
+  /** On this rotation but on vacation this week (master schedule). */
+  onVacation: string[];
+  /** This weekend's call lines from the master schedule. */
+  weekendCallText: string;
 }) {
-  const [showWeek, setShowWeek] = useState(false);
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const [reading, setReading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [filledNote, setFilledNote] = useState<{ key: string; text: string } | null>(null);
+  const dismissed = useRef(new Set<string>());
 
   const plan = loadDayPlan(week, dateIso);
-  const header = week.header ?? {};
+  const header = useMemo(() => week.header ?? {}, [week]);
   const days = weekDaysFrom(week.weekMonday);
   const services = servicesOf(config);
   const pagerServices = pagerServicesOf(config);
   const byPerson = config.emailStyle === 'by-person';
   const weekday = weekdayOf(dateIso);
+  const byId = useMemo(() => new Map(residents.map((r) => [r.id, r])), [residents]);
+  const dayKey = `${rotationName}|${dateIso}`;
+
+  const toggle = (k: string) => setOpen((cur) => {
+    const next = new Set(cur);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    return next;
+  });
 
   // Recomputed whenever the week (and so any saved plan) changes.
   const tally = useMemo(
@@ -110,12 +169,58 @@ export function NightlyPlanner({
 
   const outIds = unavailableResidentIdsOn(unavailability, dateIso);
 
+  // ── Prefill, in one write so the two never overwrite each other ──
+  // Week settings: sign-off and call rows from last week; vacation and weekend
+  // call from the master schedule. Day: an empty day from today on starts from
+  // the last planned day.
+  useEffect(() => {
+    // The page swaps the week a render after the date: wait until they match.
+    if (week.weekMonday !== mondayOf(dateIso) || week.rotationName !== rotationName) return;
+    let w = week;
+    const last = loadWeekSchedule(rotationName, shiftWeek(week.weekMonday, -1)).header ?? null;
+    const h = prefillHeader(w.header ?? {}, last, onVacation, weekendCallText);
+    if (h.changed) w = { ...w, header: h.header };
+
+    let note: string | null = null;
+    if (isEmptyPlan(loadDayPlan(w, dateIso)) && !dismissed.current.has(dayKey) && dateIso >= localToday()) {
+      const r = prefillDay({
+        prev: lastPlanned?.plan ?? null,
+        services,
+        defaults: loadServiceDefaults()[rotationName] ?? {},
+        weekdayAttending: w.header?.roundingByWeekday?.[weekday],
+        teamIds,
+        outIds,
+        allowedIds,
+      });
+      if (r.filled.length > 0) {
+        w = { ...w, dayPlans: { ...(w.dayPlans ?? {}), [dateIso]: r.plan } };
+        note = lastPlanned
+          ? `Started from ${weekdayName(lastPlanned.date)} ${mmdd(lastPlanned.date)}. Change only what's different.`
+          : `Filled in ${r.filled.join(' and ')}.`;
+      }
+    }
+    if (w === week) return;
+    saveWeekSchedule(w);
+    onWeekChange(w);
+    if (note) setFilledNote({ key: dayKey, text: note });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dayKey, week, lastPlanned, teamIds, onVacation.join('|'), weekendCallText]);
+
+  function undoFill() {
+    dismissed.current.add(dayKey);
+    onWeekChange(setDayPlan(week, dateIso, emptyDayPlan()));
+    setFilledNote(null);
+  }
+
   function patch(fields: Partial<DayPlan>) {
     onWeekChange(setDayPlan(week, dateIso, { ...plan, ...fields }));
   }
 
   function patchService(svc: string, fields: Partial<ServiceDay>) {
     patch({ services: { ...(plan.services ?? {}), [svc]: { ...serviceDay(plan, svc), ...fields } } });
+    if (fields.time !== undefined || fields.location !== undefined) {
+      saveServiceDefaults(learnDefault(loadServiceDefaults(), rotationName, svc, fields));
+    }
   }
 
   function patchHeader(fields: Partial<WeekHeader>) {
@@ -167,6 +272,7 @@ export function NightlyPlanner({
         block.cases!.push(c.label);
       }
       patch({ or });
+      setOpen((cur) => new Set(cur).add('or'));
       toast.success(`Added ${found.length} case${found.length === 1 ? '' : 's'}`, { description: 'Check them against the OR schedule.' });
     } catch {
       toast.error('Could not process that photo');
@@ -182,68 +288,83 @@ export function NightlyPlanner({
     toast.success('Copied. Paste it into your email.');
   }
 
-  const subject = `${rotationName} ${dateIso.slice(5).replace('-', '/')}`;
+  const subject = `${rotationName} ${mmdd(dateIso)}`;
   const mailto = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(email)}`;
   const preRoundingPhi = plan.preRounding ? checkForPhi(plan.preRounding).hasPhi : false;
   const warnCount = checks.filter((c) => c.level === 'warn').length;
   const onCallRows = header.onCall ?? [];
 
+  const blocksSummary = (blocks: DayPlan['or']) => blocks
+    .map((b) => `${b.room ? `${b.room} ` : ''}${b.label}${b.residentIds.length ? ` (${namesOf(b.residentIds, byId)})` : ''}`)
+    .join('; ');
+  const idle = residents.filter((r) => !outIds.has(r.id) && dutiesFor(r, { ...plan, personNotes: {} }, services, dateIso, unavailability).length === 0);
+  const weekSummary = [
+    header.roundingByWeekday && Object.values(header.roundingByWeekday).some(Boolean) && 'rounding attendings',
+    onCallRows.length > 0 && 'attending call',
+    header.nights && 'nights',
+    header.vacation && 'vacation',
+    header.weekendCall && 'weekend call',
+    header.signOff && 'sign-off',
+  ].filter(Boolean).join(', ');
+
   return (
     <div className="space-y-4">
-      {/* Day picker */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {days.map(({ label, dateIso: d }) => {
-          const saved = !isEmptyPlan(loadDayPlan(week, d));
-          return (
-            <button
-              key={d}
-              type="button"
-              onClick={() => onDateChange(d)}
-              className={cn(
-                'rounded-lg border px-3 py-1.5 text-sm transition-colors',
-                d === dateIso
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border bg-card text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <span className="font-semibold">{label}</span>
-              <span className="ml-1 text-xs opacity-80">{d.slice(5).replace('-', '/')}</span>
-              {saved && d !== dateIso && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-primary align-middle" />}
-            </button>
-          );
-        })}
-      </div>
+      {/* ── Week grid ── */}
+      <WeekGrid
+        days={days}
+        week={week}
+        dateIso={dateIso}
+        onDateChange={onDateChange}
+        services={services}
+        config={config}
+        byId={byId}
+        header={header}
+      />
 
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        {/* ── Editor ── */}
-        <div className="space-y-5 rounded-xl border border-border bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold">{weekdayName(dateIso)} plan</h2>
-            {isEmptyPlan(plan) && lastPlanned && (
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => patch(startFrom(lastPlanned.plan))}>
-                <History className="h-3.5 w-3.5" />Start from {weekdayName(lastPlanned.date)}
-              </Button>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+        {/* ── The day, one line per item ── */}
+        <div className="space-y-2 rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1">
+            <h2 className="text-lg font-semibold">{weekdayName(dateIso)} {mmdd(dateIso)}</h2>
+            {!isEmptyPlan(plan) && filledNote?.key !== dayKey && (
+              <button type="button" onClick={() => { if (window.confirm('Clear this day and start over?')) undoFill(); }} className="text-xs text-muted-foreground hover:text-foreground">
+                Clear day
+              </button>
             )}
           </div>
+          {filledNote?.key === dayKey && (
+            <div className="flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-2 text-sm text-foreground">
+              <Sparkles className="h-4 w-4 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1">{filledNote.text}</span>
+              <button type="button" onClick={undoFill} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                <Undo2 className="h-3 w-3" />Start blank
+              </button>
+            </div>
+          )}
 
-          {/* One row per service: rounding, census, pager */}
           {services.map((svc, i) => {
             const s = serviceDay(plan, svc);
             const defaultAttending = i === 0 ? header.roundingByWeekday?.[weekday] : undefined;
             const hasPager = pagerServices.includes(svc);
+            const k = `svc:${svc}`;
+            const needsPager = hasPager && !s.pagerId;
             return (
-              <Section
+              <Fold
                 key={svc}
-                title={services.length > 1 ? `${svc} rounds` : 'Rounds'}
-                action={hasPager ? <SmallAction onClick={() => fillPager(svc)}><Wand2 className="h-3 w-3" />Suggest pager</SmallAction> : undefined}
+                label={services.length > 1 ? svc : 'Rounds'}
+                summary={serviceSummary(s, byId, defaultAttending) + (needsPager && serviceSummary(s, byId, defaultAttending) ? ' · no pager yet' : '')}
+                warn={needsPager && !!serviceSummary(s, byId, defaultAttending)}
+                open={open.has(k)}
+                onToggle={() => toggle(k)}
+                action={hasPager && needsPager ? <SmallAction onClick={() => fillPager(svc)}><Wand2 className="h-3 w-3" />Pager</SmallAction> : undefined}
               >
                 <div className="grid gap-2 sm:grid-cols-4">
-                  <Input value={s.attending ?? ''} onChange={(e) => patchService(svc, { attending: e.target.value || undefined })} placeholder={defaultAttending ? `Attending (${defaultAttending})` : 'Attending'} className="h-8 text-sm" />
-                  <Input value={s.time ?? ''} onChange={(e) => patchService(svc, { time: e.target.value || undefined })} placeholder="Time, e.g. 0700" className="h-8 text-sm" />
-                  <Input value={s.location ?? ''} onChange={(e) => patchService(svc, { location: e.target.value || undefined })} placeholder="Where" className="h-8 text-sm" />
-                  <Input value={s.census ?? ''} onChange={(e) => patchService(svc, { census: e.target.value || undefined })} placeholder="Census, e.g. 3 in house" className="h-8 text-sm" />
+                  <Input value={s.attending ?? ''} onChange={(e) => patchService(svc, { attending: e.target.value || undefined })} placeholder={defaultAttending ? `Attending (${defaultAttending})` : 'Attending'} className="h-8 text-sm" aria-label={`${svc} attending`} />
+                  <Input value={s.time ?? ''} onChange={(e) => patchService(svc, { time: e.target.value || undefined })} placeholder="Time, e.g. 0700" className="h-8 text-sm" aria-label={`${svc} time`} />
+                  <Input value={s.location ?? ''} onChange={(e) => patchService(svc, { location: e.target.value || undefined })} placeholder="Where" className="h-8 text-sm" aria-label={`${svc} place`} />
+                  <Input value={s.census ?? ''} onChange={(e) => patchService(svc, { census: e.target.value || undefined })} placeholder="Census, e.g. 3 in house" className="h-8 text-sm" aria-label={`${svc} census`} />
                 </div>
-                <PeoplePicker ids={s.teamIds ?? []} residents={residents} onChange={(teamIds) => patchService(svc, { teamIds })} placeholder="+ who rounds" />
+                <PeoplePicker ids={s.teamIds ?? []} residents={residents} onChange={(ids) => patchService(svc, { teamIds: ids })} placeholder="+ who rounds" />
                 {hasPager && (
                   <div className="grid gap-2 sm:grid-cols-3">
                     <PersonSelect label={`${svc} pager`} value={s.pagerId} residents={residents} onChange={(pagerId) => patchService(svc, { pagerId })} placeholder="Pager: who holds it?" />
@@ -251,53 +372,73 @@ export function NightlyPlanner({
                     <Input value={s.pagerNote ?? ''} onChange={(e) => patchService(svc, { pagerNote: e.target.value || undefined })} placeholder="Handoff, e.g. AM > Tummala PM" className="h-8 text-sm" />
                   </div>
                 )}
-              </Section>
+                <p className="text-xs text-muted-foreground">The time and place you type here become the usual ones for {svc}.</p>
+              </Fold>
             );
           })}
 
-          <Input value={plan.roundsNote ?? ''} onChange={(e) => patch({ roundsNote: e.target.value || undefined })} placeholder="Rounds note, e.g. meet as a team at 0645 in the GME room" className="h-8 text-sm" />
+          <Line label="Rounds note">
+            <Input value={plan.roundsNote ?? ''} onChange={(e) => patch({ roundsNote: e.target.value || undefined })} placeholder="e.g. meet as a team at 0645" className={lineInput} />
+          </Line>
+
           {!byPerson && (
-            <>
+            <Fold
+              label="Pre-rounding"
+              summary={(plan.preRounding ?? '').split('\n').map((l) => l.trim()).filter(Boolean).join('; ')}
+              empty="None"
+              open={open.has('pre')}
+              onToggle={() => toggle('pre')}
+            >
               <Textarea
                 value={plan.preRounding ?? ''}
                 onChange={(e) => patch({ preRounding: e.target.value || undefined })}
-                placeholder={'Pre-rounding split, one per line, room numbers only, e.g.\n2305: Goodman'}
-                rows={2}
+                placeholder={'One per line, room numbers only, e.g.\n2305: Goodman'}
+                rows={3}
                 className="min-h-0 resize-none text-sm"
               />
               {preRoundingPhi && (
                 <p className="text-xs text-amber-700 dark:text-amber-300">This may contain a patient identifier. Use room numbers, not names.</p>
               )}
-            </>
+            </Fold>
           )}
 
           {config.overnight && (
-            <Section title="Overnight onc PRN (R3/R4 home call)" action={<SmallAction onClick={fillOvernight}><Wand2 className="h-3 w-3" />Suggest</SmallAction>}>
-              <PersonSelect label="Overnight onc PRN" value={plan.overnightId} residents={residents.filter((r) => (!r.role || r.role === 'resident') && r.pgyLevel >= 3)} onChange={(overnightId) => patch({ overnightId })} placeholder="Who takes tonight?" />
-            </Section>
+            <Fold
+              label="Overnight PRN"
+              summary={plan.overnightId ? byId.get(plan.overnightId)?.name ?? '' : ''}
+              empty="Nobody yet"
+              warn={!plan.overnightId}
+              open={open.has('night')}
+              onToggle={() => toggle('night')}
+              action={!plan.overnightId ? <SmallAction onClick={fillOvernight}><Wand2 className="h-3 w-3" />Suggest</SmallAction> : undefined}
+            >
+              <PersonSelect label="Overnight onc PRN" value={plan.overnightId} residents={residents.filter((r) => (!r.role || r.role === 'resident') && r.pgyLevel >= 3)} onChange={(overnightId) => patch({ overnightId })} placeholder="R3/R4 home call tonight" />
+            </Fold>
           )}
 
-          <Section
-            title="Conference"
+          <Line
+            label="Conference"
             action={weekday === 4 && !/didactic/i.test(plan.conference ?? '') ? (
-              <SmallAction onClick={() => patch({ conference: [plan.conference?.trim(), DIDACTICS_LINE].filter(Boolean).join(', ') })}>
-                + Thursday didactics
-              </SmallAction>
+              <SmallAction onClick={() => patch({ conference: [plan.conference?.trim(), DIDACTICS_LINE].filter(Boolean).join(', ') })}>+ Didactics</SmallAction>
             ) : undefined}
           >
-            <Input value={plan.conference ?? ''} onChange={(e) => patch({ conference: e.target.value || undefined })} placeholder="None, or e.g. Gyn topic review 0700" className="h-8 text-sm" />
-          </Section>
+            <Input value={plan.conference ?? ''} onChange={(e) => patch({ conference: e.target.value || undefined })} placeholder="None" className={lineInput} />
+          </Line>
 
-          <Section title="Clinic">
+          <Fold label="Clinic" summary={blocksSummary(plan.clinic)} empty="None" open={open.has('clinic')} onToggle={() => toggle('clinic')}>
             <ScheduleBlockList kind="Clinic" blocks={plan.clinic} residents={residents} onChange={(clinic) => patch({ clinic })} />
-          </Section>
+          </Fold>
 
-          <Section
-            title="OR"
+          <Fold
+            label="OR"
+            summary={plan.or.length ? `${plan.or.length} room${plan.or.length === 1 ? '' : 's'}: ${blocksSummary(plan.or)}` : ''}
+            empty="None"
+            open={open.has('or')}
+            onToggle={() => toggle('or')}
             action={
-              <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline">
+              <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline" title="Add cases from a photo of the OR schedule">
                 {reading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Camera className="h-3 w-3" />}
-                {reading ? 'Reading…' : 'Add from OR schedule photo'}
+                {reading ? 'Reading…' : 'Photo'}
                 <input
                   type="file"
                   accept="image/*"
@@ -321,15 +462,22 @@ export function NightlyPlanner({
               services={services}
               showSite={byPerson}
             />
-          </Section>
+          </Fold>
 
           {!byPerson && (
-            <Section title="Floor / consults">
-              <Input value={plan.floorConsults ?? ''} onChange={(e) => patch({ floorConsults: e.target.value || undefined })} placeholder="e.g. Kieffer > Heath" className="h-8 text-sm" />
-            </Section>
+            <Line label="Floor / consults">
+              <Input value={plan.floorConsults ?? ''} onChange={(e) => patch({ floorConsults: e.target.value || undefined })} placeholder="e.g. Kieffer > Heath" className={lineInput} />
+            </Line>
           )}
 
-          <Section title="Each person">
+          <Fold
+            label="Each person"
+            summary={residents.length === 0 ? '' : idle.length === 0 ? 'Everyone has something' : `Nothing yet: ${idle.map((r) => r.name).join(', ')}`}
+            empty="Add your team from the ⋯ menu (Edit roster)"
+            warn={idle.length > 0}
+            open={open.has('people')}
+            onToggle={() => toggle('people')}
+          >
             <ul className="divide-y divide-border/60 rounded-lg border border-border">
               {residents.map((r) => {
                 const duties = dutiesFor(r, { ...plan, personNotes: {} }, services, dateIso, unavailability);
@@ -344,7 +492,7 @@ export function NightlyPlanner({
                       value={plan.personNotes?.[r.id] ?? ''}
                       onChange={(e) => patch({ personNotes: { ...(plan.personNotes ?? {}), [r.id]: e.target.value } })}
                       placeholder="Note, e.g. AM interview"
-                      className="h-7 w-full text-xs sm:w-48"
+                      className="h-7 w-full text-xs sm:w-44"
                     />
                     <button
                       type="button"
@@ -356,38 +504,102 @@ export function NightlyPlanner({
                   </li>
                 );
               })}
-              {residents.length === 0 && <li className="px-2.5 py-2 text-xs text-muted-foreground">Add your team in Roster above.</li>}
             </ul>
-          </Section>
+          </Fold>
 
-          <Section title="Anything else">
-            <Input value={plan.extraNote ?? ''} onChange={(e) => patch({ extraNote: e.target.value || undefined })} placeholder="e.g. RAW time: Goodman AM" className="h-8 text-sm" />
-          </Section>
-        </div>
+          <Line label="Anything else">
+            <Input value={plan.extraNote ?? ''} onChange={(e) => patch({ extraNote: e.target.value || undefined })} placeholder="e.g. RAW time: Goodman AM" className={lineInput} />
+          </Line>
 
-        {/* ── Checks, fairness, email ── */}
-        <div className="space-y-4 xl:sticky xl:top-0">
-          <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-            <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
-              {warnCount > 0 ? <AlertTriangle className="h-4 w-4 text-amber-600" /> : <CheckCircle2 className="h-4 w-4 text-primary" />}
-              {checks.length === 0 ? 'Looks good' : `${checks.length} thing${checks.length === 1 ? '' : 's'} to look at`}
-            </h3>
-            {checks.length > 0 && (
-              <ul className="space-y-1.5">
-                {checks.map((c) => (
-                  <li key={c.text} className={cn('flex gap-1.5 text-xs leading-snug', c.level === 'warn' ? 'text-amber-800 dark:text-amber-300' : 'text-muted-foreground')}>
-                    {c.level === 'warn' ? <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> : <Info className="mt-0.5 h-3 w-3 shrink-0" />}
-                    {c.text}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <div className="pt-2" />
+
+          <Fold label="Week settings" summary={weekSummary} empty="Rounding attendings, call, vacation, sign-off" open={open.has('week')} onToggle={() => toggle('week')}>
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{services[0]} rounding attending</h4>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {WEEKDAYS.map(({ n, label }) => (
+                    <label key={n} className="space-y-1 text-xs text-muted-foreground">
+                      {label}
+                      <Input
+                        value={header.roundingByWeekday?.[n] ?? ''}
+                        onChange={(e) => patchHeader({ roundingByWeekday: { ...(header.roundingByWeekday ?? {}), [n]: e.target.value } })}
+                        placeholder="Attending"
+                        className="h-8 text-sm text-foreground"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Attending call</h4>
+                  <SmallAction onClick={() => patchHeader({ onCall: [...onCallRows, { label: '', byDay: {} }] })}><Plus className="h-3 w-3" />Add a row</SmallAction>
+                </div>
+                {onCallRows.length === 0 && <p className="text-xs text-muted-foreground">Add a row per call list, e.g. Gyn Onc, Gyn unassigned, Gyn WG. The rows carry to next week.</p>}
+                <div className="space-y-2 overflow-x-auto">
+                  {onCallRows.map((row, i) => (
+                    <div key={i} className="flex min-w-[40rem] items-center gap-1.5">
+                      <Input
+                        value={row.label}
+                        onChange={(e) => patchHeader({ onCall: onCallRows.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)) })}
+                        placeholder="e.g. Gyn Onc"
+                        className="h-8 w-32 text-sm"
+                      />
+                      {ALL_DAYS.map(({ n, label }) => (
+                        <Input
+                          key={n}
+                          value={row.byDay[n] ?? ''}
+                          onChange={(e) => patchHeader({ onCall: onCallRows.map((r, j) => (j === i ? { ...r, byDay: { ...r.byDay, [n]: e.target.value } } : r)) })}
+                          placeholder={label}
+                          className="h-8 w-20 text-xs"
+                        />
+                      ))}
+                      <button type="button" title="Remove row" onClick={() => patchHeader({ onCall: onCallRows.filter((_, j) => j !== i) })} className="p-1 text-muted-foreground hover:text-destructive">
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs text-muted-foreground">
+                  Night resident (every night)
+                  <Input value={header.nights ?? ''} onChange={(e) => patchHeader({ nights: e.target.value || undefined })} placeholder="e.g. Gyn Nights: Sherin" className="h-8 text-sm text-foreground" />
+                </label>
+                <label className="space-y-1 text-xs text-muted-foreground">
+                  Vacation / coverage (every night)
+                  <Input value={header.vacation ?? ''} onChange={(e) => patchHeader({ vacation: e.target.value })} placeholder="e.g. Sherin on vacation, Tummala covering" className="h-8 text-sm text-foreground" />
+                </label>
+              </div>
+              <label className="block space-y-1 text-xs text-muted-foreground">
+                Weekend resident call (Friday&apos;s email)
+                <Textarea
+                  value={header.weekendCall ?? ''}
+                  onChange={(e) => patchHeader({ weekendCall: e.target.value })}
+                  placeholder={'e.g.\nFri UoU R4: …\nHome: …'}
+                  rows={3}
+                  className="min-h-0 resize-none text-sm text-foreground"
+                />
+              </label>
+              <label className="block space-y-1 text-xs text-muted-foreground">
+                Sign-off (carries to next week)
+                <Textarea
+                  value={header.signOff ?? ''}
+                  onChange={(e) => patchHeader({ signOff: e.target.value || undefined })}
+                  placeholder={'e.g.\nThanks,\nShilpa'}
+                  rows={2}
+                  className="min-h-0 resize-none text-sm text-foreground"
+                />
+              </label>
+            </div>
+          </Fold>
 
           {residents.length > 0 && (
-            <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-              <h3 className="text-sm font-semibold">Last two weeks</h3>
-              <p className="mb-2 text-xs text-muted-foreground">From the plans saved here. Suggestions go to whoever is behind.</p>
+            <Fold label="Last two weeks" summary="OR, pager and clinic days per person" open={open.has('tally')} onToggle={() => toggle('tally')}>
+              <p className="text-xs text-muted-foreground">From the plans saved here. Suggestions go to whoever is behind.</p>
               <table className="w-full text-xs">
                 <thead>
                   <tr className="text-muted-foreground">
@@ -413,13 +625,19 @@ export function NightlyPlanner({
                   })}
                 </tbody>
               </table>
-            </div>
+            </Fold>
           )}
+        </div>
 
-          <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+        {/* ── The email, live ── */}
+        <div className="lg:sticky lg:top-4">
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">Email</h3>
-              <div className="flex gap-1.5">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold">The email</h3>
+                <p className="truncate text-xs text-muted-foreground">Updates as you type</p>
+              </div>
+              <div className="flex shrink-0 gap-1.5">
                 <Button size="sm" onClick={copyEmail} className="gap-1.5">
                   <Copy className="h-3.5 w-3.5" />{copied ? 'Copied' : 'Copy'}
                 </Button>
@@ -428,105 +646,147 @@ export function NightlyPlanner({
                 </Button>
               </div>
             </div>
-            <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 font-sans text-xs leading-relaxed text-foreground">{email}</pre>
+            {checks.length === 0 ? (
+              <p className="mb-2 flex items-center gap-1.5 text-xs text-[var(--ok)]"><CheckCircle2 className="h-3.5 w-3.5" />Looks good</p>
+            ) : (
+              <ul className="mb-2 space-y-1">
+                {checks.map((c) => (
+                  <li key={c.text} className={cn('flex gap-1.5 text-xs leading-snug', c.level === 'warn' ? 'text-[var(--soon)]' : 'text-muted-foreground')}>
+                    {c.level === 'warn' ? <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> : <Info className="mt-0.5 h-3 w-3 shrink-0" />}
+                    {c.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <pre
+              aria-label="Email preview"
+              className={cn('max-h-[calc(100vh-14rem)] overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 font-sans text-xs leading-relaxed text-foreground', warnCount > 0 && 'ring-1 ring-[var(--soon)]/30')}
+            >
+              {email}
+            </pre>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
 
-      {/* ── This week: set once, printed every night ── */}
-      <div className="rounded-xl border border-border bg-card shadow-sm">
-        <button
-          type="button"
-          onClick={() => setShowWeek((v) => !v)}
-          aria-expanded={showWeek}
-          className="flex w-full items-center gap-2 px-4 py-3 text-left"
-        >
-          {showWeek ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-          <CalendarRange className="h-4 w-4 text-primary" />
-          <span className="text-sm font-semibold">This week</span>
-          <span className="text-xs text-muted-foreground">rounding attendings, call, nights, coverage, sign-off</span>
-        </button>
-        {showWeek && (
-          <div className="space-y-4 border-t border-border/60 px-4 py-4">
-            <Section title={`${services[0]} rounding attending`}>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                {WEEKDAYS.map(({ n, label }) => (
-                  <label key={n} className="space-y-1 text-xs text-muted-foreground">
-                    {label}
-                    <Input
-                      value={header.roundingByWeekday?.[n] ?? ''}
-                      onChange={(e) => patchHeader({ roundingByWeekday: { ...(header.roundingByWeekday ?? {}), [n]: e.target.value } })}
-                      placeholder="Attending"
-                      className="h-8 text-sm text-foreground"
-                    />
-                  </label>
-                ))}
-              </div>
-            </Section>
+/** Mon–Fri across, each service down: the whole week at a glance. Tap a day to open it. */
+function WeekGrid({
+  days, week, dateIso, onDateChange, services, config, byId, header,
+}: {
+  days: { label: string; dateIso: string }[];
+  week: WeekSchedule;
+  dateIso: string;
+  onDateChange: (d: string) => void;
+  services: string[];
+  config: RotationScheduleConfig;
+  byId: Map<string, ScheduleResident>;
+  header: WeekHeader;
+}) {
+  const plans = days.map((d) => loadDayPlan(week, d.dateIso));
+  const pagers = pagerServicesOf(config);
+  const shift = (n: number) => {
+    const d = new Date(dateIso + 'T12:00:00');
+    d.setDate(d.getDate() + n);
+    onDateChange(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+  };
+  const today = localToday();
+  const rows: { label: string; cell: (p: DayPlan, i: number) => React.ReactNode }[] = [
+    ...services.map((svc, si) => ({
+      label: services.length > 1 ? svc : 'Rounds',
+      cell: (p: DayPlan, i: number) => {
+        const s = serviceDay(p, svc);
+        const attending = s.attending || (si === 0 ? header.roundingByWeekday?.[weekdayOf(days[i].dateIso)] : undefined);
+        const team = namesOf(s.teamIds, byId);
+        return (
+          <>
+            {attending && <div className="truncate font-medium">{attending}{s.time ? ` · ${s.time}` : ''}</div>}
+            {team && <div className="truncate text-muted-foreground">{team}</div>}
+            {pagers.includes(svc) && (s.pagerId
+              ? <div className="truncate">Pager {byId.get(s.pagerId)?.name}</div>
+              : !isEmptyPlan(p) && <div className="text-[var(--soon)]">No pager</div>)}
+          </>
+        );
+      },
+    })),
+    {
+      label: 'OR',
+      cell: (p) => p.or.length > 0 && (
+        <>
+          <div className="font-medium">{p.or.length} room{p.or.length === 1 ? '' : 's'}</div>
+          <div className="truncate text-muted-foreground">{namesOf([...new Set(p.or.flatMap((b) => b.residentIds))], byId)}</div>
+        </>
+      ),
+    },
+    {
+      label: 'Clinic',
+      cell: (p) => p.clinic.length > 0 && <div className="truncate">{namesOf(p.clinic.flatMap((b) => b.residentIds), byId) || `${p.clinic.length} clinic`}</div>,
+    },
+    ...(config.overnight ? [{ label: 'Overnight', cell: (p: DayPlan) => p.overnightId && <div className="truncate">{byId.get(p.overnightId)?.name}</div> }] : []),
+  ];
 
-            <Section
-              title="Attending call"
-              action={
-                <SmallAction onClick={() => patchHeader({ onCall: [...onCallRows, { label: '', byDay: {} }] })}>
-                  <Plus className="h-3 w-3" />Add a row
-                </SmallAction>
-              }
-            >
-              {onCallRows.length === 0 && <p className="text-xs text-muted-foreground">Add a row per call list, e.g. Gyn Onc, Gyn unassigned, Gyn WG.</p>}
-              <div className="space-y-2 overflow-x-auto">
-                {onCallRows.map((row, i) => (
-                  <div key={i} className="flex min-w-[40rem] items-center gap-1.5">
-                    <Input
-                      value={row.label}
-                      onChange={(e) => patchHeader({ onCall: onCallRows.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)) })}
-                      placeholder="e.g. Gyn Onc"
-                      className="h-8 w-32 text-sm"
-                    />
-                    {ALL_DAYS.map(({ n, label }) => (
-                      <Input
-                        key={n}
-                        value={row.byDay[n] ?? ''}
-                        onChange={(e) => patchHeader({ onCall: onCallRows.map((r, j) => (j === i ? { ...r, byDay: { ...r.byDay, [n]: e.target.value } } : r)) })}
-                        placeholder={label}
-                        className="h-8 w-20 text-xs"
-                      />
-                    ))}
-                    <button type="button" title="Remove row" onClick={() => patchHeader({ onCall: onCallRows.filter((_, j) => j !== i) })} className="p-1 text-muted-foreground hover:text-destructive">
-                      <X className="h-4 w-4" />
+  return (
+    <div className="rounded-2xl border border-border bg-card shadow-sm">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2.5">
+        <h2 className="text-base font-semibold">Week of {mmdd(week.weekMonday)}</h2>
+        <div className="ml-auto flex items-center gap-1">
+          {dateIso !== nextWorkday() && (
+            <Button variant="ghost" size="sm" onClick={() => onDateChange(nextWorkday())}>Tonight&apos;s plan</Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => shift(-7)} aria-label="Previous week"><ChevronLeft className="h-4 w-4" /></Button>
+          <Button variant="outline" size="sm" onClick={() => shift(7)} aria-label="Next week"><ChevronRight className="h-4 w-4" /></Button>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[40rem] table-fixed text-xs">
+          <thead>
+            <tr>
+              <th className="w-24 px-3 py-2" />
+              {days.map((d, i) => {
+                const selected = d.dateIso === dateIso;
+                const planned = !isEmptyPlan(plans[i]);
+                return (
+                  <th key={d.dateIso} className="px-1 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onDateChange(d.dateIso)}
+                      aria-pressed={selected}
+                      className={cn(
+                        'w-full rounded-lg px-2 py-1 text-sm transition-colors',
+                        selected ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                      )}
+                    >
+                      <span className="font-semibold">{d.label}</span>{' '}
+                      <span className="text-xs opacity-80">{mmdd(d.dateIso)}</span>
+                      {d.dateIso === today && !selected && <span className="ml-1 text-[10px] uppercase">today</span>}
+                      {planned && !selected && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-[var(--ok)] align-middle" />}
                     </button>
-                  </div>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.label} className="border-t border-border/50">
+                <th className="px-3 py-1.5 text-left align-top text-xs font-medium text-muted-foreground">{row.label}</th>
+                {plans.map((p, i) => (
+                  <td
+                    key={days[i].dateIso}
+                    onClick={() => onDateChange(days[i].dateIso)}
+                    className={cn(
+                      'cursor-pointer px-2 py-1.5 align-top leading-snug',
+                      days[i].dateIso === dateIso ? 'bg-primary/10' : 'hover:bg-muted/60',
+                    )}
+                  >
+                    {row.cell(p, i) || <span className="text-muted-foreground/50">·</span>}
+                  </td>
                 ))}
-              </div>
-            </Section>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Section title="Night resident (printed every night)">
-                <Input value={header.nights ?? ''} onChange={(e) => patchHeader({ nights: e.target.value || undefined })} placeholder="e.g. Gyn Nights: Sherin" className="h-8 text-sm" />
-              </Section>
-              <Section title="Vacation / coverage (printed every night)">
-                <Input value={header.vacation ?? ''} onChange={(e) => patchHeader({ vacation: e.target.value || undefined })} placeholder="e.g. Sherin on vacation, Tummala covering" className="h-8 text-sm" />
-              </Section>
-            </div>
-            <Section title="Weekend resident call (printed in Friday's email)">
-              <Textarea
-                value={header.weekendCall ?? ''}
-                onChange={(e) => patchHeader({ weekendCall: e.target.value || undefined })}
-                placeholder={'e.g.\nFri UoU R4: …\nHome: …'}
-                rows={3}
-                className="min-h-0 resize-none text-sm"
-              />
-            </Section>
-            <Section title="Sign-off">
-              <Textarea
-                value={header.signOff ?? ''}
-                onChange={(e) => patchHeader({ signOff: e.target.value || undefined })}
-                placeholder={'e.g.\nThanks,\nShilpa'}
-                rows={2}
-                className="min-h-0 resize-none text-sm"
-              />
-            </Section>
-          </div>
-        )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );
