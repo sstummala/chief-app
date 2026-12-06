@@ -21,7 +21,8 @@ npm run build && pm2 restart chief-app   # update the copy running on her Mac
 - Tests are plain `node:assert/strict` scripts. Test data must be made up — never commit the real master schedule.
 
 ## Where things are
-- `src/app/page.tsx` — the nightly plan page: service tabs, date, master schedule strip, roster, planner.
+- `src/app/page.tsx` — **This week** (home, 2026-12-06): one list of everything due, built by `src/lib/utils/this-week.ts` (`buildWeek`) from conference steps, evaluations (`evaluations.ts`, no setup: students from saved plans, her blocks from the master schedule by her name, attendings from plans) and emails to send (with Copy inline). Ticks: conference steps in `chief-prep-done-v1`, the rest in `chief-todo-done-v1`. She asked for simple ("too clunky"): prefer adding to this list over adding pages.
+- `src/app/nightly/page.tsx` — the nightly plan page: service tabs, date, master schedule strip, roster, planner.
 - `src/components/chief/NightlyPlanner.tsx`, `ScheduleBlockList.tsx`, `ScheduleRosterPanel.tsx` — moved from the case conference app (2026-12-05). Logic in `src/lib/utils/schedule-builder.ts` and `nightly-plan.ts` (rules and email layouts are documented at the top of `nightly-plan.ts`).
 - `src/lib/utils/master-schedule.ts` — reads the program's master schedule export. Classes are told apart by block-number rows (last block = R4, then R3; the first block holds R1 and R2, split by R2-only rotations: PAG, REI, Ante, R2 Float, IMC OB Days). The export's date row had the wrong year, so dates are forced to run forward. Call sheets are any sheet whose name ends in "Call". Names with small typos are matched (`sameName`).
 - `src/lib/utils/team-sync.ts` — services (tabs) and which master-schedule rotations staff each; who the planner offers for a day.

@@ -323,7 +323,7 @@ function weekKey(rotationName: string, weekMonday: string): string {
   return `${rotationName}__${weekMonday}`;
 }
 
-function loadAllWeeks(): Record<string, WeekSchedule> {
+export function loadAllWeeks(): Record<string, WeekSchedule> {
   return loadVersioned<Record<string, WeekSchedule>>(
     STORAGE_KEYS.SCHEDULE_WEEKS, {}, WEEKS_VERSION,
     { detectLegacy: (raw) => (isPlainObject(raw) ? (raw as unknown as Record<string, WeekSchedule>) : null) },

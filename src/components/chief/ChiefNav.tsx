@@ -5,12 +5,13 @@ import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 
 const LINKS = [
-  { href: '/', label: 'Nightly plan' },
-  { href: '/emails', label: 'Weekly & rotation emails' },
+  { href: '/', label: 'This week' },
+  { href: '/nightly', label: 'Nightly email' },
   { href: '/conferences', label: 'Conferences' },
+  { href: '/emails', label: 'Email templates' },
 ];
 
-/** The app's three pages, one row at the top. */
+/** The app's pages, one row at the top. This week is home. */
 export function ChiefNav() {
   const pathname = usePathname();
   return (
