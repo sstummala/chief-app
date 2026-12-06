@@ -366,7 +366,7 @@ export default function ThisWeekPage() {
   function listHref(i: TodoItem): string | null {
     if (!input || i.source !== 'conference' || !i.eventId || !isListStep(i.text)) return null;
     const e = input.conferences.find((c) => c.id === i.eventId);
-    return e ? listLinkFor(e, ccUrl, window.location.origin) : null;
+    return e ? listLinkFor(e, ccUrl, window.location.origin, input.conferences) : null;
   }
 
   const rows = (items: TodoItem[]) => (

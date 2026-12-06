@@ -7,7 +7,9 @@
  *
  *   chief → case conference: a list step opens the Conference Lists page with
  *     the right template and the conference date set, plus `chief` (the
- *     conference id here) and `back` (this app's address).
+ *     conference id here) and `back` (this app's address). For an M&M, `since`
+ *     is the day after the last M&M of the same kind, so the list starts with
+ *     the cases logged since then already ticked.
  *   case conference → chief: "Done, back to the chief app" there opens
  *     /conferences?listDone=<id>&cases=<n>. This app ticks the conference's
  *     list steps and remembers when the list was made and how many cases.
@@ -37,11 +39,28 @@ export const isListStep = (text: string) => /case conference app/i.test(text);
 
 const label = (e: ConferenceEvent) => (e.title ? `${e.kind} (${e.title})` : e.kind);
 
+function addDays(iso: string, n: number): string {
+  const d = new Date(iso + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** M&M only: the day after the last M&M with the same list (GYN or OB), or null when none is on the calendar. */
+export function casesSince(e: ConferenceEvent, events: ConferenceEvent[]): string | null {
+  const template = listTemplateFor(e);
+  if (template !== 'mm-gyn' && template !== 'mm-ob') return null;
+  const prev = events
+    .filter((x) => x.id !== e.id && x.date < e.date && listTemplateFor(x) === template)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  return prev ? addDays(prev.date, 1) : null;
+}
+
 /** The Conference Lists address for this conference, or null when it has no list. */
-export function listLinkFor(e: ConferenceEvent, caseConferenceUrl: string, chiefUrl: string): string | null {
+export function listLinkFor(e: ConferenceEvent, caseConferenceUrl: string, chiefUrl: string, events: ConferenceEvent[] = []): string | null {
   const template = listTemplateFor(e);
   if (!template) return null;
-  const q = new URLSearchParams({ template, date: e.date, title: label(e), chief: e.id, back: chiefUrl });
+  const since = casesSince(e, events);
+  const q = new URLSearchParams({ template, date: e.date, title: label(e), chief: e.id, back: chiefUrl, ...(since ? { since } : {}) });
   return `${caseConferenceUrl.replace(/\/+$/, '')}/dashboard/lists?${q}`;
 }
 

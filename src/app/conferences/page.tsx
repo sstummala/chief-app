@@ -305,7 +305,7 @@ export default function ConferencesPage() {
               }
               const rs = remindersOf(e.id);
               const steps = tasksFor(e, templates, {});
-              const listLink = listLinkFor(e, ccUrl, window.location.origin);
+              const listLink = listLinkFor(e, ccUrl, window.location.origin, events);
               const made = lists[e.id];
               const isOpen = open === e.id;
               return (

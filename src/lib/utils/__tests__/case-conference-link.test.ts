@@ -1,7 +1,7 @@
 // Run: npx tsx src/lib/utils/__tests__/case-conference-link.test.ts
 import assert from 'node:assert/strict';
 import {
-  applyListDone, isListStep, listLinkFor, listMadeText, listTemplateFor, parseListDone,
+  applyListDone, casesSince, isListStep, listLinkFor, listMadeText, listTemplateFor, parseListDone,
 } from '../case-conference-link';
 import { DEFAULT_TEMPLATES, stepKey, tasksFor } from '../conference-prep';
 import type { ConferenceEvent } from '../conferences';
@@ -35,6 +35,19 @@ assert.equal(u.searchParams.get('title'), 'M&M (GYN UU & HCI)');
 assert.equal(u.searchParams.get('chief'), 'mm-2027-01-21');
 assert.equal(u.searchParams.get('back'), 'http://localhost:3001');
 assert.equal(listLinkFor(jc, 'http://localhost:3000', 'x'), null);
+
+// Cases since the last M&M of the same kind (GYN with GYN, OB with OB); replaced dates don't count.
+const prevGyn: ConferenceEvent = { ...mm, id: 'mm-prev', date: '2026-12-17' };
+const prevOb: ConferenceEvent = { ...mmOb, id: 'mm-ob-prev', date: '2027-01-07' };
+const prevReplaced: ConferenceEvent = { ...mm, id: 'mm-r', date: '2027-01-07', replacedBy: 'Grand Rounds' };
+const older: ConferenceEvent = { ...mm, id: 'mm-old', date: '2026-11-19' };
+const all = [older, prevGyn, prevOb, prevReplaced, mm, mmOb, preop];
+assert.equal(casesSince(mm, all), '2026-12-18');
+assert.equal(casesSince({ ...mmOb, date: '2027-02-04' }, all), '2027-01-08');
+assert.equal(casesSince(older, all), null, 'first M&M on the calendar');
+assert.equal(casesSince(preop, all), null, 'Pre-Op lists are not built from past cases');
+assert.equal(new URL(listLinkFor(mm, 'http://localhost:3000', 'http://localhost:3001', all)!).searchParams.get('since'), '2026-12-18');
+assert.equal(u.searchParams.get('since'), null, 'no calendar given: no since');
 
 // Return
 assert.deepEqual(parseListDone('?listDone=mm-2027-01-21&cases=6'), { eventId: 'mm-2027-01-21', cases: 6 });
