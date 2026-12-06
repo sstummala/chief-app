@@ -1,6 +1,7 @@
 /**
  * The This week page: one list of what she has to do, from every part of the
  * app, so she does not have to visit each page to find out.
+ *   • conference reminders she sends (early, and a final nudge 2 days before), for every conference
  *   • conference prep steps (her conferences only, once her name is set)
  *   • evaluations (evaluations.ts)
  *   • emails to send: the weekly email (due the Friday before each week on the
@@ -17,6 +18,7 @@ import { eventLine, eventsBetween, type ConferenceEvent } from './conferences';
 import { sameName } from './master-schedule';
 import { callLine, scheduleConflicts } from './schedule-checks';
 import { involves, tasksFor, workdayOnOrBefore, type PrepDone, type PrepTemplates } from './conference-prep';
+import { remindersFor } from './conference-reminders';
 import { blocksFor, startOfRotationEmail, teachingTopic, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
 import { evalsDue } from './evaluations';
 import type { ChiefService } from './team-sync';
@@ -71,7 +73,14 @@ function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
   const out: TodoItem[] = [];
 
   for (const e of conferences) {
-    if (e.date < from || !involves(e, input.myName)) continue;
+    if (e.date < input.today) continue;
+    // Her reminders to whoever is on it, for every conference.
+    for (const r of remindersFor(e, input.templates, emailSettings.signOff, input.myName)) {
+      if (r.due < from || r.due > to) continue;
+      out.push({ key: r.key, due: r.due, text: r.text, source: 'conference', done: !!input.prepDone[r.key], email: r.email });
+    }
+    // Her own prep steps, only for conferences she is on (needs her name).
+    if (!input.myName.trim() || !involves(e, input.myName)) continue;
     for (const t of tasksFor(e, input.templates, input.prepDone)) {
       if (t.due < from || t.due > to) continue;
       const what = e.title ? `${e.kind} ${md(e.date)} (${e.title})` : `${e.kind} ${md(e.date)}`;

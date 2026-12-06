@@ -158,3 +158,24 @@ export function loadConferences(): ConferenceEvent[] {
 export function saveConferences(events: ConferenceEvent[]): void {
   localStorage.setItem(STORAGE_KEYS.CONFERENCES, JSON.stringify(events));
 }
+
+/**
+ * First run: when this browser has no conferences, load the coordinator's
+ * email kept on the Mac (see /api/seed/conferences). Returns how many were
+ * added (0 when there is nothing to load or conferences already exist).
+ */
+export async function loadSeedConferencesIfEmpty(today: string): Promise<number> {
+  if (loadConferences().length > 0) return 0;
+  try {
+    const res = await fetch('/api/seed/conferences', { cache: 'no-store' });
+    if (!res.ok) return 0;
+    const { text } = (await res.json()) as { text: string | null };
+    if (!text) return 0;
+    const events = parseAssignmentEmail(text, today);
+    if (events.length === 0 || loadConferences().length > 0) return 0;
+    saveConferences(events);
+    return events.length;
+  } catch {
+    return 0;
+  }
+}

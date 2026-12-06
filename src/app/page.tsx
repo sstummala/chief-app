@@ -16,7 +16,7 @@ import { loadAllConfigs, loadAllWeeks, loadResidents, nextWorkday } from '@/lib/
 import {
   loadCallSwaps, loadMasterSchedule, readMasterScheduleFile, saveCallSwaps, saveMasterSchedule, teamOn, type CallSwap,
 } from '@/lib/utils/master-schedule';
-import { loadConferences, mergeEvents, parseAssignmentEmail, saveConferences } from '@/lib/utils/conferences';
+import { loadConferences, loadSeedConferencesIfEmpty, mergeEvents, parseAssignmentEmail, saveConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
 import { loadEmailSettings, mondayOfIso, teachingTopic } from '@/lib/utils/chief-emails';
 import { chiefServices } from '@/lib/utils/team-sync';
@@ -207,6 +207,10 @@ export default function ThisWeekPage() {
     setSwaps(loadCallSwaps());
     setNotes(loadPeopleNotes());
     setShowAhead(new Date().getDay() === 0);
+    // First run: pull in the coordinator's conference email kept on this Mac.
+    loadSeedConferencesIfEmpty(todayIso()).then((n) => {
+      if (n > 0) setInput((cur) => (cur ? { ...cur, conferences: loadConferences() } : cur));
+    });
   }, []);
 
   const week = useMemo(() => (input ? buildWeek(input) : null), [input]);

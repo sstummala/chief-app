@@ -2,19 +2,23 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { CalendarDays, ChevronDown, ChevronRight, ClipboardPaste, Copy, ListChecks, Plus, Trash2 } from 'lucide-react';
+import {
+  CalendarDays, Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, History, ListChecks, Mail, Plus, Trash2, BellRing,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
 import {
-  eventLine, loadConferences, mergeEvents, parseAssignmentEmail, parsePeople, saveConferences,
+  eventLine, loadConferences, loadSeedConferencesIfEmpty, mergeEvents, parseAssignmentEmail, parsePeople, saveConferences,
   type ConferenceEvent, type ConferenceKind,
 } from '@/lib/utils/conferences';
 import {
-  dueSoon, involves, loadDone, loadMyName, loadTemplates, parseTemplate, reminderEmail, saveDone, saveMyName, saveTemplates,
-  tasksFor, templateText, type PrepDone, type PrepTemplates,
+  loadDone, loadMyName, loadTemplates, parseTemplate, saveDone, saveTemplates, tasksFor, templateText,
+  type PrepDone, type PrepTemplates,
 } from '@/lib/utils/conference-prep';
+import { conferenceName, countdown, groupLabel, remindersFor, roles, type Reminder } from '@/lib/utils/conference-reminders';
 import { loadEmailSettings } from '@/lib/utils/chief-emails';
 
 function todayIso(): string {
@@ -23,23 +27,43 @@ function todayIso(): string {
 }
 
 const KINDS: ConferenceKind[] = ['Journal club', 'Pre-Op', 'M&M', 'Other'];
+const KIND_TAG: Record<ConferenceKind, string> = { 'M&M': 'conference', 'Pre-Op': 'email', 'Journal club': 'eval', Other: 'todo' };
 
-const shortDue = (iso: string) =>
+const dayShort = (iso: string) =>
   new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
+
+function KindTag({ kind }: { kind: ConferenceKind }) {
+  const v = KIND_TAG[kind];
+  return (
+    <span className="rounded-full px-2 py-px text-[11.5px] font-semibold" style={{ background: `var(--tag-${v})`, color: `var(--tag-${v}-ink)` }}>
+      {kind}
+    </span>
+  );
+}
+
+function DateBlock({ iso, muted }: { iso: string; muted?: boolean }) {
+  const d = new Date(iso + 'T12:00:00Z');
+  return (
+    <div className={cn('flex w-14 shrink-0 flex-col items-center rounded-xl border py-1.5 leading-none', muted ? 'border-border/50 text-muted-foreground' : 'border-border bg-background')}>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span>
+      <span className="py-0.5 text-2xl font-semibold" style={{ fontFamily: "var(--font-heading-chief)" }}>{d.getUTCDate()}</span>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })}</span>
+    </div>
+  );
+}
 
 export default function ConferencesPage() {
   const [mounted, setMounted] = useState(false);
   const [events, setEvents] = useState<ConferenceEvent[]>([]);
-  const [pasting, setPasting] = useState(false);
-  const [pasted, setPasted] = useState('');
-  const [showPast, setShowPast] = useState(false);
-  const [draft, setDraft] = useState({ date: '', kind: 'Journal club' as ConferenceKind, title: '', people: '' });
   const [templates, setTemplates] = useState<PrepTemplates | null>(null);
   const [done, setDone] = useState<PrepDone>({});
   const [myName, setMyName] = useState('');
-  const [onlyMine, setOnlyMine] = useState(false);
+  const [signOff, setSignOff] = useState('');
+  const [panel, setPanel] = useState<'paste' | 'add' | 'timelines' | null>(null);
+  const [pasted, setPasted] = useState('');
+  const [showPast, setShowPast] = useState(false);
+  const [draft, setDraft] = useState({ date: '', kind: 'Journal club' as ConferenceKind, title: '', people: '' });
   const [open, setOpen] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
   const [templateDrafts, setTemplateDrafts] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -48,39 +72,49 @@ export default function ConferencesPage() {
     setTemplates(t);
     setTemplateDrafts(Object.fromEntries(KINDS.map((k) => [k, templateText(t[k])])));
     setDone(loadDone());
-    const n = loadMyName();
-    setMyName(n);
-    setOnlyMine(!!n);
+    setMyName(loadMyName());
+    setSignOff(loadEmailSettings().signOff);
     setMounted(true);
+    loadSeedConferencesIfEmpty(todayIso()).then((n) => {
+      if (n > 0) {
+        setEvents(loadConferences());
+        toast.success(`Loaded ${n} Pre-Op and M&M dates from the coordinator's email.`);
+      }
+    });
   }, []);
 
-  function toggle(key: string) {
-    const next = { ...done, [key]: !done[key] };
-    if (!next[key]) delete next[key];
+  const today = todayIso();
+  const preview = useMemo(() => (pasted.trim() ? parseAssignmentEmail(pasted, today) : []), [pasted, today]);
+
+  const shown = events.filter((e) => (showPast ? true : e.date >= today));
+  const reminders = useMemo(
+    () => (templates ? events.filter((e) => e.date >= today).flatMap((e) => remindersFor(e, templates, signOff, myName)) : []),
+    [events, templates, signOff, myName, today],
+  );
+  const dueNow = reminders.filter((r) => !done[r.key] && r.due <= addDays(today, 6)).sort((a, b) => a.due.localeCompare(b.due));
+  const nextLater = reminders.filter((r) => !done[r.key] && r.due > addDays(today, 6)).sort((a, b) => a.due.localeCompare(b.due))[0];
+
+  const groups = useMemo(() => {
+    const out: { label: string; items: ConferenceEvent[] }[] = [];
+    for (const e of shown) {
+      const label = e.date < today ? 'Past' : groupLabel(e.date, today);
+      const g = out[out.length - 1];
+      if (g?.label === label) g.items.push(e); else out.push({ label, items: [e] });
+    }
+    return out;
+  }, [shown, today]);
+
+  function setTick(key: string, value: boolean) {
+    const next = { ...done };
+    if (value) next[key] = true; else delete next[key];
     setDone(next);
     saveDone(next);
   }
 
-  function saveTemplate(kind: ConferenceKind, text: string) {
-    if (!templates) return;
-    setTemplateDrafts({ ...templateDrafts, [kind]: text });
-    const next = { ...templates, [kind]: parseTemplate(text) };
-    setTemplates(next);
-    saveTemplates(next);
+  async function copy(r: Reminder) {
+    await navigator.clipboard.writeText(`Subject: ${r.email.subject}\n\n${r.email.body}`);
+    toast.success('Message copied. Paste it into Outlook, then tick it as sent.');
   }
-
-  async function copyReminder(e: ConferenceEvent) {
-    if (!templates) return;
-    const r = reminderEmail(e, templates, loadEmailSettings().signOff);
-    await navigator.clipboard.writeText(`Subject: ${r.subject}\n\n${r.body}`);
-    toast.success('Reminder copied. Paste it into Outlook.');
-  }
-
-  const preview = useMemo(() => (pasted.trim() ? parseAssignmentEmail(pasted, todayIso()) : []), [pasted]);
-  const today = todayIso();
-  const mineName = onlyMine ? myName : '';
-  const shown = events.filter((e) => (showPast || e.date >= today) && involves(e, mineName));
-  const due = templates ? dueSoon(events, templates, done, today, 7, mineName) : [];
 
   function save(next: ConferenceEvent[]) {
     setEvents(next);
@@ -92,7 +126,7 @@ export default function ConferencesPage() {
     save(mergeEvents(events, preview));
     toast.success(`Added ${preview.length} conferences.`);
     setPasted('');
-    setPasting(false);
+    setPanel(null);
   }
 
   function addOne() {
@@ -106,139 +140,213 @@ export default function ConferencesPage() {
     };
     save(mergeEvents(events, [e]));
     setDraft({ ...draft, title: '', people: '' });
+    toast.success(`Added ${conferenceName(e)} ${dayShort(e.date)}.`);
+  }
+
+  function saveTemplate(kind: ConferenceKind, text: string) {
+    if (!templates) return;
+    setTemplateDrafts({ ...templateDrafts, [kind]: text });
+    const next = { ...templates, [kind]: parseTemplate(text) };
+    setTemplates(next);
+    saveTemplates(next);
   }
 
   if (!mounted || !templates) return null;
+  const togglePanel = (p: typeof panel) => setPanel((cur) => (cur === p ? null : p));
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
         title="Conferences"
         icon={CalendarDays}
-        description="Pre-Op, M&M and journal club dates and who is on each. Names only, never patients."
-        primary={<Button size="sm" onClick={() => setPasting((v) => !v)}><ClipboardPaste className="h-4 w-4" />Paste assignment email</Button>}
-        more={[{ label: editing ? 'Close checklist editor' : 'Edit prep checklists', icon: ListChecks, onClick: () => setEditing((v) => !v) }]}
-      >
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <label className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">Your name as the schedules write it</span>
-            <Input value={myName} onChange={(e) => { setMyName(e.target.value); saveMyName(e.target.value); }} placeholder="e.g. Tummala" className="h-8 w-36" />
-          </label>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <input type="checkbox" checked={onlyMine} disabled={!myName.trim()} onChange={(e) => setOnlyMine(e.target.checked)} />
-            Only conferences I&apos;m on
-          </label>
-        </div>
-      </PageHeader>
+        description="What's coming up, who's on it, and the reminders to send them."
+        more={[
+          { label: 'Add a conference (journal club, grand rounds…)', icon: Plus, onClick: () => togglePanel('add') },
+          { label: "Paste a new coordinator's email", icon: ClipboardPaste, onClick: () => togglePanel('paste') },
+          { label: "Edit presenters' timelines", icon: ListChecks, onClick: () => togglePanel('timelines') },
+          { label: showPast ? 'Hide past conferences' : 'Show past conferences', icon: History, onClick: () => setShowPast((v) => !v) },
+        ]}
+      />
 
-      {editing && (
-        <section className="space-y-3">
-          <p className="text-sm text-muted-foreground">One step per line: days before the conference, then the step, e.g. <code>2 Send the list to the moderator</code>. Weekend due dates move to the Friday before.</p>
-          <div className="grid gap-3 md:grid-cols-2">
-            {KINDS.map((k) => (
-              <label key={k} className="block space-y-1 text-sm">
-                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{k}</span>
-                <Textarea value={templateDrafts[k] ?? ''} onChange={(e) => saveTemplate(k, e.target.value)} rows={6} className="text-xs" />
-              </label>
-            ))}
+      {panel === 'add' && (
+        <section className="space-y-2 rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <h2 className="text-sm font-semibold">Add a conference</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} className="h-8 rounded-md border border-input bg-background px-2 text-sm" aria-label="Date" />
+            <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as ConferenceKind })} className="h-8 rounded-md border border-input bg-background px-2 text-sm" aria-label="Kind">
+              {KINDS.map((k) => <option key={k}>{k}</option>)}
+            </select>
+            <Input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title or article" className="h-8 w-48" />
+            <Input value={draft.people} onChange={(e) => setDraft({ ...draft, people: e.target.value })} placeholder="Presenters, comma separated" className="h-8 w-56" />
+            <Button size="sm" onClick={addOne}><Plus className="h-4 w-4" />Add</Button>
           </div>
         </section>
       )}
 
-      <section className="space-y-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Due in the next 7 days ({due.length})</h2>
-        {due.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{events.length ? 'Nothing due this week.' : 'Paste the assignment email to start.'}</p>
-        ) : (
-          <ul className="space-y-1">
-            {due.map((d) => (
-              <li key={d.stepKey} className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className="mt-1" checked={false} onChange={() => toggle(d.stepKey)} aria-label="Done" />
-                <span className={d.due < today ? 'font-medium text-destructive' : 'font-medium'}>{d.due < today ? 'Overdue ' : ''}{shortDue(d.due)}</span>
-                <span className="flex-1">{d.text} <span className="text-muted-foreground">· {eventLine(d.event)}</span></span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {pasting && (
-        <section className="space-y-2">
-          <p className="text-sm text-muted-foreground">
-            Paste the coordinator&apos;s &quot;Pre Op and M&amp;M assignments&quot; email as it is. Dates you already have are replaced; anything you added by hand stays.
-          </p>
-          <Textarea value={pasted} onChange={(e) => setPasted(e.target.value)} rows={8} placeholder="Pre Op&#10;Date&#10;…" />
+      {panel === 'paste' && (
+        <section className="space-y-2 rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <h2 className="text-sm font-semibold">Paste the coordinator&apos;s email</h2>
+          <p className="text-xs text-muted-foreground">When a new &quot;Pre Op and M&amp;M assignments&quot; email comes out. Dates you already have are updated; anything you added by hand stays.</p>
+          <Textarea value={pasted} onChange={(e) => setPasted(e.target.value)} rows={6} placeholder="Pre Op&#10;Date&#10;…" />
           {pasted.trim() && (
             <div className="space-y-1 text-sm">
               <p className="text-xs text-muted-foreground">{preview.length ? `Found ${preview.length}:` : 'Nothing recognised yet.'}</p>
-              <ul className="max-h-48 space-y-0.5 overflow-y-auto text-xs">
-                {preview.map((e) => <li key={e.id}>{eventLine(e)}</li>)}
-              </ul>
+              <ul className="max-h-40 space-y-0.5 overflow-y-auto text-xs">{preview.map((e) => <li key={e.id}>{eventLine(e)}</li>)}</ul>
               <Button size="sm" disabled={!preview.length} onClick={importPasted}>Add {preview.length} conferences</Button>
             </div>
           )}
         </section>
       )}
 
-      <section className="space-y-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Add one (journal club, grand rounds…)</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} className="h-8 rounded-md border border-input bg-background px-2 text-sm" aria-label="Date" />
-          <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as ConferenceKind })} className="h-8 rounded-md border border-input bg-background px-2 text-sm" aria-label="Kind">
-            {KINDS.map((k) => <option key={k}>{k}</option>)}
-          </select>
-          <Input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title or article" className="h-8 w-56" />
-          <Input value={draft.people} onChange={(e) => setDraft({ ...draft, people: e.target.value })} placeholder="Presenters, comma separated" className="h-8 w-56" />
-          <Button size="sm" variant="outline" onClick={addOne}><Plus className="h-4 w-4" />Add</Button>
-        </div>
+      {panel === 'timelines' && (
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <h2 className="text-sm font-semibold">Presenters&apos; timelines</h2>
+          <p className="text-xs text-muted-foreground">These go inside your early reminder so presenters know what is due when. One step per line: days before, then the step, e.g. <code>2 Send the list to the moderator</code>.</p>
+          <div className="grid gap-3 md:grid-cols-2">
+            {KINDS.map((k) => (
+              <label key={k} className="block space-y-1 text-sm">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{k}</span>
+                <Textarea value={templateDrafts[k] ?? ''} onChange={(e) => saveTemplate(k, e.target.value)} rows={5} className="text-xs" />
+              </label>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ── Reminders to send ── */}
+      <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
+          <BellRing className="h-4 w-4 text-primary" />Reminders to send this week
+          {dueNow.length > 0 && <span className="rounded-full bg-primary/15 px-2 text-xs font-semibold text-primary">{dueNow.length}</span>}
+        </h2>
+        {dueNow.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {events.length === 0
+              ? 'No conferences yet. Paste the coordinator\'s email from the ⋯ menu.'
+              : nextLater ? `You're all caught up. Next: ${nextLater.text}, on ${dayShort(nextLater.due)}.` : "You're all caught up."}
+          </p>
+        ) : (
+          <ul className="divide-y divide-border/60">
+            {dueNow.map((r) => (
+              <li key={r.key} className="flex flex-wrap items-center gap-2 py-2">
+                <span className={cn('w-24 shrink-0 text-xs font-semibold', r.due < today ? 'text-[var(--late)]' : r.due === today ? 'text-[var(--soon)]' : 'text-muted-foreground')}>
+                  {r.due < today ? `Was due ${dayShort(r.due)}` : r.due === today ? 'Today' : dayShort(r.due)}
+                </span>
+                <span className="min-w-0 flex-1 text-sm">{r.text}</span>
+                <div className="flex shrink-0 gap-1.5">
+                  <Button size="sm" variant="outline" onClick={() => copy(r)}><Copy className="h-3.5 w-3.5" />Copy</Button>
+                  <Button size="sm" variant="outline" nativeButton={false} render={<a href={`mailto:?subject=${encodeURIComponent(r.email.subject)}&body=${encodeURIComponent(r.email.body)}`} />}>
+                    <Mail className="h-3.5 w-3.5" />Mail
+                  </Button>
+                  <Button size="sm" onClick={() => setTick(r.key, true)}><Check className="h-3.5 w-3.5" />Sent</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
-      <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{showPast ? 'All' : 'Upcoming'} ({shown.length})</h2>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <input type="checkbox" checked={showPast} onChange={(e) => setShowPast(e.target.checked)} /> Show past
-          </label>
-        </div>
-        {shown.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No conferences yet. Paste the coordinator&apos;s assignment email to fill in Pre-Op and M&amp;M through June.</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-md border border-border">
-            {shown.map((e) => {
-              const tasks = tasksFor(e, templates, done);
-              const left = tasks.filter((t) => !t.done).length;
+      {/* ── Timeline ── */}
+      {groups.map((g) => (
+        <section key={g.label} className="space-y-2">
+          <h2 className="text-lg font-semibold">{g.label}</h2>
+          <ul className="space-y-2">
+            {g.items.map((e) => {
+              const past = e.date < today;
+              if (e.replacedBy) {
+                return (
+                  <li key={e.id} className="flex items-center gap-3 rounded-2xl border border-dashed border-border/70 px-3 py-2 text-sm text-muted-foreground">
+                    <DateBlock iso={e.date} muted />
+                    <span>No {e.kind}: {e.replacedBy}</span>
+                  </li>
+                );
+              }
+              const rs = remindersFor(e, templates, signOff, myName);
+              const steps = tasksFor(e, templates, {});
               const isOpen = open === e.id;
               return (
-                <li key={e.id} className="px-3 py-2 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <button type="button" className="flex flex-1 items-center gap-1.5 text-left" onClick={() => setOpen(isOpen ? null : e.id)}>
-                      {isOpen ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
-                      <span>{eventLine(e)}</span>
-                      {tasks.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{left ? `${left} to do` : 'ready'}</span>}
-                    </button>
-                    <button type="button" aria-label="Delete" className="text-muted-foreground hover:text-destructive" onClick={() => save(events.filter((x) => x.id !== e.id))}>
+                <li key={e.id} className={cn('rounded-2xl border border-border bg-card p-3 shadow-sm', past && 'opacity-60')}>
+                  <div className="flex gap-3">
+                    <DateBlock iso={e.date} />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <KindTag kind={e.kind} />
+                        {e.title && <span className="text-sm font-medium">{e.title}</span>}
+                        <span className="ml-auto text-xs text-muted-foreground">{countdown(e.date, today)}</span>
+                      </div>
+                      <dl className="space-y-0.5 text-sm">
+                        {roles(e).map((r) => (
+                          <div key={r.role} className="flex gap-2">
+                            <dt className="w-20 shrink-0 text-muted-foreground">{r.role}</dt>
+                            <dd>
+                              {r.names.join(', ') || '—'}
+                              {r.vacation?.length ? <span className="text-[var(--soon)]"> · {r.vacation.join(', ')} on vacation</span> : null}
+                            </dd>
+                          </div>
+                        ))}
+                        {roles(e).length === 0 && <div className="text-muted-foreground">Nobody listed yet</div>}
+                      </dl>
+                      {!past && rs.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {rs.map((r) => {
+                            const sent = !!done[r.key];
+                            const late = !sent && r.due <= today;
+                            return (
+                              <span key={r.key} className="inline-flex items-center overflow-hidden rounded-full border border-border text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() => setTick(r.key, !sent)}
+                                  title={sent ? 'Mark not sent' : 'Mark sent'}
+                                  className={cn(
+                                    'inline-flex items-center gap-1 px-2 py-0.5',
+                                    sent ? 'text-[var(--ok)]' : late ? 'text-[var(--soon)]' : 'text-muted-foreground hover:text-foreground',
+                                  )}
+                                >
+                                  {sent ? <Check className="h-3 w-3" /> : <BellRing className="h-3 w-3" />}
+                                  {r.stage === 'early' ? 'Reminder' : 'Final nudge'} {sent ? 'sent' : late ? '· send now' : `· ${dayShort(r.due)}`}
+                                </button>
+                                {!sent && (
+                                  <button type="button" onClick={() => copy(r)} title="Copy the message" className="border-l border-border px-1.5 py-0.5 text-muted-foreground hover:text-foreground">
+                                    <Copy className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {steps.length > 0 && (
+                        <button type="button" onClick={() => setOpen(isOpen ? null : e.id)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+                          {isOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}Their timeline
+                        </button>
+                      )}
+                      {isOpen && (
+                        <ul className="space-y-0.5 pl-4 text-xs text-muted-foreground">
+                          {steps.map((t) => <li key={t.stepKey}><span className="font-medium text-foreground/80">{dayShort(t.due)}</span> {t.text}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Delete"
+                      className="self-start text-muted-foreground/60 hover:text-destructive"
+                      onClick={() => { if (window.confirm(`Delete ${conferenceName(e)} on ${dayShort(e.date)}?`)) save(events.filter((x) => x.id !== e.id)); }}
+                    >
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
-                  {isOpen && (
-                    <div className="mt-2 space-y-1 pl-6">
-                      {tasks.map((t) => (
-                        <label key={t.stepKey} className="flex items-start gap-2">
-                          <input type="checkbox" className="mt-1" checked={t.done} onChange={() => toggle(t.stepKey)} />
-                          <span className={t.done ? 'text-muted-foreground line-through' : ''}><span className="font-medium">{shortDue(t.due)}</span> {t.text}</span>
-                        </label>
-                      ))}
-                      {tasks.length > 0 && (
-                        <Button size="sm" variant="outline" className="mt-1" onClick={() => copyReminder(e)}><Copy className="h-4 w-4" />Copy reminder email to the residents</Button>
-                      )}
-                    </div>
-                  )}
                 </li>
               );
             })}
           </ul>
-        )}
-      </section>
+        </section>
+      ))}
     </div>
   );
+}
+
+function addDays(iso: string, n: number): string {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }

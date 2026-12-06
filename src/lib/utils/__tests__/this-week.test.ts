@@ -59,7 +59,12 @@ const input: WeekInput = {
 const w = buildWeek(input);
 const texts = w.now.map((i) => i.text);
 assert.ok(texts.some((t) => t.startsWith('M&M 1/14 (OB): ')), 'her conference steps');
-assert.ok(!texts.some((t) => t.includes('GYN')), 'not other people\'s conferences');
+assert.ok(!texts.some((t) => t.startsWith('M&M 1/21')), 'not other people\'s prep steps');
+// …but a reminder to send them, 10 days before M&M, with the message ready.
+const remind = w.now.find((i) => i.text === 'Remind Someone Else: M&M (GYN) Thu, Jan 21');
+assert.equal(remind?.due, '2027-01-11');
+assert.ok(remind?.email?.body.startsWith('Hi Someone Else,'));
+assert.ok(w.comingUp.some((i) => i.text.startsWith('Final nudge to Someone Else') && i.due === '2027-01-19'));
 assert.ok(texts.includes('Send the weekly email (week of 1/18)'));
 assert.ok(w.now.find((i) => i.text.startsWith('Send the weekly'))?.email?.body.includes('Hi all'));
 assert.ok(texts.some((t) => t.startsWith('Med student evals')));
