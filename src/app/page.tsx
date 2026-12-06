@@ -1,69 +1,112 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, BookOpen, CalendarCheck, CalendarPlus, ChevronDown, ChevronRight, Copy, Mail, Plus, Scale, X } from 'lucide-react';
-import { buttonVariants } from '@/components/ui/button';
-import { Button } from '@/components/ui/button';
+import {
+  AlertTriangle, Bell, BookOpen, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Copy, Mail,
+  MoreHorizontal, Plus, Scale, Sun, Telescope, X,
+} from 'lucide-react';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { PageHeader } from '@/components/chief/PageHeader';
 import { loadAllConfigs, loadAllWeeks, loadResidents, nextWorkday } from '@/lib/utils/schedule-builder';
-import { loadMasterSchedule } from '@/lib/utils/master-schedule';
-import { loadConferences } from '@/lib/utils/conferences';
+import { loadMasterSchedule, readMasterScheduleFile, saveMasterSchedule, teamOn } from '@/lib/utils/master-schedule';
+import { loadConferences, mergeEvents, parseAssignmentEmail, saveConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
 import { loadEmailSettings, mondayOfIso, teachingTopic } from '@/lib/utils/chief-emails';
+import { chiefServices } from '@/lib/utils/team-sync';
 import { balance, scheduleConflicts } from '@/lib/utils/schedule-checks';
 import { calendarFile } from '@/lib/utils/ics';
-import { teamOn } from '@/lib/utils/master-schedule';
-import { chiefServices } from '@/lib/utils/team-sync';
 import { loadTodos, parseQuickAdd, saveTodos } from '@/lib/utils/todos';
 import { buildWeek, loadTodoDone, saveTodoDone, upcoming, type TodoDone, type TodoItem, type WeekInput } from '@/lib/utils/this-week';
+import { firstNameFrom, greetingFor, splitWeek } from '@/lib/utils/home';
+import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
 
 function todayIso(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+const addDaysIso = (iso: string, n: number) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+
 const dayLabel = (iso: string, today: string) => {
   if (iso === today) return 'Today';
+  if (today && iso === addDaysIso(today, 1)) return 'Tomorrow';
   return new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
 };
 
 const TAG: Record<TodoItem['source'], string> = { conference: 'Conference', eval: 'Eval', email: 'Email', todo: 'To-do' };
 
+// ── Pieces ────────────────────────────────────────────────────────────────────
+
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const r = 26, c = 2 * Math.PI * r;
+  const frac = total ? done / total : 1;
+  return (
+    <div className="relative h-16 w-16 shrink-0" title={`${done} of ${total} done`}>
+      <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90">
+        <circle cx="32" cy="32" r={r} fill="none" strokeWidth="6" className="stroke-primary/15" />
+        <circle
+          cx="32" cy="32" r={r} fill="none" strokeWidth="6" strokeLinecap="round"
+          className="stroke-primary transition-[stroke-dashoffset] duration-500"
+          strokeDasharray={c} strokeDashoffset={c * (1 - frac)}
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-sm font-semibold tabular-nums">
+        {total ? `${done}/${total}` : <Check className="h-5 w-5 text-primary" />}
+      </span>
+    </div>
+  );
+}
+
 function Row({ item, today, onToggle, onDelete }: { item: TodoItem; today: string; onToggle: () => void; onDelete?: () => void }) {
   const overdue = !item.done && item.due < today;
+  const soon = !item.done && !overdue && item.due <= addDaysIso(today, 1);
   async function copy() {
     if (!item.email) return;
     await navigator.clipboard.writeText(item.email.body);
     toast.success('Copied. Paste it into Outlook.');
   }
   return (
-    <li className="flex items-start gap-3 py-2.5">
-      <input type="checkbox" checked={item.done} onChange={onToggle} className="mt-1 h-4 w-4 shrink-0 accent-primary" aria-label="Done" />
+    <li className={cn(
+      'flex items-start gap-3 border-l-[3px] py-3 pl-3 pr-1',
+      overdue ? 'border-l-red-400' : soon ? 'border-l-amber-400' : item.done ? 'border-l-emerald-400' : 'border-l-transparent',
+    )}>
+      <button
+        onClick={onToggle}
+        aria-label={item.done ? 'Mark not done' : 'Mark done'}
+        className={cn(
+          'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
+          item.done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-border hover:border-primary',
+        )}
+      >
+        {item.done && <Check className="h-3 w-3" strokeWidth={3} />}
+      </button>
       <div className="min-w-0 flex-1">
-        <p className={cn('text-sm', item.done && 'text-muted-foreground line-through')}>{item.text}</p>
-        <p className="text-xs text-muted-foreground">
-          <span className={cn(overdue && 'font-medium text-destructive')}>{overdue ? `Overdue, ${dayLabel(item.due, today)}` : dayLabel(item.due, today)}</span>
+        <p className={cn('leading-snug', item.done && 'text-muted-foreground line-through')}>{item.text}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          <span className={cn(overdue && 'font-medium text-red-600', soon && 'font-medium text-amber-700')}>
+            {overdue ? `Overdue since ${dayLabel(item.due, today)}` : dayLabel(item.due, today)}
+          </span>
           {' · '}{item.person ? `Follow-up with ${item.person}` : TAG[item.source]}
         </p>
+        {item.email && !item.done && (
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" variant="outline" onClick={copy}><Copy className="h-3.5 w-3.5" />Copy email</Button>
+            <a
+              href={`mailto:?subject=${encodeURIComponent(item.email.subject)}&body=${encodeURIComponent(item.email.body)}`}
+              className={buttonVariants({ size: 'sm', variant: 'ghost' })}
+            >
+              <Mail className="h-3.5 w-3.5" />Open in Mail
+            </a>
+          </div>
+        )}
       </div>
-      {item.email && !item.done && (
-        <div className="flex shrink-0 gap-1">
-          <Button size="sm" variant="outline" onClick={copy}><Copy className="h-3.5 w-3.5" />Copy</Button>
-          <a
-            href={`mailto:?subject=${encodeURIComponent(item.email.subject)}&body=${encodeURIComponent(item.email.body)}`}
-            className={buttonVariants({ size: 'sm', variant: 'ghost' })}
-            title="Open in your mail app"
-          >
-            <Mail className="h-3.5 w-3.5" />
-          </a>
-        </div>
-      )}
       {onDelete && (
-        <Button size="icon-sm" variant="ghost" onClick={onDelete} aria-label="Delete" title="Delete">
+        <Button size="icon-sm" variant="ghost" onClick={onDelete} aria-label="Delete" title="Delete" className="text-muted-foreground">
           <X className="h-3.5 w-3.5" />
         </Button>
       )}
@@ -71,12 +114,57 @@ function Row({ item, today, onToggle, onDelete }: { item: TodoItem; today: strin
   );
 }
 
+function Section({
+  icon: Icon, title, count, tone = 'default', defaultOpen = true, children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  count?: number;
+  tone?: 'default' | 'warn';
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]">
+      <button onClick={() => setOpen((v) => !v)} className="flex w-full items-center gap-2.5 px-4 py-3 text-left">
+        <Icon className={cn('h-5 w-5', tone === 'warn' ? 'text-amber-600' : 'text-primary')} />
+        <span className="flex-1 font-semibold">{title}</span>
+        {count !== undefined && <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">{count}</span>}
+        {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+      </button>
+      {open && <div className="border-t border-border px-4 pb-3">{children}</div>}
+    </section>
+  );
+}
+
+function SetupStep({ n, done, title, children }: { n: number; done: boolean; title: string; children: React.ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className={cn(
+        'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold',
+        done ? 'bg-emerald-500 text-white' : 'bg-card text-primary ring-1 ring-primary/30',
+      )}>
+        {done ? <Check className="h-4 w-4" strokeWidth={3} /> : n}
+      </span>
+      <div className="min-w-0 flex-1 space-y-2">
+        <p className={cn('font-medium', done && 'text-muted-foreground')}>{title}{done && ': done'}</p>
+        {!done && children}
+      </div>
+    </li>
+  );
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────
+
 export default function ThisWeekPage() {
   const [input, setInput] = useState<WeekInput | null>(null);
   const [nameDraft, setNameDraft] = useState('');
-  const [showLater, setShowLater] = useState(false);
+  const [pasted, setPasted] = useState('');
   const [quick, setQuick] = useState('');
-  const [showBalance, setShowBalance] = useState(false);
+  const [setupHidden, setSetupHidden] = useState(true);
+  const [hour, setHour] = useState(12);
+  const xlsx = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setInput({
@@ -93,32 +181,34 @@ export default function ThisWeekPage() {
       emailSettings: loadEmailSettings(),
       todos: loadTodos(),
     });
+    setSetupHidden(localStorage.getItem(STORAGE_KEYS.SETUP_DISMISSED) === '1');
+    setHour(new Date().getHours());
   }, []);
 
   const week = useMemo(() => (input ? buildWeek(input) : null), [input]);
   const conflicts = useMemo(() => (input ? scheduleConflicts(input.master, input.conferences, input.today) : []), [input]);
   const bal = useMemo(() => (input ? balance(input.master, input.conferences) : { rows: [], flags: [] }), [input]);
+  const preview = useMemo(() => (pasted.trim() ? parseAssignmentEmail(pasted, todayIso()) : []), [pasted]);
   if (!input || !week) return null;
 
-  const in4Weeks = new Date(Date.parse(input.today + 'T12:00:00Z') + 28 * 86400000).toISOString().slice(0, 10);
-  const soonConflicts = conflicts.filter((c) => c.date <= in4Weeks);
+  const { today: todayItems, thisWeek } = splitWeek(week.now, input.today);
+  const allNow = [...todayItems, ...thisWeek];
+  const doneCount = allNow.filter((i) => i.done).length;
+  const openToday = todayItems.filter((i) => !i.done).length;
+  const openWeek = allNow.filter((i) => !i.done).length;
+
+  const soonConflicts = conflicts.filter((c) => c.date <= addDaysIso(input.today, 28));
   const teaching = input.services
     .filter((s) => !input.master || (teamOn(input.master, mondayOfIso(input.today), s.masterRotations)?.team.length ?? 0) > 0)
     .map((s) => ({ service: s.name, topic: teachingTopic(input.emailSettings, s.name, input.today) }))
     .filter((t): t is { service: string; topic: string } => !!t.topic);
+  const headsUp = teaching.length + soonConflicts.length + bal.flags.length;
 
-  function downloadCalendar() {
-    if (!input) return;
-    const ics = calendarFile(upcoming(input), input.conferences, input.today);
-    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `chief-calendar-${input.today}.ics`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success('Saved. In Google Calendar: Settings, Import & export, Import. Importing a newer file later updates the same events.');
-  }
+  const steps = [!!input.myName, !!input.master, input.conferences.length > 0];
+  const showSetup = !setupHidden && steps.some((s) => !s);
+  const firstName = firstNameFrom(input.emailSettings.signOff);
 
+  // ── Actions ──
   function toggle(item: TodoItem) {
     if (!input) return;
     if (item.source === 'todo') {
@@ -164,112 +254,182 @@ export default function ThisWeekPage() {
     setInput({ ...input, myName: n });
   }
 
-  const tomorrow = nextWorkday();
-  const open = week.now.filter((i) => !i.done).length;
+  async function loadXlsx(file: File | undefined) {
+    if (!file || !input) return;
+    try {
+      const m = await readMasterScheduleFile(file);
+      saveMasterSchedule(m);
+      setInput({ ...input, master: m });
+      toast.success(`Loaded ${m.people.length} residents and ${m.weeks.length} weeks.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not read that file.');
+    }
+  }
+
+  function addConferences() {
+    if (!input || !preview.length) return;
+    const next = mergeEvents(input.conferences, preview);
+    saveConferences(next);
+    setInput({ ...input, conferences: next });
+    setPasted('');
+    toast.success(`Added ${preview.length} conferences.`);
+  }
+
+  function hideSetup() {
+    localStorage.setItem(STORAGE_KEYS.SETUP_DISMISSED, '1');
+    setSetupHidden(true);
+  }
+
+  function downloadCalendar() {
+    if (!input) return;
+    const ics = calendarFile(upcoming(input), input.conferences, input.today);
+    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `chief-calendar-${input.today}.ics`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('Saved. In Google Calendar: Settings, Import & export, Import. Importing a newer file later updates the same events.');
+  }
+
+  const rows = (items: TodoItem[]) => (
+    <ul className="divide-y divide-border">
+      {items.map((i) => (
+        <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} onDelete={i.source === 'todo' ? () => remove(i) : undefined} />
+      ))}
+    </ul>
+  );
+
+  const summary = openWeek === 0
+    ? 'Nothing due this week. Enjoy it.'
+    : `${openToday} thing${openToday === 1 ? '' : 's'} today, ${openWeek} this week.`;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <PageHeader
-        title="This week"
-        icon={CalendarCheck}
-        description={open ? `${open} thing${open === 1 ? '' : 's'} to do in the next 7 days.` : 'Nothing due in the next 7 days.'}
-        primary={
-          <Link href="/nightly" className={buttonVariants({ size: 'sm' })}>
-            <Mail className="h-4 w-4" />Tonight&apos;s email ({dayLabel(tomorrow, '')})
-          </Link>
-        }
-        more={[
-          { label: 'Download calendar file (Google Calendar)', icon: CalendarPlus, onClick: downloadCalendar },
-          { label: 'Edit teaching topics', icon: BookOpen, href: '/emails' },
-        ]}
-      />
+    <div className="mx-auto max-w-2xl space-y-4 text-[15px]">
+      {/* Greeting */}
+      <section className="flex items-center gap-4 rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{greetingFor(hour)}{firstName ? `, ${firstName}` : ''}.</h1>
+          <p className="mt-1 text-muted-foreground">{summary}</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Link href="/nightly" className={buttonVariants({ size: 'default' })}>
+              <Mail className="h-4 w-4" />Tonight&apos;s email for {dayLabel(nextWorkday(), '')}
+            </Link>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="outline" size="icon" aria-label="More actions" title="More actions" />}>
+                <MoreHorizontal className="h-4 w-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onClick={downloadCalendar}><CalendarPlus className="h-4 w-4" />Download calendar file (Google Calendar)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => { window.location.href = '/emails'; }}><BookOpen className="h-4 w-4" />Edit teaching topics</DropdownMenuItem>
+                {setupHidden && steps.some((s) => !s) && (
+                  <DropdownMenuItem onClick={() => { localStorage.removeItem(STORAGE_KEYS.SETUP_DISMISSED); setSetupHidden(false); }}>
+                    <Check className="h-4 w-4" />Show setup steps
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+        <ProgressRing done={doneCount} total={allNow.length} />
+      </section>
 
-      {(soonConflicts.length > 0 || bal.flags.length > 0 || teaching.length > 0) && (
-        <section className="space-y-1.5 rounded-lg border border-border bg-card p-3 text-sm">
-          {teaching.map((t) => (
-            <p key={t.service} className="flex gap-2"><BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span><span className="text-muted-foreground">Teach on {t.service}:</span> {t.topic}</span></p>
-          ))}
-          {soonConflicts.map((c, i) => (
-            <p key={`c${i}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />{c.text}</p>
-          ))}
-          {bal.flags.map((f, i) => (
-            <p key={`b${i}`} className="flex gap-2"><Scale className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />{f.text}</p>
-          ))}
+      {/* First run */}
+      {showSetup && (
+        <section className="space-y-4 rounded-2xl border border-primary/25 bg-primary/5 p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">Three steps to fill this page</h2>
+              <p className="text-sm text-muted-foreground">Once these are in, everything below fills itself.</p>
+            </div>
+            <Button size="sm" variant="ghost" onClick={hideSetup}>Skip for now</Button>
+          </div>
+          <ol className="space-y-4">
+            <SetupStep n={1} done={steps[0]} title="Your name as it reads on the master schedule">
+              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); saveName(); }}>
+                <Input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} placeholder="e.g. Tummala" className="max-w-56 bg-card" />
+                <Button type="submit" size="sm" disabled={!nameDraft.trim()}>Save</Button>
+              </form>
+            </SetupStep>
+            <SetupStep n={2} done={steps[1]} title="The master schedule (.xlsx export)">
+              <input ref={xlsx} type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => { loadXlsx(e.target.files?.[0]); e.target.value = ''; }} />
+              <Button size="sm" variant="outline" className="bg-card" onClick={() => xlsx.current?.click()}>Choose file</Button>
+            </SetupStep>
+            <SetupStep n={3} done={steps[2]} title="The coordinator's Pre-Op and M&M email">
+              <Textarea value={pasted} onChange={(e) => setPasted(e.target.value)} rows={3} placeholder="Paste the email text here" className="bg-card" />
+              <Button size="sm" className="mt-2" disabled={!preview.length} onClick={addConferences}>
+                {preview.length ? `Add ${preview.length} conferences` : 'Add conferences'}
+              </Button>
+            </SetupStep>
+          </ol>
         </section>
       )}
 
-      {!input.myName && (
-        <form className="flex flex-wrap items-center gap-2 text-sm" onSubmit={(e) => { e.preventDefault(); saveName(); }}>
-          <span className="text-muted-foreground">Your name as it appears on the master schedule:</span>
-          <Input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} className="h-8 w-48" placeholder="e.g. Tummala" />
-          <Button size="sm" type="submit" disabled={!nameDraft.trim()}>Save</Button>
-        </form>
-      )}
-      {!input.master && (
-        <p className="text-sm text-muted-foreground">
-          Load the master schedule once (Nightly plan, ⋯ menu) and your evals and start-of-rotation emails will appear here.
-        </p>
-      )}
-
+      {/* Quick add */}
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); addQuick(); }}>
         <Input
           value={quick}
           onChange={(e) => setQuick(e.target.value)}
-          placeholder="Add a to-do, e.g. Check in with Alder about feedback fri"
+          placeholder="Add a to-do: Check in with Alder about feedback fri"
           aria-label="Add a to-do"
+          className="h-11 rounded-xl bg-card text-[15px]"
         />
-        <Button type="submit" variant="outline" disabled={!quick.trim()}><Plus className="h-4 w-4" />Add</Button>
+        <Button type="submit" className="h-11 rounded-xl" disabled={!quick.trim()}><Plus className="h-4 w-4" /><span className="hidden sm:inline">Add</span></Button>
       </form>
 
-      {week.now.length > 0 ? (
-        <ul className="divide-y divide-border">
-          {week.now.map((i) => <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} onDelete={i.source === 'todo' ? () => remove(i) : undefined} />)}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">You&apos;re clear for the next 7 days.</p>
+      <Section icon={Sun} title="Today" count={openToday}>
+        {todayItems.length ? rows(todayItems) : <p className="py-3 text-sm text-muted-foreground">Nothing for today.</p>}
+      </Section>
+
+      <Section icon={CalendarDays} title="This week" count={thisWeek.filter((i) => !i.done).length}>
+        {thisWeek.length ? rows(thisWeek) : <p className="py-3 text-sm text-muted-foreground">Nothing else this week.</p>}
+      </Section>
+
+      {headsUp > 0 && (
+        <Section icon={Bell} title="Heads-up" count={headsUp} tone={soonConflicts.length ? 'warn' : 'default'}>
+          <ul className="space-y-2.5 py-3 text-sm">
+            {teaching.map((t) => (
+              <li key={t.service} className="flex gap-2.5"><BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span><span className="text-muted-foreground">Teach on {t.service}:</span> {t.topic}</span></li>
+            ))}
+            {soonConflicts.map((c, i) => (
+              <li key={`c${i}`} className="flex gap-2.5"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />{c.text}</li>
+            ))}
+            {bal.flags.map((f, i) => (
+              <li key={`b${i}`} className="flex gap-2.5"><Scale className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />{f.text}</li>
+            ))}
+          </ul>
+        </Section>
       )}
 
       {week.comingUp.length > 0 && (
-        <section>
-          <button onClick={() => setShowLater((v) => !v)} className="flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
-            {showLater ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-            Coming up ({week.comingUp.length})
-          </button>
-          {showLater && (
-            <ul className="divide-y divide-border">
-              {week.comingUp.map((i) => <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} onDelete={i.source === 'todo' ? () => remove(i) : undefined} />)}
-            </ul>
-          )}
-        </section>
+        <Section icon={Telescope} title="Coming up" count={week.comingUp.length} defaultOpen={false}>
+          {rows(week.comingUp)}
+        </Section>
       )}
 
       {bal.rows.length > 0 && (
-        <section>
-          <button onClick={() => setShowBalance((v) => !v)} className="flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
-            {showBalance ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-            Balance: calls and presentations per resident{conflicts.length > soonConflicts.length ? `, and ${conflicts.length - soonConflicts.length} later conflicts` : ""}
-          </button>
-          {showBalance && (
+        <Section icon={Scale} title="Balance" defaultOpen={false}>
+          <div className="overflow-x-auto">
             <table className="mt-2 w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr><th className="py-1 font-medium">Resident</th><th className="font-medium">Class</th><th className="font-medium">Weekend calls</th><th className="font-medium">Presentations</th></tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {bal.rows.map((r) => (
-                  <tr key={r.name} className={cn(bal.flags.some((f) => f.name === r.name) && 'font-medium')}>
-                    <td className="py-1">{r.name}</td><td>R{r.pgy}</td><td>{r.calls}</td><td>{r.presentations}</td>
+                  <tr key={r.name} className={cn(bal.flags.some((f) => f.name === r.name) && 'font-semibold')}>
+                    <td className="py-1.5">{r.name}</td><td>R{r.pgy}</td><td className="tabular-nums">{r.calls}</td><td className="tabular-nums">{r.presentations}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+          {conflicts.length > soonConflicts.length && (
+            <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+              <p className="font-medium">Schedule conflicts after the next 4 weeks</p>
+              {conflicts.slice(soonConflicts.length).map((c, i) => <p key={i}>{c.text}</p>)}
+            </div>
           )}
-          {showBalance && conflicts.length > soonConflicts.length && (
-            <p className="mt-2 text-xs text-muted-foreground">{conflicts.length - soonConflicts.length} more schedule conflict(s) after the next 4 weeks:</p>
-          )}
-          {showBalance && conflicts.slice(soonConflicts.length).map((c, i) => (
-            <p key={i} className="text-xs text-muted-foreground">{c.text}</p>
-          ))}
-        </section>
+        </Section>
       )}
     </div>
   );

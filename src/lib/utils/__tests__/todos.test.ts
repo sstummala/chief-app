@@ -37,3 +37,16 @@ assert.equal(w.now[1].person, 'Alder');
 assert.deepEqual(w.comingUp.map((i) => i.text), ['Far off'], 'later to-dos are kept under Coming up');
 
 console.log('todos ok');
+
+// Home page helpers.
+import { firstNameFrom, greetingFor, splitWeek } from '../home';
+assert.equal(firstNameFrom('Thanks,\nShilpa'), 'Shilpa');
+assert.equal(firstNameFrom('Best,\nShilpa Tummala, MD'), 'Shilpa');
+assert.equal(firstNameFrom('Thanks,'), '');
+assert.equal(greetingFor(8), 'Good morning');
+assert.equal(greetingFor(14), 'Good afternoon');
+assert.equal(greetingFor(22), 'Good evening');
+const sw = splitWeek(w.now, today);
+assert.deepEqual(sw.today.map((i) => i.text), ['Old and open']);
+assert.deepEqual(sw.thisWeek.map((i) => i.text), ['Friday']);
+console.log('home ok');

@@ -56,14 +56,14 @@
 /* ── Light mode · Apple Health App Design System ─────────────────── */
 :root {
   /* Backgrounds - warm paper, white cards */
-  --color-bg: #FFFDF7;
+  --color-bg: #F7F5F0;
   --color-surface: #FFFFFF;
   --color-surface-soft: #F8FAFC;
 
   /* Primary (eucalyptus teal — primary action color) */
-  --color-primary: #0F766E;
-  --color-primary-light: #F0FDFA;
-  --color-primary-hover: #115E59;
+  --color-primary: #3B7F76;
+  --color-primary-light: #EAF3F1;
+  --color-primary-hover: #2F6A62;
 
   /* Secondary colors - Apple Health style accents */
   --color-secondary: #FF3B30;
@@ -71,12 +71,12 @@
   --color-warning: #FF9500;
 
   /* Borders - Minimal, very light */
-  --color-border: #E2E8F0;
-  --color-border-strong: #CBD5E1;
+  --color-border: #E9E4DA;
+  --color-border-strong: #D9D2C5;
 
   /* Text - Apple's SF typography scale */
-  --color-text: #1E293B;
-  --color-text-muted: #64748B;
+  --color-text: #2B2F36;
+  --color-text-muted: #6B7068;
   --color-text-soft: #94A3B8;
 
   /* Border Radius Scale - Apple-style soft corners */
