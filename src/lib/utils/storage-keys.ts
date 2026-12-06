@@ -22,6 +22,8 @@ export const STORAGE_KEYS = {
   TODO_DONE:                 'chief-todo-done-v1',
   TODOS:                     'chief-todos-v1',
   SETUP_DISMISSED:           'chief-setup-dismissed-v1',
+  CALL_SWAPS:                'chief-call-swaps-v1',
+  PEOPLE_NOTES:              'chief-people-notes-v1',
 } as const;
 
 export type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];

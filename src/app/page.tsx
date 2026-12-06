@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   AlertTriangle, Bell, BookOpen, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Copy, Mail,
-  MoreHorizontal, Plus, Scale, Sun, Telescope, X,
+  MoreHorizontal, Plus, Scale, Sun, Telescope, Undo2, Users, Wand2, X, Sunset,
 } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,15 +13,19 @@ import { Textarea } from '@/components/ui/textarea';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { loadAllConfigs, loadAllWeeks, loadResidents, nextWorkday } from '@/lib/utils/schedule-builder';
-import { loadMasterSchedule, readMasterScheduleFile, saveMasterSchedule, teamOn } from '@/lib/utils/master-schedule';
+import {
+  loadCallSwaps, loadMasterSchedule, readMasterScheduleFile, saveCallSwaps, saveMasterSchedule, teamOn, type CallSwap,
+} from '@/lib/utils/master-schedule';
 import { loadConferences, mergeEvents, parseAssignmentEmail, saveConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
 import { loadEmailSettings, mondayOfIso, teachingTopic } from '@/lib/utils/chief-emails';
 import { chiefServices } from '@/lib/utils/team-sync';
-import { balance, scheduleConflicts } from '@/lib/utils/schedule-checks';
+import { balance, scheduleConflicts, type ConflictFix } from '@/lib/utils/schedule-checks';
+import { loadPeopleNotes, type PeopleNotes } from '@/lib/utils/people-notes';
+import { PeopleSection } from '@/components/chief/PeopleSection';
 import { calendarFile } from '@/lib/utils/ics';
 import { loadTodos, parseQuickAdd, saveTodos } from '@/lib/utils/todos';
-import { buildWeek, loadTodoDone, saveTodoDone, upcoming, type TodoDone, type TodoItem, type WeekInput } from '@/lib/utils/this-week';
+import { buildWeek, loadTodoDone, saveTodoDone, upcoming, weekAhead, type TodoDone, type TodoItem, type WeekInput } from '@/lib/utils/this-week';
 import { firstNameFrom, greetingFor, splitWeek } from '@/lib/utils/home';
 import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
 
@@ -165,6 +169,9 @@ export default function ThisWeekPage() {
   const [setupHidden, setSetupHidden] = useState(true);
   const [hour, setHour] = useState(12);
   const xlsx = useRef<HTMLInputElement>(null);
+  const [swaps, setSwaps] = useState<CallSwap[]>([]);
+  const [notes, setNotes] = useState<PeopleNotes>({});
+  const [showAhead, setShowAhead] = useState(false);
 
   useEffect(() => {
     setInput({
@@ -183,6 +190,9 @@ export default function ThisWeekPage() {
     });
     setSetupHidden(localStorage.getItem(STORAGE_KEYS.SETUP_DISMISSED) === '1');
     setHour(new Date().getHours());
+    setSwaps(loadCallSwaps());
+    setNotes(loadPeopleNotes());
+    setShowAhead(new Date().getDay() === 0);
   }, []);
 
   const week = useMemo(() => (input ? buildWeek(input) : null), [input]);
@@ -202,11 +212,15 @@ export default function ThisWeekPage() {
     .filter((s) => !input.master || (teamOn(input.master, mondayOfIso(input.today), s.masterRotations)?.team.length ?? 0) > 0)
     .map((s) => ({ service: s.name, topic: teachingTopic(input.emailSettings, s.name, input.today) }))
     .filter((t): t is { service: string; topic: string } => !!t.topic);
-  const headsUp = teaching.length + soonConflicts.length + bal.flags.length;
+  const headsUp = teaching.length + soonConflicts.length + bal.flags.length + swaps.length;
 
   const steps = [!!input.myName, !!input.master, input.conferences.length > 0];
   const showSetup = !setupHidden && steps.some((s) => !s);
   const firstName = firstNameFrom(input.emailSettings.signOff);
+  const ahead = showAhead ? weekAhead(input) : null;
+  const people = input.master
+    ? input.master.people.map((p) => ({ name: p.name, tag: `R${p.pgy}` }))
+    : input.roster.map((r) => ({ name: r.name, tag: r.role === 'student' ? 'MS' : r.role === 'pa' ? 'PA' : `R${r.pgyLevel}` }));
 
   // ── Actions ──
   function toggle(item: TodoItem) {
@@ -275,6 +289,34 @@ export default function ThisWeekPage() {
     toast.success(`Added ${preview.length} conferences.`);
   }
 
+  function setSwapList(next: CallSwap[]) {
+    if (!input) return;
+    saveCallSwaps(next);
+    setSwaps(next);
+    setInput({ ...input, master: loadMasterSchedule() });
+  }
+
+  function applyFix(fix: ConflictFix) {
+    if (!input) return;
+    if (fix.kind === 'swap') {
+      setSwapList([...swaps, fix.swap]);
+      toast.success(`${fix.swap.to} now has ${fix.swap.shift} on that weekend. Tell the coordinator so the master schedule matches.`);
+    } else {
+      const next = input.conferences.map((e) => (e.id !== fix.eventId ? e : {
+        ...e, people: e.people.map((p) => (p.name === fix.name ? { ...p, onVacation: true } : p)),
+      }));
+      saveConferences(next);
+      setInput({ ...input, conferences: next });
+      toast.success(`${fix.name} marked on vacation for it.`);
+    }
+  }
+
+  async function copyAhead() {
+    if (!ahead) return;
+    await navigator.clipboard.writeText(ahead.text);
+    toast.success('Copied.');
+  }
+
   function hideSetup() {
     localStorage.setItem(STORAGE_KEYS.SETUP_DISMISSED, '1');
     setSetupHidden(true);
@@ -320,6 +362,7 @@ export default function ThisWeekPage() {
                 <MoreHorizontal className="h-4 w-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
+                <DropdownMenuItem onClick={() => setShowAhead(true)}><Sunset className="h-4 w-4" />Preview next week</DropdownMenuItem>
                 <DropdownMenuItem onClick={downloadCalendar}><CalendarPlus className="h-4 w-4" />Download calendar file (Google Calendar)</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => { window.location.href = '/emails'; }}><BookOpen className="h-4 w-4" />Edit teaching topics</DropdownMenuItem>
                 {setupHidden && steps.some((s) => !s) && (
@@ -333,6 +376,20 @@ export default function ThisWeekPage() {
         </div>
         <ProgressRing done={doneCount} total={allNow.length} />
       </section>
+
+      {/* Sunday preview */}
+      {ahead && (
+        <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-5 dark:border-amber-900 dark:bg-amber-950/20">
+          <div className="flex items-start justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-semibold"><Sunset className="h-5 w-5 text-amber-600" />The week ahead</h2>
+            <div className="flex gap-1">
+              <Button size="sm" variant="outline" className="bg-card" onClick={copyAhead}><Copy className="h-3.5 w-3.5" />Copy</Button>
+              <Button size="icon-sm" variant="ghost" onClick={() => setShowAhead(false)} aria-label="Close"><X className="h-4 w-4" /></Button>
+            </div>
+          </div>
+          <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">{ahead.text}</pre>
+        </section>
+      )}
 
       {/* First run */}
       {showSetup && (
@@ -392,7 +449,24 @@ export default function ThisWeekPage() {
               <li key={t.service} className="flex gap-2.5"><BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span><span className="text-muted-foreground">Teach on {t.service}:</span> {t.topic}</span></li>
             ))}
             {soonConflicts.map((c, i) => (
-              <li key={`c${i}`} className="flex gap-2.5"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />{c.text}</li>
+              <li key={`c${i}`} className="flex gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div className="min-w-0 flex-1">
+                  <p>{c.text}</p>
+                  {c.fix && (
+                    <Button size="sm" variant="outline" className="mt-1.5" onClick={() => applyFix(c.fix!)}>
+                      <Wand2 className="h-3.5 w-3.5" />{c.fix.label}
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+            {swaps.map((sw, i) => (
+              <li key={`s${i}`} className="flex items-center gap-2.5 text-muted-foreground">
+                <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span className="flex-1">Swapped: {sw.to} has {sw.shift} on {dayLabel(sw.friday, '')} instead of {sw.from}</span>
+                <Button size="sm" variant="ghost" onClick={() => setSwapList(swaps.filter((_, j) => j !== i))}><Undo2 className="h-3.5 w-3.5" />Undo</Button>
+              </li>
             ))}
             {bal.flags.map((f, i) => (
               <li key={`b${i}`} className="flex gap-2.5"><Scale className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />{f.text}</li>
@@ -406,6 +480,10 @@ export default function ThisWeekPage() {
           {rows(week.comingUp)}
         </Section>
       )}
+
+      <Section icon={Users} title="People" count={people.length || undefined} defaultOpen={false}>
+        <PeopleSection people={people} notes={notes} setNotes={setNotes} todos={input.todos} today={input.today} />
+      </Section>
 
       {bal.rows.length > 0 && (
         <Section icon={Scale} title="Balance" defaultOpen={false}>

@@ -13,9 +13,11 @@
 
 import type { MasterSchedule } from './master-schedule';
 import type { ScheduleResident, WeekSchedule } from './schedule-builder';
-import type { ConferenceEvent } from './conferences';
+import { eventLine, eventsBetween, type ConferenceEvent } from './conferences';
+import { sameName } from './master-schedule';
+import { callLine, scheduleConflicts } from './schedule-checks';
 import { involves, tasksFor, workdayOnOrBefore, type PrepDone, type PrepTemplates } from './conference-prep';
-import { blocksFor, startOfRotationEmail, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
+import { blocksFor, startOfRotationEmail, teachingTopic, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
 import { evalsDue } from './evaluations';
 import type { ChiefService } from './team-sync';
 import { STORAGE_KEYS } from './storage-keys';
@@ -143,6 +145,49 @@ export function upcoming(input: WeekInput, days = 180): TodoItem[] {
   const todos: TodoItem[] = input.todos.filter((t) => !t.done && t.due <= to)
     .map((t) => ({ key: t.id, due: t.due < input.today ? input.today : t.due, text: t.text, source: 'todo' as const, done: false }));
   return [...itemsBetween(input, input.today, to).filter((i) => !i.done), ...todos].sort(byDue);
+}
+
+const weekdayShort = (iso: string) =>
+  new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
+
+/**
+ * The Sunday preview: the week starting next Monday in a few short lines,
+ * to read on Sunday evening or copy into a note. Shown on This week on
+ * Sundays, and from the ⋯ menu any day.
+ */
+export function weekAhead(input: WeekInput): { monday: string; text: string } {
+  const monday = nextMonday(input.today);
+  const sunday = addDays(monday, 6);
+  const parts: string[] = [`Week of ${weekdayShort(monday)}`];
+
+  const confs = eventsBetween(input.conferences, monday, sunday).map(eventLine);
+  if (confs.length) parts.push(`Conferences\n${confs.map((c) => `- ${c}`).join('\n')}`);
+
+  const items = [
+    ...itemsBetween(input, monday, sunday).filter((i) => !i.done),
+    ...input.todos.filter((t) => !t.done && t.due >= monday && t.due <= sunday)
+      .map((t) => ({ due: t.due, text: t.person ? `${t.text} (follow-up)` : t.text })),
+  ].sort((a, b) => a.due.localeCompare(b.due));
+  if (items.length) parts.push(`To do\n${items.map((i) => `- ${weekdayShort(i.due)}: ${i.text}`).join('\n')}`);
+
+  const friday = addDays(monday, 4);
+  const myCall = input.myName
+    ? (input.master?.call.find((c) => c.friday === friday)?.lines ?? [])
+      .map(callLine).filter((c): c is NonNullable<typeof c> => !!c && c.names.some((n) => sameName(n, input.myName)))
+      .map((c) => c.shift)
+    : [];
+  if (myCall.length) parts.push(`Your weekend call\n- ${myCall.join(', ')} (Fri ${md(friday)})`);
+
+  const teach = input.services
+    .map((sv) => { const t = teachingTopic(input.emailSettings, sv.name, monday); return t ? `- ${sv.name}: ${t}` : null; })
+    .filter((x): x is string => !!x);
+  if (teach.length) parts.push(`Teaching\n${teach.join('\n')}`);
+
+  const watch = scheduleConflicts(input.master, input.conferences, monday).filter((c) => c.date <= sunday).map((c) => `- ${c.text}`);
+  if (watch.length) parts.push(`Watch for\n${watch.join('\n')}`);
+
+  if (parts.length === 1) parts.push('Nothing on the list yet. A quiet week.');
+  return { monday, text: parts.join('\n\n') };
 }
 
 export function loadTodoDone(): TodoDone {

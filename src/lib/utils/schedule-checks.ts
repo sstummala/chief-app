@@ -11,9 +11,13 @@
  * Balance: weekend calls and conference presentations per resident, compared
  * within each class. Someone 2+ above or below the class median is flagged.
  * Counts only; nothing here judges why.
+ *
+ * Each conflict can carry a one-click fix (`fix`): a call shift handed to a
+ * classmate who is free (`suggestCover`), or the presenter marked on vacation
+ * for that conference (which adds the M&M vacation step).
  */
 
-import { sameName, weekIndexOf, type MasterSchedule } from './master-schedule';
+import { sameName, weekIndexOf, type CallSwap, type MasterSchedule } from './master-schedule';
 import type { ConferenceEvent } from './conferences';
 
 function addDays(dateIso: string, n: number): string {
@@ -57,7 +61,47 @@ function onVacation(master: MasterSchedule, name: string, dateIso: string): bool
   return (master.vacations[master.weeks[w]] ?? []).some((v) => sameName(v, name));
 }
 
-export interface Conflict { date: string; text: string }
+/** A one-click fix: hand a call shift to someone else, or mark a presenter on vacation for a conference. */
+export type ConflictFix =
+  | { kind: 'swap'; swap: CallSwap; label: string }
+  | { kind: 'vacay'; eventId: string; name: string; label: string };
+
+export interface Conflict { date: string; text: string; fix?: ConflictFix }
+
+/** Classes a call shift is for, from its sheet label: "R4 Fri/Sun" → [4]; "R2-R3 IMC Sat" → [2, 3]. */
+export function shiftClasses(shift: string): number[] {
+  const m = /\bR(\d)(?:\s*-\s*R?(\d))?/i.exec(shift);
+  if (!m) return [];
+  const a = Number(m[1]), b = m[2] ? Number(m[2]) : a;
+  return Array.from({ length: b - a + 1 }, (_, i) => a + i);
+}
+
+/**
+ * Who could take this shift: same class as the shift, not on vacation that
+ * week, not on any call that weekend or the weekends either side; fewest
+ * weekend calls first.
+ */
+export function suggestCover(master: MasterSchedule, friday: string, shift: string, from: string): string | null {
+  const classes = shiftClasses(shift);
+  const calls = callByFriday(master);
+  const onCall = (f: string, n: string) => (calls.get(f) ?? []).some((c) => sameName(c.name, n));
+  const counts = new Map<string, number>();
+  for (const list of calls.values()) for (const { name } of list) {
+    const p = master.people.find((x) => sameName(x.name, name));
+    if (p) counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
+  }
+  const options = master.people
+    .filter((p) => classes.includes(p.pgy) && !sameName(p.name, from))
+    .filter((p) => !onVacation(master, p.name, friday))
+    .filter((p) => ![friday, addDays(friday, -7), addDays(friday, 7)].some((f) => onCall(f, p.name)))
+    .sort((a, b) => (counts.get(a.name) ?? 0) - (counts.get(b.name) ?? 0) || a.name.localeCompare(b.name));
+  return options[0]?.name ?? null;
+}
+
+function swapFix(master: MasterSchedule, friday: string, shift: string, from: string): ConflictFix | undefined {
+  const to = suggestCover(master, friday, shift, from);
+  return to ? { kind: 'swap', swap: { friday, shift, from, to }, label: `Give ${shift} on ${md(friday)} to ${to}` } : undefined;
+}
 
 /** Conflicts on or after `from`, by date. */
 export function scheduleConflicts(master: MasterSchedule | null, conferences: ConferenceEvent[], from: string): Conflict[] {
@@ -71,9 +115,11 @@ export function scheduleConflicts(master: MasterSchedule | null, conferences: Co
     const list = calls.get(friday) ?? [];
     const seen: string[] = [];
     for (const { name, shift } of list) {
-      if (onVacation(master, name, friday)) out.push({ date: friday, text: `${name} has ${shift} call on ${md(friday)} but is on vacation that week` });
+      if (onVacation(master, name, friday)) {
+        out.push({ date: friday, text: `${name} has ${shift} call on ${md(friday)} but is on vacation that week`, fix: swapFix(master, friday, shift, name) });
+      }
       if (seen.some((s) => sameName(s, name))) {
-        out.push({ date: friday, text: `${name} is on two call lines the weekend of ${md(friday)}` });
+        out.push({ date: friday, text: `${name} is on two call lines the weekend of ${md(friday)}`, fix: swapFix(master, friday, shift, name) });
       } else seen.push(name);
     }
     // Back-to-back weekends are routine in this program (44 in Jan–Jun 2027), so only three in a row is flagged.
@@ -81,7 +127,12 @@ export function scheduleConflicts(master: MasterSchedule | null, conferences: Co
     const prev2 = calls.get(addDays(friday, -14)) ?? [];
     for (const name of seen) {
       if (prev.some((p) => sameName(p.name, name)) && prev2.some((p) => sameName(p.name, name))) {
-        out.push({ date: friday, text: `${name} has call three weekends in a row (${md(addDays(friday, -14))}, ${md(addDays(friday, -7))}, ${md(friday)})` });
+        const mine = (calls.get(friday) ?? []).find((c) => sameName(c.name, name));
+        out.push({
+          date: friday,
+          text: `${name} has call three weekends in a row (${md(addDays(friday, -14))}, ${md(addDays(friday, -7))}, ${md(friday)})`,
+          fix: mine ? swapFix(master, friday, mine.shift, name) : undefined,
+        });
       }
     }
   }
@@ -90,7 +141,13 @@ export function scheduleConflicts(master: MasterSchedule | null, conferences: Co
     if (e.date < from || e.replacedBy) continue;
     const presenters = [...e.people.filter((p) => !p.onVacation).map((p) => p.name), ...(e.article ? [e.article] : [])];
     for (const n of presenters) {
-      if (onVacation(master, n, e.date)) out.push({ date: e.date, text: `${n} is on ${e.kind} ${md(e.date)} but on vacation that week` });
+      if (onVacation(master, n, e.date)) {
+        const listed = e.people.some((p) => sameName(p.name, n));
+        out.push({
+          date: e.date, text: `${n} is on ${e.kind} ${md(e.date)} but on vacation that week`,
+          fix: listed ? { kind: 'vacay', eventId: e.id, name: n, label: `Mark ${n} on vacation for it` } : undefined,
+        });
+      }
     }
   }
 

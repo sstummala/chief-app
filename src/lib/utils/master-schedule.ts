@@ -329,11 +329,56 @@ export const DEFAULT_MASTER_ROTATIONS: Record<string, string[]> = {
 
 // ── Storage ───────────────────────────────────────────────────────────────────
 
+/**
+ * A call swap she accepted in the app: `to` takes `from`'s shift that weekend.
+ * Kept apart from the imported file, applied on load, so re-importing keeps
+ * them (a swap whose line no longer names `from` simply stops applying).
+ */
+export interface CallSwap { friday: string; shift: string; from: string; to: string }
+
+export function applyCallSwaps(m: MasterSchedule, swaps: CallSwap[]): MasterSchedule {
+  if (!swaps.length) return m;
+  return {
+    ...m,
+    call: m.call.map((c) => {
+      const mine = swaps.filter((s) => s.friday === c.friday);
+      if (!mine.length) return c;
+      return {
+        ...c,
+        lines: c.lines.map((line) => {
+          for (const s of mine) {
+            const prefix = `${s.shift}: `;
+            if (!line.startsWith(prefix)) continue;
+            const names = line.slice(prefix.length).split(/\s*\/\s*|\s*,\s*/);
+            if (names.some((n) => sameName(n, s.from))) {
+              return prefix + names.map((n) => (sameName(n, s.from) ? s.to : n)).join(' / ');
+            }
+          }
+          return line;
+        }),
+      };
+    }),
+  };
+}
+
+export function loadCallSwaps(): CallSwap[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.CALL_SWAPS) ?? '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch { return []; }
+}
+
+export function saveCallSwaps(s: CallSwap[]): void {
+  localStorage.setItem(STORAGE_KEYS.CALL_SWAPS, JSON.stringify(s));
+}
+
+/** The master schedule with her accepted call swaps applied. */
 export function loadMasterSchedule(): MasterSchedule | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.MASTER_SCHEDULE);
-    return raw ? (JSON.parse(raw) as MasterSchedule) : null;
+    return raw ? applyCallSwaps(JSON.parse(raw) as MasterSchedule, loadCallSwaps()) : null;
   } catch {
     return null;
   }
