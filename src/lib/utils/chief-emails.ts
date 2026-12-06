@@ -47,7 +47,29 @@ export interface ChiefEmailSettings {
   expectations: Record<string, string>;
   /** Service name → logistics (rounds time and place, pager, clinic), one per line. */
   logistics: Record<string, string>;
+  /** Service name → teaching topics, one per week in turn: "Topic | reading" (reading optional). */
+  teaching: Record<string, string>;
 }
+
+/**
+ * Starting topics for the weekly teaching line (2026-12-06). Topics only:
+ * readings are hers to add after a "|", so the app never invents a citation.
+ */
+export const DEFAULT_TEACHING: Record<string, string> = {
+  'UUMC GynOnc': [
+    'Adnexal mass workup and referral', 'Endometrial cancer: staging and surgical management', 'Cervical cancer screening and management of abnormal results',
+    'Ovarian cancer: primary vs interval debulking', 'Postoperative care and ERAS', 'VTE prophylaxis after cancer surgery',
+    'Small bowel obstruction in gyn onc patients', 'Gestational trophoblastic disease',
+  ].join('\n'),
+  'UUMC Beeper (benign)': [
+    'Ectopic pregnancy', 'Abnormal uterine bleeding (PALM-COEIN)', 'Adnexal torsion and acute pelvic pain', 'Early pregnancy loss',
+    'PID and tubo-ovarian abscess', 'Postoperative complications after benign gyn surgery',
+  ].join('\n'),
+  'IHC / IMED Gyn': [
+    'Adnexal mass workup and referral', 'Endometrial hyperplasia and cancer', 'Postoperative fever', 'Ureteral and bladder injury at hysterectomy',
+    'Ectopic pregnancy', 'Hemorrhage and transfusion in gyn surgery',
+  ].join('\n'),
+};
 
 export const DEFAULT_EXPECTATIONS: Record<string, string> = {
   'UUMC GynOnc': [
@@ -64,7 +86,7 @@ export const DEFAULT_EXPECTATIONS: Record<string, string> = {
 };
 
 export function defaultSettings(): ChiefEmailSettings {
-  return { signOff: 'Thanks,\nShilpa', weeklyReminders: '', expectations: { ...DEFAULT_EXPECTATIONS }, logistics: {} };
+  return { signOff: 'Thanks,\nShilpa', weeklyReminders: '', expectations: { ...DEFAULT_EXPECTATIONS }, logistics: {}, teaching: { ...DEFAULT_TEACHING } };
 }
 
 export function loadEmailSettings(): ChiefEmailSettings {
@@ -74,7 +96,7 @@ export function loadEmailSettings(): ChiefEmailSettings {
     if (!raw) return defaultSettings();
     const saved = JSON.parse(raw) as Partial<ChiefEmailSettings>;
     const d = defaultSettings();
-    return { ...d, ...saved, expectations: { ...d.expectations, ...saved.expectations }, logistics: { ...saved.logistics } };
+    return { ...d, ...saved, expectations: { ...d.expectations, ...saved.expectations }, logistics: { ...saved.logistics }, teaching: { ...d.teaching, ...saved.teaching } };
   } catch {
     return defaultSettings();
   }
@@ -85,6 +107,20 @@ export function saveEmailSettings(s: ChiefEmailSettings): void {
 }
 
 const lines = (s: string | undefined) => (s ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+
+// ── Teaching topic of the week ────────────────────────────────────────────────
+
+/** Weeks counted from a fixed Monday, so each service steps through its list one topic a week. */
+const TEACHING_EPOCH = '2026-01-05';
+
+/** This week's topic for a service, e.g. "Ectopic pregnancy (reading: ACOG PB 193)". Null with no list. */
+export function teachingTopic(settings: Pick<ChiefEmailSettings, 'teaching'>, serviceName: string, anyDayInWeek: string): string | null {
+  const list = lines(settings.teaching?.[serviceName]);
+  if (!list.length) return null;
+  const weeks = Math.round((Date.parse(mondayOfIso(anyDayInWeek) + 'T12:00:00Z') - Date.parse(TEACHING_EPOCH + 'T12:00:00Z')) / (7 * 86400000));
+  const [topic, reading] = list[((weeks % list.length) + list.length) % list.length].split('|').map((x) => x.trim());
+  return reading ? `${topic} (reading: ${reading})` : topic;
+}
 
 // ── Weekly email ──────────────────────────────────────────────────────────────
 
@@ -118,6 +154,12 @@ export function weeklyEmail(
     const call = weekendCallFor(master, friday);
     if (call) sections.push(`Weekend call (Fri ${md(call.friday)})\n${bullets(call.lines)}`);
   }
+
+  const teach = services.map((s) => {
+    const t = teachingTopic(settings, s.name, monday);
+    return t ? `${s.name}: ${t}` : null;
+  }).filter((x): x is string => !!x);
+  if (teach.length) sections.push(`Teaching topic this week\n${bullets(teach)}`);
 
   const reminders = lines(settings.weeklyReminders);
   if (reminders.length) sections.push(`Reminders\n${bullets(reminders)}`);

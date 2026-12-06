@@ -137,6 +137,14 @@ export function buildWeek(input: WeekInput): { now: TodoItem[]; comingUp: TodoIt
   };
 }
 
+/** Everything not yet done from today through `days` ahead (for the calendar file). */
+export function upcoming(input: WeekInput, days = 180): TodoItem[] {
+  const to = addDays(input.today, days);
+  const todos: TodoItem[] = input.todos.filter((t) => !t.done && t.due <= to)
+    .map((t) => ({ key: t.id, due: t.due < input.today ? input.today : t.due, text: t.text, source: 'todo' as const, done: false }));
+  return [...itemsBetween(input, input.today, to).filter((i) => !i.done), ...todos].sort(byDue);
+}
+
 export function loadTodoDone(): TodoDone {
   if (typeof window === 'undefined') return {};
   try {

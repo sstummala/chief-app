@@ -198,6 +198,15 @@ export default function EmailsPage() {
                       rows={10}
                     />
                   </label>
+                  <label className="block space-y-1 text-sm">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Teaching topics for {service.name}, one a week in turn (Topic | reading)</span>
+                    <Textarea
+                      value={settings.teaching[service.name] ?? ''}
+                      onChange={(e) => update({ teaching: { ...settings.teaching, [service.name]: e.target.value } })}
+                      placeholder={'e.g. Ectopic pregnancy | ACOG PB 193'}
+                      rows={6}
+                    />
+                  </label>
                 </>
               )}
             </>

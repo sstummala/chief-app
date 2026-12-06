@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { CalendarCheck, ChevronDown, ChevronRight, Copy, Mail, Plus, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, CalendarCheck, CalendarPlus, ChevronDown, ChevronRight, Copy, Mail, Plus, Scale, X } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,10 +13,13 @@ import { loadAllConfigs, loadAllWeeks, loadResidents, nextWorkday } from '@/lib/
 import { loadMasterSchedule } from '@/lib/utils/master-schedule';
 import { loadConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
-import { loadEmailSettings } from '@/lib/utils/chief-emails';
+import { loadEmailSettings, mondayOfIso, teachingTopic } from '@/lib/utils/chief-emails';
+import { balance, scheduleConflicts } from '@/lib/utils/schedule-checks';
+import { calendarFile } from '@/lib/utils/ics';
+import { teamOn } from '@/lib/utils/master-schedule';
 import { chiefServices } from '@/lib/utils/team-sync';
 import { loadTodos, parseQuickAdd, saveTodos } from '@/lib/utils/todos';
-import { buildWeek, loadTodoDone, saveTodoDone, type TodoDone, type TodoItem, type WeekInput } from '@/lib/utils/this-week';
+import { buildWeek, loadTodoDone, saveTodoDone, upcoming, type TodoDone, type TodoItem, type WeekInput } from '@/lib/utils/this-week';
 
 function todayIso(): string {
   const d = new Date();
@@ -73,6 +76,7 @@ export default function ThisWeekPage() {
   const [nameDraft, setNameDraft] = useState('');
   const [showLater, setShowLater] = useState(false);
   const [quick, setQuick] = useState('');
+  const [showBalance, setShowBalance] = useState(false);
 
   useEffect(() => {
     setInput({
@@ -92,7 +96,28 @@ export default function ThisWeekPage() {
   }, []);
 
   const week = useMemo(() => (input ? buildWeek(input) : null), [input]);
+  const conflicts = useMemo(() => (input ? scheduleConflicts(input.master, input.conferences, input.today) : []), [input]);
+  const bal = useMemo(() => (input ? balance(input.master, input.conferences) : { rows: [], flags: [] }), [input]);
   if (!input || !week) return null;
+
+  const in4Weeks = new Date(Date.parse(input.today + 'T12:00:00Z') + 28 * 86400000).toISOString().slice(0, 10);
+  const soonConflicts = conflicts.filter((c) => c.date <= in4Weeks);
+  const teaching = input.services
+    .filter((s) => !input.master || (teamOn(input.master, mondayOfIso(input.today), s.masterRotations)?.team.length ?? 0) > 0)
+    .map((s) => ({ service: s.name, topic: teachingTopic(input.emailSettings, s.name, input.today) }))
+    .filter((t): t is { service: string; topic: string } => !!t.topic);
+
+  function downloadCalendar() {
+    if (!input) return;
+    const ics = calendarFile(upcoming(input), input.conferences, input.today);
+    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `chief-calendar-${input.today}.ics`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('Saved. In Google Calendar: Settings, Import & export, Import. Importing a newer file later updates the same events.');
+  }
 
   function toggle(item: TodoItem) {
     if (!input) return;
@@ -153,7 +178,25 @@ export default function ThisWeekPage() {
             <Mail className="h-4 w-4" />Tonight&apos;s email ({dayLabel(tomorrow, '')})
           </Link>
         }
+        more={[
+          { label: 'Download calendar file (Google Calendar)', icon: CalendarPlus, onClick: downloadCalendar },
+          { label: 'Edit teaching topics', icon: BookOpen, href: '/emails' },
+        ]}
       />
+
+      {(soonConflicts.length > 0 || bal.flags.length > 0 || teaching.length > 0) && (
+        <section className="space-y-1.5 rounded-lg border border-border bg-card p-3 text-sm">
+          {teaching.map((t) => (
+            <p key={t.service} className="flex gap-2"><BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span><span className="text-muted-foreground">Teach on {t.service}:</span> {t.topic}</span></p>
+          ))}
+          {soonConflicts.map((c, i) => (
+            <p key={`c${i}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />{c.text}</p>
+          ))}
+          {bal.flags.map((f, i) => (
+            <p key={`b${i}`} className="flex gap-2"><Scale className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />{f.text}</p>
+          ))}
+        </section>
+      )}
 
       {!input.myName && (
         <form className="flex flex-wrap items-center gap-2 text-sm" onSubmit={(e) => { e.preventDefault(); saveName(); }}>
@@ -197,6 +240,35 @@ export default function ThisWeekPage() {
               {week.comingUp.map((i) => <Row key={i.key} item={i} today={input.today} onToggle={() => toggle(i)} onDelete={i.source === 'todo' ? () => remove(i) : undefined} />)}
             </ul>
           )}
+        </section>
+      )}
+
+      {bal.rows.length > 0 && (
+        <section>
+          <button onClick={() => setShowBalance((v) => !v)} className="flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
+            {showBalance ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            Balance: calls and presentations per resident{conflicts.length > soonConflicts.length ? `, and ${conflicts.length - soonConflicts.length} later conflicts` : ""}
+          </button>
+          {showBalance && (
+            <table className="mt-2 w-full text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr><th className="py-1 font-medium">Resident</th><th className="font-medium">Class</th><th className="font-medium">Weekend calls</th><th className="font-medium">Presentations</th></tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {bal.rows.map((r) => (
+                  <tr key={r.name} className={cn(bal.flags.some((f) => f.name === r.name) && 'font-medium')}>
+                    <td className="py-1">{r.name}</td><td>R{r.pgy}</td><td>{r.calls}</td><td>{r.presentations}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {showBalance && conflicts.length > soonConflicts.length && (
+            <p className="mt-2 text-xs text-muted-foreground">{conflicts.length - soonConflicts.length} more schedule conflict(s) after the next 4 weeks:</p>
+          )}
+          {showBalance && conflicts.slice(soonConflicts.length).map((c, i) => (
+            <p key={i} className="text-xs text-muted-foreground">{c.text}</p>
+          ))}
         </section>
       )}
     </div>
