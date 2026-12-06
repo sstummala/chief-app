@@ -52,19 +52,24 @@ assert.equal(evals[2].text, 'MedHub attending evals (Onc): Dr Oak, Dr Pine, Dr E
 const input: WeekInput = {
   today: '2027-01-11', myName: 'Chiefson', master, weeks, roster,
   conferences: [{ id: 'mm-2027-01-14', date: '2027-01-14', kind: 'M&M', title: 'OB', people: [{ name: 'Chiefson' }] },
-    { id: 'mm-2027-01-21', date: '2027-01-21', kind: 'M&M', title: 'GYN', people: [{ name: 'Someone Else' }] }],
+    { id: 'mm-2027-01-21', date: '2027-01-21', kind: 'M&M', title: 'GYN', people: [{ name: 'Juniorly' }] },
+    { id: 'mm-2027-01-20', date: '2027-01-20', kind: 'M&M', title: 'LDS', people: [{ name: 'Someone Else' }] }],
   templates: DEFAULT_TEMPLATES, prepDone: {}, todoDone: {}, todos: [],
   services: chiefServices([]), emailSettings: defaultSettings(),
 };
 const w = buildWeek(input);
 const texts = w.now.map((i) => i.text);
 assert.ok(texts.some((t) => t.startsWith('M&M 1/14 (OB): ')), 'her conference steps');
-assert.ok(!texts.some((t) => t.startsWith('M&M 1/21')), 'not other people\'s prep steps');
-// …but a reminder to send them, 10 days before M&M, with the message ready.
-const remind = w.now.find((i) => i.text === 'Remind Someone Else: M&M (GYN) Thu, Jan 21');
+assert.ok(!texts.some((t) => t.startsWith('M&M 1/21') || t.startsWith('M&M 1/20')), 'not other people\'s prep steps');
+// …but a reminder to send them, 10 days before M&M, with the message ready: Juniorly is on her Onc team that week.
+const remind = w.now.find((i) => i.text === 'Remind Juniorly: M&M (GYN) Thu, Jan 21');
 assert.equal(remind?.due, '2027-01-11');
-assert.ok(remind?.email?.body.startsWith('Hi Someone Else,'));
-assert.ok(w.comingUp.some((i) => i.text.startsWith('Final nudge to Someone Else') && i.due === '2027-01-19'));
+assert.ok(remind?.email?.body.startsWith('Hi Juniorly,'));
+assert.ok(w.comingUp.some((i) => i.text.startsWith('Final nudge to Juniorly') && i.due === '2027-01-19'));
+// Not on her team: no reminders.
+assert.ok(![...w.now, ...w.comingUp].some((i) => i.text.includes('Someone Else')));
+// Her row missing from the schedule: the app cannot tell her team, so it reminds everyone.
+assert.ok(buildWeek({ ...input, myName: 'Nobody' }).now.some((i) => i.text.includes('Someone Else')));
 assert.ok(texts.includes('Send the weekly email (week of 1/18)'));
 assert.ok(w.now.find((i) => i.text.startsWith('Send the weekly'))?.email?.body.includes('Hi all'));
 assert.ok(texts.some((t) => t.startsWith('Med student evals')));

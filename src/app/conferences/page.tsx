@@ -18,7 +18,8 @@ import {
   loadDone, loadMyName, loadTemplates, parseTemplate, saveDone, saveTemplates, tasksFor, templateText,
   type PrepDone, type PrepTemplates,
 } from '@/lib/utils/conference-prep';
-import { conferenceName, countdown, groupLabel, remindersFor, roles, type Reminder } from '@/lib/utils/conference-reminders';
+import { conferenceName, countdown, forMyTeam, groupLabel, remindersFor, roles, type Reminder } from '@/lib/utils/conference-reminders';
+import { loadMasterSchedule, type MasterSchedule } from '@/lib/utils/master-schedule';
 import { loadEmailSettings } from '@/lib/utils/chief-emails';
 
 function todayIso(): string {
@@ -62,6 +63,8 @@ export default function ConferencesPage() {
   const [panel, setPanel] = useState<'paste' | 'add' | 'timelines' | null>(null);
   const [pasted, setPasted] = useState('');
   const [showPast, setShowPast] = useState(false);
+  const [master, setMaster] = useState<MasterSchedule | null>(null);
+  const [everyone, setEveryone] = useState(false);
   const [draft, setDraft] = useState({ date: '', kind: 'Journal club' as ConferenceKind, title: '', people: '' });
   const [open, setOpen] = useState<string | null>(null);
   const [templateDrafts, setTemplateDrafts] = useState<Record<string, string>>({});
@@ -73,6 +76,7 @@ export default function ConferencesPage() {
     setTemplateDrafts(Object.fromEntries(KINDS.map((k) => [k, templateText(t[k])])));
     setDone(loadDone());
     setMyName(loadMyName());
+    setMaster(loadMasterSchedule());
     setSignOff(loadEmailSettings().signOff);
     setMounted(true);
     loadSeedConferencesIfEmpty(todayIso()).then((n) => {
@@ -87,10 +91,13 @@ export default function ConferencesPage() {
   const preview = useMemo(() => (pasted.trim() ? parseAssignmentEmail(pasted, today) : []), [pasted, today]);
 
   const shown = events.filter((e) => (showPast ? true : e.date >= today));
-  const reminders = useMemo(
-    () => (templates ? events.filter((e) => e.date >= today).flatMap((e) => remindersFor(e, templates, signOff, myName)) : []),
-    [events, templates, signOff, myName, today],
-  );
+  // Only her team's conferences (now or by the conference), unless she asks for everyone.
+  const reminders = useMemo(() => {
+    if (!templates) return [];
+    const all = events.filter((e) => e.date >= today).flatMap((e) => remindersFor(e, templates, signOff, myName));
+    return everyone ? all : forMyTeam(all, master, myName);
+  }, [events, templates, signOff, myName, today, master, everyone]);
+  const remindersOf = (id: string) => reminders.filter((r) => r.event.id === id);
   const dueNow = reminders.filter((r) => !done[r.key] && r.due <= addDays(today, 6)).sort((a, b) => a.due.localeCompare(b.due));
   const nextLater = reminders.filter((r) => !done[r.key] && r.due > addDays(today, 6)).sort((a, b) => a.due.localeCompare(b.due))[0];
 
@@ -159,12 +166,13 @@ export default function ConferencesPage() {
       <PageHeader
         title="Conferences"
         icon={CalendarDays}
-        description="What's coming up, who's on it, and the reminders to send them."
+        description={everyone ? "What's coming up, who's on it, and reminders for every conference." : "What's coming up, who's on it, and reminders for your team: the service you're chief on now or next."}
         more={[
           { label: 'Add a conference (journal club, grand rounds…)', icon: Plus, onClick: () => togglePanel('add') },
           { label: "Paste a new coordinator's email", icon: ClipboardPaste, onClick: () => togglePanel('paste') },
           { label: "Edit presenters' timelines", icon: ListChecks, onClick: () => togglePanel('timelines') },
           { label: showPast ? 'Hide past conferences' : 'Show past conferences', icon: History, onClick: () => setShowPast((v) => !v) },
+          { label: everyone ? 'Reminders for my team only' : 'Reminders for every conference', icon: BellRing, onClick: () => setEveryone((v) => !v) },
         ]}
       />
 
@@ -261,7 +269,7 @@ export default function ConferencesPage() {
                   </li>
                 );
               }
-              const rs = remindersFor(e, templates, signOff, myName);
+              const rs = remindersOf(e.id);
               const steps = tasksFor(e, templates, {});
               const isOpen = open === e.id;
               return (

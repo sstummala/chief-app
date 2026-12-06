@@ -18,7 +18,7 @@ import { eventLine, eventsBetween, type ConferenceEvent } from './conferences';
 import { sameName } from './master-schedule';
 import { callLine, scheduleConflicts } from './schedule-checks';
 import { involves, tasksFor, workdayOnOrBefore, type PrepDone, type PrepTemplates } from './conference-prep';
-import { remindersFor } from './conference-reminders';
+import { forMyTeam, remindersFor } from './conference-reminders';
 import { blocksFor, startOfRotationEmail, teachingTopic, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
 import { evalsDue } from './evaluations';
 import type { ChiefService } from './team-sync';
@@ -74,8 +74,8 @@ function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
 
   for (const e of conferences) {
     if (e.date < input.today) continue;
-    // Her reminders to whoever is on it, for every conference.
-    for (const r of remindersFor(e, input.templates, emailSettings.signOff, input.myName)) {
+    // Her reminders to whoever is on it, when they are on her team (now or by the conference).
+    for (const r of forMyTeam(remindersFor(e, input.templates, emailSettings.signOff, input.myName), master, input.myName)) {
       if (r.due < from || r.due > to) continue;
       out.push({ key: r.key, due: r.due, text: r.text, source: 'conference', done: !!input.prepDone[r.key], email: r.email });
     }

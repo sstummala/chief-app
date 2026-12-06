@@ -13,7 +13,7 @@
  * The presenters' own timeline (the prep templates) goes inside the early
  * reminder so they know what is due when.
  */
-import { sameName } from './master-schedule';
+import { sameName, weekIndexOf, type MasterSchedule } from './master-schedule';
 import type { ConferenceEvent, ConferenceKind } from './conferences';
 import { reminderEmail, workdayOnOrBefore, type PrepTemplates } from './conference-prep';
 
@@ -121,4 +121,48 @@ export function countdown(date: string, today: string): string {
   if (days === 1) return 'tomorrow';
   if (days < 14) return `in ${days} days`;
   return `in ${Math.round(days / 7)} weeks`;
+}
+
+/**
+ * Her teammates on the master schedule in the week of `date`: everyone else
+ * on the same rotation as her that week. Null when the week or her row is not
+ * on the schedule.
+ */
+export function myTeamOn(master: MasterSchedule | null, myName: string, date: string): string[] | null {
+  if (!master || !myName.trim()) return null;
+  const me = master.people.find((p) => sameName(p.name, myName));
+  const w = weekIndexOf(master, date);
+  if (!me || w < 0) return null;
+  const rot = (me.rotations[w] ?? '').trim();
+  // Holiday weeks put the whole program on one "rotation"; that is not a team.
+  if (!rot || /^(holiday|vacation|vacay|off)$/i.test(rot)) return [];
+  const key = teamKey(rot);
+  return master.people.filter((p) => p !== me && teamKey(p.rotations[w] ?? '') === key).map((p) => p.name);
+}
+
+/** The master schedule writes one team several ways: "ONC"/"Onc", "UU GYN"/"UU Gyn", "IHC Gyn A"/"IHC Gyn B", "OBD"/"OB Days". */
+const TEAM_ALIASES: Record<string, string> = { obd: 'ob days', obn: 'ob nights', 'uu ob nights': 'ob nights', antepartum: 'ante' };
+export function teamKey(rotation: string): string {
+  const k = rotation.trim().toLowerCase().replace(/\s+/g, ' ').replace(/ [ab]$/, '');
+  return TEAM_ALIASES[k] ?? k;
+}
+
+/**
+ * Her ask (2026-12-06): only remind people on her own team — the service she
+ * is chief on now, or will be by the conference. A reminder stays when anyone
+ * it goes to shares her rotation in the week either reminder is due or the
+ * week of the conference; both reminders of a conference go together. When her row is not on the master schedule at all, nothing is
+ * filtered (the app cannot tell who her team is).
+ */
+export function forMyTeam(reminders: Reminder[], master: MasterSchedule | null, myName: string): Reminder[] {
+  if (!master || !master.people.some((p) => sameName(p.name, myName))) return reminders;
+  // Decided per conference, so the early reminder and the final nudge stay together.
+  const keep = new Map<string, boolean>();
+  for (const r of reminders) {
+    if (keep.get(r.event.id)) continue;
+    const people = whoToRemind(r.event, myName);
+    const dates = [...reminders.filter((x) => x.event.id === r.event.id).map((x) => x.due), r.event.date];
+    keep.set(r.event.id, dates.some((d) => (myTeamOn(master, myName, d) ?? []).some((t) => people.some((n) => sameName(n, t)))));
+  }
+  return reminders.filter((r) => keep.get(r.event.id));
 }

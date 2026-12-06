@@ -180,8 +180,16 @@ export function saveDone(d: PrepDone): void {
   localStorage.setItem(STORAGE_KEYS.PREP_DONE, JSON.stringify(d));
 }
 
+/** Her name as the schedules write it (last name). She asked for this to be set for her (2026-12-06). */
+export const DEFAULT_MY_NAME = 'Tummala';
+
+/** Her saved name; empty or her first name (which no schedule uses) becomes the default. */
 export function loadMyName(): string {
-  return typeof window === 'undefined' ? '' : localStorage.getItem(STORAGE_KEYS.MY_NAME) ?? '';
+  if (typeof window === 'undefined') return '';
+  const saved = (localStorage.getItem(STORAGE_KEYS.MY_NAME) ?? '').trim();
+  if (saved && !/^shilpa$/i.test(saved)) return saved;
+  localStorage.setItem(STORAGE_KEYS.MY_NAME, DEFAULT_MY_NAME);
+  return DEFAULT_MY_NAME;
 }
 
 export function saveMyName(n: string): void {
