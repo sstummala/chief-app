@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { CalendarDays, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FolderInput, Mail, Users } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, ClipboardPaste, Download, FileSpreadsheet, FolderInput, Mail, Users } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
+import { parseServiceEmail } from '@/lib/utils/service-email';
+import { loadAddressBook, saveAddressBook } from '@/lib/utils/outlook';
+import { isEmptyPlan, servicesOf } from '@/lib/utils/nightly-plan';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
@@ -36,6 +40,8 @@ export default function NightlyPlanPage() {
   const [week, setWeek] = useState<WeekSchedule | null>(null);
   const [showRoster, setShowRoster] = useState(false);
   const [showEveryone, setShowEveryone] = useState(false);
+  const [pasting, setPasting] = useState(false);
+  const [pasted, setPasted] = useState('');
   const xlsxInput = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
 
@@ -155,6 +161,36 @@ export default function NightlyPlanPage() {
   const markOut = useCallback((id: string) => setUnavailabilityState(setUnavailable(id, dateIso)), [dateIso]);
   const clearOut = useCallback((id: string) => setUnavailabilityState(clearUnavailable(id, dateIso)), [dateIso]);
 
+  // The weekly email the team sends (e.g. "IHC Gyn 11/4-12/30"): fills the week for this service.
+  const parsedWeek = useMemo(() => {
+    if (!pasted.trim() || !config) return null;
+    const today = new Date();
+    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    return parseServiceEmail(pasted, roster, servicesOf(config), todayIso);
+  }, [pasted, roster, config]);
+
+  function applyServiceEmail() {
+    if (!parsedWeek || !service) return;
+    const target = loadWeekSchedule(service.name, parsedWeek.monday);
+    const replacing = Object.keys(parsedWeek.days).filter((d) => target.dayPlans?.[d] && !isEmptyPlan(target.dayPlans[d]));
+    if (replacing.length && !window.confirm(`Replace the plans already saved for ${replacing.length} day${replacing.length === 1 ? '' : 's'} that week?`)) return;
+    const updated = {
+      ...target,
+      header: { ...(target.header ?? {}), ...parsedWeek.header },
+      dayPlans: { ...(target.dayPlans ?? {}), ...parsedWeek.days },
+    };
+    saveWeekSchedule(updated);
+    saveAddressBook({ ...loadAddressBook(), ...parsedWeek.addresses });
+    const first = Object.keys(parsedWeek.days).sort()[0];
+    if (mondayOf(dateIso) === parsedWeek.monday) setWeek(updated);
+    setDateIso(first);
+    setPasting(false);
+    setPasted('');
+    toast.success(`Filled ${Object.keys(parsedWeek.days).length} days for ${service.name}.`, {
+      description: parsedWeek.unmatched.length ? `Not on the roster, so left out: ${parsedWeek.unmatched.join(', ')}.` : undefined,
+    });
+  }
+
   if (!mounted || !service || !config || !week) return null;
 
   return (
@@ -165,6 +201,7 @@ export default function NightlyPlanPage() {
         description="Tonight's email: the day fills itself in from the last one, so you change only what's different."
         more={[
           { label: master ? 'Replace master schedule (.xlsx)' : 'Load master schedule (.xlsx)', icon: FileSpreadsheet, onClick: () => xlsxInput.current?.click() },
+          { label: "Paste the team's weekly email", icon: ClipboardPaste, onClick: () => setPasting((v) => !v) },
           { label: showRoster ? 'Hide roster' : 'Edit roster', icon: Users, onClick: () => setShowRoster((v) => !v) },
           { label: 'Load backup (from either app)', icon: FolderInput, onClick: () => backupInput.current?.click() },
           { label: 'Download backup', icon: Download, onClick: downloadBackup },
@@ -223,6 +260,30 @@ export default function NightlyPlanPage() {
           </div>
         )}
       </section>
+
+      {pasting && (
+        <section className="space-y-2 rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <h2 className="text-sm font-semibold">Paste the team&apos;s weekly email</h2>
+          <p className="text-xs text-muted-foreground">
+            The email the R4 sends each weekend with the on-call attendings, overnight PRN, rounding attendings, each day&apos;s pagers and ORs, and weekend call.
+            It fills that week for {service.name}. Phone numbers are skipped; work email addresses are kept so Open in Outlook can fill in recipients.
+          </p>
+          <Textarea value={pasted} onChange={(e) => setPasted(e.target.value)} rows={6} placeholder="Paste the whole email here" />
+          {pasted.trim() && (
+            parsedWeek ? (
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <span className="text-muted-foreground">
+                  Week of {shortDate(parsedWeek.monday)}: {Object.keys(parsedWeek.days).length} days,{' '}
+                  {Object.values(parsedWeek.days).reduce((n, d) => n + d.or.length, 0)} OR rooms,{' '}
+                  {parsedWeek.header.onCall?.length ?? 0} call rows{parsedWeek.header.weekendCall ? ', weekend call' : ''}
+                  {Object.keys(parsedWeek.addresses).length ? `, ${Object.keys(parsedWeek.addresses).length} email addresses` : ''}.
+                </span>
+                <Button size="sm" onClick={applyServiceEmail}>Fill that week</Button>
+              </div>
+            ) : <p className="text-xs text-muted-foreground">No day headings like &quot;Mon 11/30&quot; found yet.</p>
+          )}
+        </section>
+      )}
 
       {showRoster && (
         <section className="space-y-2">

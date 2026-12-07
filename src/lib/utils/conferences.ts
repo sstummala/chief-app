@@ -160,21 +160,33 @@ export function saveConferences(events: ConferenceEvent[]): void {
 }
 
 /**
- * First run: when this browser has no conferences, load the coordinator's
- * email kept on the Mac (see /api/seed/conferences). Returns how many were
- * added (0 when there is nothing to load or conferences already exist).
+ * Loads what is kept on the Mac (see /api/seed/conferences): the coordinator's
+ * email when this browser has no conferences yet, and any extra conferences
+ * not added before. Returns how many were added.
  */
 export async function loadSeedConferencesIfEmpty(today: string): Promise<number> {
-  if (loadConferences().length > 0) return 0;
   try {
     const res = await fetch('/api/seed/conferences', { cache: 'no-store' });
     if (!res.ok) return 0;
-    const { text } = (await res.json()) as { text: string | null };
-    if (!text) return 0;
-    const events = parseAssignmentEmail(text, today);
-    if (events.length === 0 || loadConferences().length > 0) return 0;
-    saveConferences(events);
-    return events.length;
+    const { text, extras = [] } = (await res.json()) as { text: string | null; extras?: ConferenceEvent[] };
+    let added = 0;
+    let events = loadConferences();
+    if (events.length === 0 && text) {
+      const parsed = parseAssignmentEmail(text, today);
+      events = parsed;
+      added += parsed.length;
+    }
+    // Extras are added once each, so one she deletes stays deleted.
+    const seeded = new Set<string>(JSON.parse(localStorage.getItem(STORAGE_KEYS.SEEDED_EXTRAS) ?? '[]'));
+    const fresh = extras.filter((e) => e?.id && e.date && e.kind && Array.isArray(e.people) && !seeded.has(e.id));
+    if (fresh.length) {
+      events = mergeEvents(events, fresh);
+      fresh.forEach((e) => seeded.add(e.id));
+      localStorage.setItem(STORAGE_KEYS.SEEDED_EXTRAS, JSON.stringify([...seeded]));
+      added += fresh.length;
+    }
+    if (added) saveConferences(events);
+    return added;
   } catch {
     return 0;
   }

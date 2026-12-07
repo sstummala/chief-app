@@ -115,4 +115,15 @@ assert.ok(welcome.body.includes('Your conferences this block\n- Wed 1/6 Pre-Op')
 assert.ok(welcome.body.includes('Vacation during the block\n- Week of Jan 11: Alder'));
 assert.ok(!startOfRotationEmail(blocks[0], services[1], master, [], settings).body.includes('Expectations'), 'no default for Beeper');
 
+// IHC Gyn Onc defaults (modelled on her examples): roles sit next to names, sub-headings, logistics.
+const ihc = { ...onc, name: 'IHC / IMED Gyn' };
+const ihcMail = startOfRotationEmail(blocks[0], ihc, master, [], defaultSettings()).body;
+assert.ok(ihcMail.includes('- R4: Elm. Lead the service'), ihcMail);
+assert.ok(ihcMail.includes('- R3: Alder. Round as the chief assigns'));
+assert.ok(ihcMail.includes('Expectations\nRounding\n- SOAP presentation'));
+assert.ok(ihcMail.includes('\n\nOR\n- Come prepared'));
+assert.ok(ihcMail.includes('- IMED day (6a–6p)'));
+assert.ok(!/\d{3}[-.]\d{3}[-.]\d{4}/.test(ihcMail), 'no phone numbers');
+assert.ok(!ihcMail.includes('- R1:'), 'role lines not repeated under Expectations');
+
 console.log('emails tests passed');

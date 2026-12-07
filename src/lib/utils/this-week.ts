@@ -18,7 +18,7 @@ import { eventLine, eventsBetween, type ConferenceEvent } from './conferences';
 import { sameName } from './master-schedule';
 import { callLine, scheduleConflicts } from './schedule-checks';
 import { involves, tasksFor, workdayOnOrBefore, type PrepDone, type PrepTemplates } from './conference-prep';
-import { forMyTeam, remindersFor } from './conference-reminders';
+import { forMyTeam, remindersFor, whoToRemind } from './conference-reminders';
 import { blocksFor, startOfRotationEmail, teachingTopic, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
 import { evalsDue } from './evaluations';
 import type { ChiefService } from './team-sync';
@@ -46,6 +46,8 @@ export interface TodoItem {
   done: boolean;
   /** For emails: the text to copy. */
   email?: { subject: string; body: string };
+  /** Who the email goes to (names as the schedules write them), for Open in Outlook. */
+  to?: string[];
   /** For her own to-dos: who it is a follow-up with. */
   person?: string;
   /** For conference prep steps: the conference, so a list step can open the case conference app. */
@@ -79,7 +81,7 @@ function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
     // Her reminders to whoever is on it, when they are on her team (now or by the conference).
     for (const r of forMyTeam(remindersFor(e, input.templates, emailSettings.signOff, input.myName), master, input.myName)) {
       if (r.due < from || r.due > to) continue;
-      out.push({ key: r.key, due: r.due, text: r.text, source: 'conference', done: !!input.prepDone[r.key], email: r.email });
+      out.push({ key: r.key, due: r.due, text: r.text, source: 'conference', done: !!input.prepDone[r.key], email: r.email, to: whoToRemind(e, input.myName) });
     }
     // Her own prep steps, only for conferences she is on (needs her name).
     if (!input.myName.trim() || !involves(e, input.myName)) continue;

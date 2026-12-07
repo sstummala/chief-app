@@ -22,6 +22,7 @@ import { loadEmailSettings, mondayOfIso, teachingTopic } from '@/lib/utils/chief
 import { chiefServices } from '@/lib/utils/team-sync';
 import { balance, scheduleConflicts, type ConflictFix } from '@/lib/utils/schedule-checks';
 import { loadPeopleNotes, type PeopleNotes } from '@/lib/utils/people-notes';
+import { OutlookButton } from '@/components/chief/OutlookButton';
 import { PeopleSection } from '@/components/chief/PeopleSection';
 import { calendarFile } from '@/lib/utils/ics';
 import { loadTodos, parseQuickAdd, saveTodos } from '@/lib/utils/todos';
@@ -117,12 +118,7 @@ function Row({ item, today, onToggle, onDelete, listHref }: { item: TodoItem; to
         {item.email && !item.done && (
           <div className="mt-2 flex gap-2">
             <Button size="sm" variant="outline" onClick={copy}><Copy className="h-3.5 w-3.5" />Copy email</Button>
-            <a
-              href={`mailto:?subject=${encodeURIComponent(item.email.subject)}&body=${encodeURIComponent(item.email.body)}`}
-              className={buttonVariants({ size: 'sm', variant: 'ghost' })}
-            >
-              <Mail className="h-3.5 w-3.5" />Open in Mail
-            </a>
+            <OutlookButton draft={item.email} names={item.to ?? []} variant="ghost" />
           </div>
         )}
       </div>

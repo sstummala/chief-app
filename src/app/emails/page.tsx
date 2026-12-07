@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { OutlookButton } from '@/components/chief/OutlookButton';
 import { toast } from 'sonner';
 import { Copy, Mail } from 'lucide-react';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
@@ -46,12 +47,7 @@ function EmailPreview({ subject, body }: { subject: string; body: string }) {
         <h2 className="text-sm font-semibold">Subject: {subject}</h2>
         <div className="flex gap-2">
           <Button size="sm" onClick={copy}><Copy className="h-4 w-4" />Copy</Button>
-          <a
-            href={`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`}
-            className={buttonVariants({ size: 'sm', variant: 'outline' })}
-          >
-            <Mail className="h-4 w-4" />Mail
-          </a>
+          <OutlookButton draft={{ subject, body: text }} />
         </div>
       </div>
       <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(40, text.split('\n').length + 2)} className="font-mono text-xs leading-relaxed" />

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, Info, Copy, Mail, Camera, Loader2, Wand2, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, Plus, X, Sparkles, Undo2,
+  AlertTriangle, Info, Copy, Camera, Loader2, Wand2, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, Plus, X, Sparkles, Undo2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,6 +26,7 @@ import {
   prefillDay, prefillHeader, learnDefault, loadServiceDefaults, saveServiceDefaults, namesOf, serviceSummary,
 } from '@/lib/utils/nightly-prefill';
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
+import { OutlookButton } from '@/components/chief/OutlookButton';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
@@ -289,7 +290,6 @@ export function NightlyPlanner({
   }
 
   const subject = `${rotationName} ${mmdd(dateIso)}`;
-  const mailto = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(email)}`;
   const preRoundingPhi = plan.preRounding ? checkForPhi(plan.preRounding).hasPhi : false;
   const warnCount = checks.filter((c) => c.level === 'warn').length;
   const onCallRows = header.onCall ?? [];
@@ -641,9 +641,7 @@ export function NightlyPlanner({
                 <Button size="sm" onClick={copyEmail} className="gap-1.5">
                   <Copy className="h-3.5 w-3.5" />{copied ? 'Copied' : 'Copy'}
                 </Button>
-                <Button size="sm" variant="outline" className="gap-1.5" nativeButton={false} render={<a href={mailto} />}>
-                  <Mail className="h-3.5 w-3.5" />Mail
-                </Button>
+                <OutlookButton draft={{ subject, body: email }} names={residents.filter((r) => !r.role || r.role === 'resident').map((r) => r.name)} label="Outlook" />
               </div>
             </div>
             {checks.length === 0 ? (

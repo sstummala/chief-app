@@ -56,6 +56,8 @@ assert.equal(forMyTeam(r, master, 'Chiefson').length, 2);
 // Pre-Op 1/20 with Cedar (on Onc while she is at IHC) → dropped.
 assert.equal(forMyTeam(remindersFor({ ...preop, article: undefined, people: [{ name: 'Cedar' }] }, DEFAULT_TEMPLATES, ''), master, 'Chiefson').length, 0);
 
+// Her own conference keeps its reminders whatever the team.
+assert.equal(forMyTeam(remindersFor({ ...mm, people: [{ name: 'Chiefson' }, { name: 'Outsider' }] }, DEFAULT_TEMPLATES, '', 'Chiefson'), master, 'Chiefson').length, 2);
 assert.equal(teamKey('UU GYN'), teamKey('UU Gyn'));
 assert.equal(teamKey('IHC Gyn A'), teamKey('IHC gyn B'));
 assert.equal(teamKey('ONC'), 'onc');

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  CalendarDays, Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, ExternalLink, History, Link2, ListChecks, Mail, Plus, Trash2, BellRing,
+  CalendarDays, Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, ExternalLink, History, Link2, ListChecks, Plus, Trash2, BellRing,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,7 +18,8 @@ import {
   loadDone, loadMyName, loadTemplates, parseTemplate, saveDone, saveTemplates, tasksFor, templateText,
   type PrepDone, type PrepTemplates,
 } from '@/lib/utils/conference-prep';
-import { conferenceName, countdown, forMyTeam, groupLabel, remindersFor, roles, type Reminder } from '@/lib/utils/conference-reminders';
+import { OutlookButton } from '@/components/chief/OutlookButton';
+import { conferenceName, countdown, forMyTeam, whoToRemind, groupLabel, remindersFor, roles, type Reminder } from '@/lib/utils/conference-reminders';
 import { loadMasterSchedule, type MasterSchedule } from '@/lib/utils/master-schedule';
 import { loadEmailSettings } from '@/lib/utils/chief-emails';
 import {
@@ -108,7 +109,7 @@ export default function ConferencesPage() {
     loadSeedConferencesIfEmpty(todayIso()).then((n) => {
       if (n > 0) {
         setEvents(loadConferences());
-        toast.success(`Loaded ${n} Pre-Op and M&M dates from the coordinator's email.`);
+        toast.success(`Added ${n} conference${n === 1 ? '' : 's'} kept on this Mac.`);
       }
     });
   }, []);
@@ -277,9 +278,7 @@ export default function ConferencesPage() {
                 <span className="min-w-0 flex-1 text-sm">{r.text}</span>
                 <div className="flex shrink-0 gap-1.5">
                   <Button size="sm" variant="outline" onClick={() => copy(r)}><Copy className="h-3.5 w-3.5" />Copy</Button>
-                  <Button size="sm" variant="outline" nativeButton={false} render={<a href={`mailto:?subject=${encodeURIComponent(r.email.subject)}&body=${encodeURIComponent(r.email.body)}`} />}>
-                    <Mail className="h-3.5 w-3.5" />Mail
-                  </Button>
+                  <OutlookButton draft={r.email} names={whoToRemind(r.event, myName)} label="Outlook" />
                   <Button size="sm" onClick={() => setTick(r.key, true)}><Check className="h-3.5 w-3.5" />Sent</Button>
                 </div>
               </li>

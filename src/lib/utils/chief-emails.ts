@@ -83,10 +83,47 @@ export const DEFAULT_EXPECTATIONS: Record<string, string> = {
     'Clinic: come if you are not in the OR or seeing an inpatient or consult; notes done by the end of clinic; orient students',
     'PA: Thursday afternoon coverage, robot assist, clinic and floor. Junior resident owns consults',
   ].join('\n'),
+  // Modelled on the two IHC Gyn Onc expectation emails she sent (2026-12-07),
+  // reworded and shortened: no names, numbers, smartphrases or drug doses.
+  // A line ending in ":" starts a sub-heading; "R4: ..." lines go next to
+  // that level's names in the Team section.
+  'IHC / IMED Gyn': [
+    'R4: lead the service, send rounding assignments to the onc attendings, and know every inpatient at both hospitals (chart review even if you are not rounding). Usually in the onc ORs',
+    'R3: round as the chief assigns. If OR coverage will differ from the plan, tell the attending the night before and why',
+    'R2: may round on your own, but update the chief before staffing with the attending. Join cases as the day allows',
+    'R1: round with an upper level who also sees the patient. Come to the OR when you can; the R3/R4 is primary on onc cases, and any part of a case for you is agreed with the senior and attending the day before',
+    'Rounding:',
+    'SOAP presentation with a one-liner, pertinent subjective, 24-hour vitals summarized (last fever; whether abnormal values are back to normal), exam, I/O, labs, imaging, and an A/P covering acute issues and relevant chronic ones',
+    'Notes updated daily, concise (no subjective/objective repeated in the A/P, no lab trends), done and sent to the rounding attending by rounds. Use the current onc progress-note template',
+    'Contact the rounding attending the night before with the census and agree on a rounding time',
+    'Keep the Epic attending of the day and resident of the day current',
+    'After rounds, update the nurse and case manager (charge nurse at IMED) and make sure nurses have the right resident contact',
+    'OR:',
+    'Come prepared: the steps of the planned surgery, the patient, the anatomy and the indication',
+    'Your part in a case depends on its complexity and your level. Retracting, assisting and watching are learning too; a case can be taken back for safety or when skills are not there yet',
+    'Intern OR goals: positioning, prepping and draping; uterine manipulation and robotic bedside assist; port placement; cystoscopy; portions of laser. Review the steps and predict the next one while you assist',
+    'Tumor board (TPC): come when you can. The HCH R4 writes the TPC notes for the onc faculty within 24 hours',
+    'APPs:',
+    'Post-op checks, consults and daytime patient checks go to the resident or intern first; APPs step in only when several urgent things happen at once. Consults are learning opportunities',
+    'Perioperative care and reading:',
+    'Follow the ERAS handout (diet, VTE prophylaxis, multimodal analgesia, fluids, voiding trial, labs); ask the primary attending about anything else, including discharge opioids and extended VTE prophylaxis',
+    'Read the weekly article in the reading syllabus for the disease site, and the guideline (ostomy care, laparoscopic entry, bowel or bladder injury) whenever your patient has one of these',
+    'Attached: the ERAS handout, the reading syllabus and the guidelines (add them in Outlook before sending)',
+  ].join('\n'),
+};
+
+/** Logistics lines per service that start the Logistics section until she edits them. */
+export const DEFAULT_LOGISTICS: Record<string, string> = {
+  'IHC / IMED Gyn': [
+    'IMED day (6a–6p): an upper level covers the inpatient service and consults, within 20 minutes of the hospital if not in house',
+    'IMC night (6p–6a): the in-house IMC night resident covers; the home-call R3/R4 can be called in (within 30 minutes)',
+    'Called in overnight: the chief decides whether you work the next day, and the attending hears the replacement plan',
+    'PAs round as the attendings decide and cover Thursday afternoons',
+  ].join('\n'),
 };
 
 export function defaultSettings(): ChiefEmailSettings {
-  return { signOff: 'Thanks,\nShilpa', weeklyReminders: '', expectations: { ...DEFAULT_EXPECTATIONS }, logistics: {}, teaching: { ...DEFAULT_TEACHING } };
+  return { signOff: 'Thanks,\nShilpa', weeklyReminders: '', expectations: { ...DEFAULT_EXPECTATIONS }, logistics: { ...DEFAULT_LOGISTICS }, teaching: { ...DEFAULT_TEACHING } };
 }
 
 export function loadEmailSettings(): ChiefEmailSettings {
@@ -96,7 +133,7 @@ export function loadEmailSettings(): ChiefEmailSettings {
     if (!raw) return defaultSettings();
     const saved = JSON.parse(raw) as Partial<ChiefEmailSettings>;
     const d = defaultSettings();
-    return { ...d, ...saved, expectations: { ...d.expectations, ...saved.expectations }, logistics: { ...saved.logistics }, teaching: { ...d.teaching, ...saved.teaching } };
+    return { ...d, ...saved, expectations: { ...d.expectations, ...saved.expectations }, logistics: { ...d.logistics, ...saved.logistics }, teaching: { ...d.teaching, ...saved.teaching } };
   } catch {
     return defaultSettings();
   }
@@ -214,17 +251,29 @@ export function startOfRotationEmail(
     `Hi ${firstNames || 'team'},\n\nWelcome to ${service.name}! Here's what to know for ${longDay(start)} to ${longDay(block.end)}.`,
   ];
 
+  const allExp = lines(settings.expectations[service.name]);
+  const roleOf = (l: number) => allExp.find((x) => x.startsWith(`R${l}:`))?.slice(3).trim();
   const byLevel = [4, 3, 2, 1].map((l) => {
     const n = block.team.filter((p) => p.pgy === l).map((p) => p.name);
-    return n.length ? `R${l}: ${n.join(', ')}` : null;
+    const role = roleOf(l);
+    return n.length ? `R${l}: ${n.join(', ')}${role ? `. ${role[0].toUpperCase()}${role.slice(1)}` : ''}` : null;
   }).filter((x): x is string => !!x);
   if (byLevel.length) sections.push(`Team\n${bullets(byLevel)}`);
 
   const logistics = lines(settings.logistics[service.name]);
   sections.push(`Logistics\n${bullets([...logistics, 'Thursday didactics from 1230: forward pagers (PA can cover)', 'Nightly assignments come by email the night before'])}`);
 
-  const exp = lines(settings.expectations[service.name]);
-  if (exp.length) sections.push(`Expectations\n${bullets(exp)}`);
+  const exp = allExp.filter((x) => !/^R[1-4]:/.test(x));
+  if (exp.length) {
+    const parts: string[] = [];
+    let run: string[] = [];
+    const flush = () => { if (run.length) parts.push(bullets(run)); run = []; };
+    for (const x of exp) {
+      if (x.endsWith(':')) { flush(); parts.push(`\n${x.slice(0, -1)}`); } else run.push(x);
+    }
+    flush();
+    sections.push(`Expectations\n${parts.join('\n').replace(/^\n/, '')}`);
+  }
 
   const mine = eventsBetween(conferences, start, block.end).filter((e) =>
     e.people.some((p) => block.team.some((t) => sameName(t.name, p.name))));

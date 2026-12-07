@@ -160,6 +160,8 @@ export function forMyTeam(reminders: Reminder[], master: MasterSchedule | null, 
   const keep = new Map<string, boolean>();
   for (const r of reminders) {
     if (keep.get(r.event.id)) continue;
+    // Her own conference (e.g. her journal club): she reminds her co-presenter.
+    if (r.event.people.some((p) => sameName(p.name, myName))) { keep.set(r.event.id, true); continue; }
     const people = whoToRemind(r.event, myName);
     const dates = [...reminders.filter((x) => x.event.id === r.event.id).map((x) => x.due), r.event.date];
     keep.set(r.event.id, dates.some((d) => (myTeamOn(master, myName, d) ?? []).some((t) => people.some((n) => sameName(n, t)))));
