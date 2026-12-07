@@ -15,7 +15,8 @@ export interface BackupFile {
   data: Record<string, string>;
 }
 
-export const keepKey = (key: string) => KEEP_PREFIXES.some((p) => key.startsWith(p));
+// Patient initials and MRNs from an OR paste never leave this browser, not even in a backup.
+export const keepKey = (key: string) => KEEP_PREFIXES.some((p) => key.startsWith(p)) && !/phi/i.test(key);
 
 /** The keys of a backup this app would load, or an error message. */
 export function backupEntries(json: unknown): { entries: [string, string][] } | { error: string } {

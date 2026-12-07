@@ -26,6 +26,7 @@ import {
   type DayPlan, type AssignmentBlock, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from './schedule-builder';
+import { STORAGE_KEYS } from './storage-keys';
 
 export const DIDACTICS_LINE = 'Afternoon didactics, forward pagers at 1230';
 
@@ -249,6 +250,8 @@ export function checkDay(
   dateIso: string,
   residents: ScheduleResident[],
   unavailability: UnavailabilityStore,
+  /** Who was up overnight: yesterday's overnight PRN, or Sunday's weekend call on a Monday. */
+  postCallIds: string[] = [],
 ): PlanCheck[] {
   const checks: PlanCheck[] = [];
   const byId = new Map(residents.map((r) => [r.id, r]));
@@ -288,7 +291,12 @@ export function checkDay(
     const r = byId.get(id);
     if (!r) continue;
     const noted = [...plan.or, ...plan.clinic].some((b) => b.residentIds.includes(id) && b.note) || !!plan.personNotes?.[id];
-    if (where.length > 1 && !noted) checks.push({ level: 'info', text: `${r.name} is in ${where.join(' and ')}. Add a note (e.g. "AM only") if that's a split day.` });
+    if (where.length > 1 && !noted) checks.push({ level: 'warn', text: `${r.name} is double-booked: ${where.join(' and ')}. Add a note (e.g. "AM only") if that's a split day.` });
+    const inOr = plan.or.some((b) => b.residentIds.includes(id));
+    if (inOr && r.continuity?.weekday === weekday && !noted) {
+      checks.push({ level: 'warn', text: `${r.name} has ${r.continuity.half} continuity clinic ${weekdayName(dateIso)}s but is in the OR. Mark the room "${r.continuity.half === 'PM' ? 'AM' : 'PM'} only" or swap.` });
+    }
+    if (postCallIds.includes(id)) checks.push({ level: 'warn', text: `${r.name} is post-call today but assigned to ${where.join(' and ')}.` });
     const why = unavailableReason(r, dateIso, unavailability);
     if (why) checks.push({ level: 'warn', text: `${r.name} is assigned but ${why}.` });
   }
@@ -296,6 +304,7 @@ export function checkDay(
     const holder = s.pagerId ? byId.get(s.pagerId) : undefined;
     const why = holder && unavailableReason(holder, dateIso, unavailability);
     if (holder && why) checks.push({ level: 'warn', text: `${holder.name} holds the ${svc} pager but is ${why}.` });
+    if (holder && postCallIds.includes(holder.id)) checks.push({ level: 'warn', text: `${holder.name} holds the ${svc} pager but is post-call today.` });
   }
 
   // Continuity clinic and days off print by themselves (standingNotes / dutiesFor).
@@ -586,4 +595,98 @@ export function formatWeekEmail(
   if (header.weekendCall?.trim()) out.push('', 'Weekend team', header.weekendCall.trim());
   if (header.signOff?.trim()) out.push('', header.signOff.trim());
   return out.join('\n');
+}
+
+/** Names on Sunday's weekend call lines ("R4 Fri/Sun: Elm, Fir") → roster ids: post-call on Monday. */
+export function sundayCallIds(lines: string[], residents: ScheduleResident[]): string[] {
+  const out: string[] = [];
+  for (const l of lines) {
+    const m = l.match(/^(.*?):\s*(.+)$/);
+    if (!m || !/\bsun/i.test(m[1])) continue;
+    for (const n of m[2].split(/[,/&]|\band\b/)) {
+      const last = n.replace(/\([^)]*\)/g, '').trim().split(/\s+/).pop()?.toLowerCase();
+      const r = last && residents.find((x) => (x.name.split(/\s+/).pop() ?? '').toLowerCase() === last);
+      if (r && !out.includes(r.id)) out.push(r.id);
+    }
+  }
+  return out;
+}
+
+/**
+ * Suggest the whole day (2026-12-07, her pick): every empty OR room gets a team
+ * (suggestOrTeam), every pager without a holder gets one (suggestPager), and each
+ * student not yet placed joins an OR room that has a resident and no student,
+ * the room with the fewest people first. Only empty spots are filled; nothing
+ * she set is changed. People post-call are left out.
+ */
+export function suggestDay(
+  plan: DayPlan,
+  config: Pick<RotationScheduleConfig, 'services' | 'pagers'>,
+  dateIso: string,
+  residents: ScheduleResident[],
+  unavailability: UnavailabilityStore,
+  tally: Map<string, Tally>,
+  postCallIds: string[] = [],
+): { plan: DayPlan; filled: string[] } {
+  const pool = residents.filter((r) => !postCallIds.includes(r.id));
+  let p: DayPlan = { ...plan, or: plan.or.map((b) => ({ ...b, residentIds: [...b.residentIds] })) };
+  const filled: string[] = [];
+  const nameOf = (id: string) => residents.find((r) => r.id === id)?.name ?? '';
+  for (const b of p.or) {
+    if (b.residentIds.length) continue;
+    const ids = suggestOrTeam(p, b.id, config, dateIso, pool, unavailability, tally);
+    if (ids.length) { b.residentIds = ids; filled.push(`${b.label || 'OR'}: ${ids.map(nameOf).join(', ')}`); }
+  }
+  for (const svc of pagerServicesOf(config)) {
+    if (serviceDay(p, svc).pagerId) continue;
+    const r = suggestPager(p, svc, dateIso, pool, unavailability, tally);
+    if (r) {
+      p = { ...p, services: { ...(p.services ?? {}), [svc]: { ...serviceDay(p, svc), pagerId: r.id } } };
+      filled.push(`${svc} pager: ${r.name}`);
+    }
+  }
+  const placed = new Set([...p.or, ...p.clinic].flatMap((b) => b.residentIds));
+  const byId = new Map(residents.map((r) => [r.id, r]));
+  for (const st of pool.filter((r) => r.role === 'student' && !placed.has(r.id) && !unavailableReason(r, dateIso, unavailability))) {
+    const room = p.or
+      .filter((b) => b.residentIds.some((id) => { const r = byId.get(id); return !!r && isResident(r); }) && !b.residentIds.some((id) => byId.get(id)?.role === 'student'))
+      .sort((a, b) => a.residentIds.length - b.residentIds.length)[0];
+    if (!room) continue;
+    room.residentIds.push(st.id);
+    placed.add(st.id);
+    filled.push(`${st.name} with ${room.label || 'OR'}`);
+  }
+  return { plan: p, filled };
+}
+
+/**
+ * Lines of tonight's email that are new since the week's plan went out
+ * (2026-12-07, her pick: "changes only highlight"). Compares the day as it was
+ * in the whole-week email with the day now, line by line; headings are skipped.
+ */
+export function changedLines(before: string, after: string): string[] {
+  const norm = (l: string) => l.replace(/^[\s\-*•]+/, '').trim();
+  const old = new Set(before.split('\n').map(norm).filter(Boolean));
+  return after.split('\n').map(norm).filter((l) => l && !old.has(l) && !/^(OR|Clinic|Rounding):?$/.test(l));
+}
+
+// ── What the week's plan said (for "changes only") ───────────────────────────
+
+const SENT_KEY = STORAGE_KEYS.WEEK_SENT;
+
+/** Save each day as it went out in the whole-week email. */
+export function rememberWeekSent(rotationName: string, dayPlans: Record<string, DayPlan>): void {
+  if (typeof window === 'undefined') return;
+  let all: Record<string, DayPlan> = {};
+  try { all = JSON.parse(localStorage.getItem(SENT_KEY) ?? '{}'); } catch { /* start fresh */ }
+  for (const [date, plan] of Object.entries(dayPlans)) if (!isEmptyPlan(plan)) all[`${rotationName}|${date}`] = plan;
+  // Keep about two months.
+  const cutoff = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+  for (const k of Object.keys(all)) if ((k.split('|')[1] ?? '') < cutoff) delete all[k];
+  localStorage.setItem(SENT_KEY, JSON.stringify(all));
+}
+
+export function weekSentPlan(rotationName: string, dateIso: string): DayPlan | null {
+  if (typeof window === 'undefined') return null;
+  try { return (JSON.parse(localStorage.getItem(SENT_KEY) ?? '{}') as Record<string, DayPlan>)[`${rotationName}|${dateIso}`] ?? null; } catch { return null; }
 }

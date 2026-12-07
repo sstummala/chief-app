@@ -71,3 +71,31 @@ assert.ok(wk.includes('- Conference: Pre-op 0700'));
 assert.ok(wk.includes('- Ivy Intern PM continuity clinic'));
 
 console.log('standing week ok');
+
+// Suggest the day, conflict flags, changes only.
+import { checkDay, suggestDay, changedLines, sundayCallIds } from '../nightly-plan';
+const crew: ScheduleResident[] = [
+  { id: 'c', name: 'Cora Chief', pgyLevel: 4 },
+  { id: 't', name: 'Tess Third', pgyLevel: 3 },
+  { id: 'i', name: 'Ivy Intern', pgyLevel: 1, continuity: { weekday: 3, half: 'PM' } },
+  { id: 's', name: 'Sam Student', pgyLevel: 1, role: 'student' },
+];
+const cfg = { services: ['Onc'], pagers: ['Onc'] };
+const empty: DayPlan = { clinic: [], or: [{ id: 'o1', label: 'Quill OR', residentIds: [] }, { id: 'o2', label: 'Reed OR', residentIds: ['c'] }] };
+const sd = suggestDay(empty, cfg, '2027-01-05', crew, {}, new Map(), ['t']);
+assert.ok(!sd.plan.or[0].residentIds.includes('t'), 'post-call left out');
+assert.deepEqual(sd.plan.or[1].residentIds.slice(0, 1), ['c'], 'what she set stays');
+assert.ok(sd.plan.services?.Onc.pagerId, 'pager filled');
+assert.ok(sd.plan.or.some((b) => b.residentIds.includes('s')), 'student placed with a resident');
+assert.ok(sd.filled.length >= 2);
+assert.deepEqual(empty.or[0].residentIds, [], 'input not changed');
+
+const wedPlan: DayPlan = { clinic: [{ id: 'k', label: 'Reed KFK', residentIds: ['c'] }], or: [{ id: 'o', label: 'Quill OR', residentIds: ['c', 'i'] }], services: { Onc: { pagerId: 't' } } };
+const flags = checkDay(wedPlan, cfg, '2027-01-06', crew, {}, ['t']).map((x) => x.text);
+assert.ok(flags.some((f) => /Cora Chief is double-booked/.test(f)), flags.join('\n'));
+assert.ok(flags.some((f) => /Ivy Intern has PM continuity clinic Wednesdays but is in the OR/.test(f)));
+assert.ok(flags.some((f) => /Tess Third holds the Onc pager but is post-call/.test(f)));
+assert.deepEqual(sundayCallIds(['R4 Fri/Sun: Chief, Other', 'R1 Sat: Intern'], crew), ['c']);
+
+assert.deepEqual(changedLines('Mon 1/4\nPager: Cora Chief\nOR:\n  Quill OR: Tess Third', 'Mon 1/4\nPager: Ivy Intern\nOR:\n  Quill OR: Tess Third'), ['Pager: Ivy Intern']);
+console.log('suggest/flags/changes ok');

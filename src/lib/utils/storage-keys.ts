@@ -27,6 +27,9 @@ export const STORAGE_KEYS = {
   SERVICE_DEFAULTS:          'chief-service-defaults-v1',
   ADDRESSES:                 'chief-addresses-v1',
   ROTATION_TEAMS:            'chief-rotation-teams-v1',
+  WEEK_SENT:                 'chief-week-sent-v1',
+  /** Patient initials + MRN per OR case line. This browser only: not in backups, cleared after the week. */
+  OR_PHI:                    'local-or-phi-v1',
   OUTLOOK_MODE:              'chief-outlook-mode-v1',
   SEEDED_EXTRAS:             'chief-seeded-extras-v1',
   CONFERENCE_LISTS:          'chief-conference-lists-v1',

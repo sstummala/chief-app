@@ -16,7 +16,8 @@ npm run build && pm2 restart chief-app   # update the copy running on her Mac
 ```
 
 ## Rules
-- **No patient information, ever.** The app stores names of residents, attendings and students, rotation and call assignments, and procedure-only case lines. Conference patient lists stay in the case conference app (it de-identifies). The chief app tracks conference *tasks and deadlines* only.
+- **No patient information, ever — one narrow exception (2026-12-07, her program allows MRNs in its encrypted team emails):** patient initials + MRN from an Epic OR paste may live only in `local-or-phi-v1` (`or-paste.ts`): browser only, opt-in per day, purged after the week, excluded from backups (`keepKey` skips any key with "phi"), added to the email text only at display/copy (`withPhi`), never sent to any API (the paste parser is local; the photo route is Claude, so never route a paste through it), and the Outlook button uses the clipboard, not the link, when they are present. Nothing else may hold them.
+- Otherwise: The app stores names of residents, attendings and students, rotation and call assignments, and procedure-only case lines. Conference patient lists stay in the case conference app (it de-identifies). The chief app tracks conference *tasks and deadlines* only.
 - Everything is localStorage. Keys are in `src/lib/utils/storage-keys.ts`. The four `obgyn-schedule-*` keys keep the case conference app's names so its backup file loads here unchanged (`backup.ts`).
 - Tests are plain `node:assert/strict` scripts. Test data must be made up — never commit the real master schedule.
 
@@ -37,6 +38,7 @@ npm run build && pm2 restart chief-app   # update the copy running on her Mac
 - Extra conferences: `data/extra-conferences.json` on her Mac (git-ignored, served by the seed route as `extras`), added once each (`chief-seeded-extras-v1`). Her journal club with Pooja (2027-05-06) lives there. `forMyTeam` also keeps conferences she is on herself.
 - Start-of-rotation defaults: `DEFAULT_EXPECTATIONS` / `DEFAULT_LOGISTICS` in chief-emails.ts. A line ending in ":" is a sub-heading; "R1:"–"R4:" lines go beside that level's names in Team. IHC defaults are paraphrased from her two example emails — never paste those emails in.
 - Rotation team (2026-12-07): `rotation-team.ts` (`chief-rotation-teams-v1`; `teamFor`, `startTeam` from the master block via `blocksFor`, `standing` weekday → item) + `RotationTeamCard.tsx` on Nightly. When a team covers the date, the page's people/teamIds/allowedIds come from it, not the master week. `standing` reaches the emails as `header.standing` (not saved per week); `standingNotes` prints continuity clinic and days off. "Who's where" chips in the planner use `placesFor`/`togglePlace`.
+- `suggestDay`, `sundayCallIds`, `changedLines`, `rememberWeekSent`/`weekSentPlan` (`chief-week-sent-v1`) in nightly-plan.ts: Suggest the day, post-call flags in `checkDay` (`postCallIds`), and the "Changes from the weekly plan" lines in the nightly email.
 - `ChiefNav.tsx` has "My learning ↗" → case conference app dashboard (link, don't rebuild).
 - `src/lib/utils/conference-prep.ts` — prep checklists per conference kind (days before → step), ticks keyed on event id + step text, `dueSoon` for the 7-day list, `reminderEmail`. Defaults come from her notes (pre-op list format, M&M inclusion criteria, the coordinator's vacation rule).
 - `src/components/ui/` — shadcn primitives copied from the case conference app. Do not edit by hand.

@@ -6,7 +6,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, ClipboardPaste, Download, File
 import { Textarea } from '@/components/ui/textarea';
 import { parseServiceEmail } from '@/lib/utils/service-email';
 import { loadAddressBook, saveAddressBook } from '@/lib/utils/outlook';
-import { isEmptyPlan, servicesOf } from '@/lib/utils/nightly-plan';
+import { isEmptyPlan, servicesOf, sundayCallIds } from '@/lib/utils/nightly-plan';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
@@ -123,6 +123,14 @@ export default function NightlyPlanPage() {
 
   const weekendCall = master && dateIso ? weekendCallFor(master, dateIso) : null;
   const weekendText = weekendCall?.lines.join('\n') ?? '';
+  // Monday: whoever had Sunday call is post-call.
+  const postCallIds = useMemo(() => {
+    if (!master || !dateIso || new Date(dateIso + 'T12:00:00').getDay() !== 1) return [];
+    const fri = new Date(dateIso + 'T12:00:00');
+    fri.setDate(fri.getDate() - 3);
+    const iso = `${fri.getFullYear()}-${String(fri.getMonth() + 1).padStart(2, '0')}-${String(fri.getDate()).padStart(2, '0')}`;
+    return sundayCallIds(weekendCallFor(master, iso)?.lines ?? [], roster);
+  }, [master, dateIso, roster]);
   const weekendInEmail = !!week?.header?.weekendCall && week.header.weekendCall === weekendText;
 
   function chooseService(name: string) {
@@ -347,6 +355,7 @@ export default function NightlyPlanPage() {
         onVacation={onVacation}
         weekendCallText={weekendText}
         standing={rotTeam?.standing}
+        postCallIds={postCallIds}
       />
     </div>
   );
