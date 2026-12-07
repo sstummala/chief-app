@@ -27,6 +27,7 @@ import {
 } from '@/lib/utils/nightly-prefill';
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
+import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
@@ -107,7 +108,7 @@ const lineInput = 'h-7 border-0 bg-transparent px-1 text-sm shadow-none focus-vi
  */
 export function NightlyPlanner({
   rotationName, config, dateIso, onDateChange, week, onWeekChange, residents, unavailability, onMarkOut, onClearOut,
-  teamIds, allowedIds, onVacation, weekendCallText,
+  teamIds, allowedIds, onVacation, weekendCallText, standing,
 }: {
   rotationName: string;
   config: RotationScheduleConfig;
@@ -127,6 +128,8 @@ export function NightlyPlanner({
   onVacation: string[];
   /** This weekend's call lines from the master schedule. */
   weekendCallText: string;
+  /** The rotation team's repeating week (weekday → item). */
+  standing?: Record<number, string>;
 }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [reading, setReading] = useState(false);
@@ -137,6 +140,7 @@ export function NightlyPlanner({
 
   const plan = loadDayPlan(week, dateIso);
   const header = useMemo(() => week.header ?? {}, [week]);
+  const emailHeader = useMemo(() => ({ ...header, standing }), [header, standing]);
   const days = weekDaysFrom(week.weekMonday);
   const services = servicesOf(config);
   const pagerServices = pagerServicesOf(config);
@@ -157,10 +161,10 @@ export function NightlyPlanner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rotationName, dateIso, residents, week],
   );
-  const checks = checkDay(plan, config, dateIso, residents, unavailability);
+  const checks = checkDay({ ...plan, conference: plan.conference || standing?.[weekday] }, config, dateIso, residents, unavailability);
   const email = whole
-    ? formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, header)
-    : formatNightEmail(plan, config, dateIso, residents, header, unavailability);
+    ? formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader)
+    : formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability);
 
   const lastPlanned = useMemo(() => {
     for (const d of previousWorkdays(dateIso, 7)) {
@@ -344,6 +348,47 @@ export function NightlyPlanner({
               </button>
             </div>
           )}
+
+          {/* ── Who's where: tap a name, pick where they go ── */}
+          {residents.length > 0 && (() => {
+            const places = placesFor(plan, services, pagerServices, !!config.overnight);
+            return (
+              <div className="space-y-1 pb-1">
+                <p className="text-xs text-muted-foreground">Who&apos;s where: tap a name to put them somewhere (tap again to take them off).</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {residents.map((r) => {
+                    const at = placesOf(plan, r.id, places);
+                    const out = outIds.has(r.id);
+                    const standingDay = r.continuity?.weekday === weekday ? `${r.continuity.half} clinic` : r.offWeekdays?.includes(weekday) ? 'off' : '';
+                    const where = out ? 'out' : [...places.filter((p) => at.includes(p.key)).map((p) => p.label), standingDay].filter(Boolean).join(', ');
+                    return (
+                      <label key={r.id} className={cn(
+                        'relative inline-flex cursor-pointer items-center rounded-full border px-2 py-0.5 text-xs',
+                        out ? 'border-border text-muted-foreground line-through' : where ? 'border-primary/25 bg-primary/10 text-primary' : 'border-[var(--soon)]/40 bg-[var(--soon)]/10 text-foreground',
+                      )}>
+                        {r.name.split(/\s+/).pop()} <span className="ml-1 opacity-70">({personTag(r)})</span>
+                        <span className="ml-1 max-w-[14rem] truncate opacity-80">· {where || 'not placed'}</span>
+                        <select
+                          aria-label={`Where is ${r.name}`}
+                          value=""
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v === '__out') { if (out) onClearOut(r.id); else onMarkOut(r.id); return; }
+                            if (v) patch(togglePlace(plan, v, r.id));
+                          }}
+                          className="absolute inset-0 cursor-pointer opacity-0"
+                        >
+                          <option value="">{r.name}</option>
+                          {places.map((p) => <option key={p.key} value={p.key}>{at.includes(p.key) ? '✓ ' : ''}{p.label}</option>)}
+                          <option value="__out">{out ? 'Back in today' : 'Out today'}</option>
+                        </select>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {services.map((svc, i) => {
             const s = serviceDay(plan, svc);

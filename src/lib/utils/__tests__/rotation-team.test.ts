@@ -1,0 +1,73 @@
+// Made-up names.
+import assert from 'node:assert/strict';
+import { orderedMembers, placesFor, placesOf, startTeam, teamFor, togglePlace, upsertTeam } from '../rotation-team';
+import type { DayPlan, ScheduleResident } from '../schedule-builder';
+
+const roster: ScheduleResident[] = [
+  { id: 'i', name: 'Ivy Intern', pgyLevel: 1 },
+  { id: 'c', name: 'Cora Chief', pgyLevel: 4 },
+  { id: 's', name: 'Sam Student', pgyLevel: 1, role: 'student' },
+  { id: 't', name: 'Tess Third', pgyLevel: 3 },
+];
+
+// From a master block: its dates and residents (typo tolerated).
+const t = startTeam('UUMC GynOnc', '2027-01-06', roster, { start: '2027-01-04', end: '2027-01-31', team: [{ name: 'Cora Chief' }, { name: 'Ivy Intern' }] });
+assert.deepEqual(t, { id: 'UUMC GynOnc|2027-01-04', service: 'UUMC GynOnc', start: '2027-01-04', end: '2027-01-31', memberIds: ['c', 'i'] });
+// Without one: four weeks from that Monday, empty.
+const blank = startTeam('Beeper', '2027-02-10', roster, null);
+assert.equal(blank.start, '2027-02-08');
+assert.equal(blank.end, '2027-03-07');
+assert.deepEqual(blank.memberIds, []);
+
+let teams = upsertTeam([], t);
+teams = upsertTeam(teams, { ...t, memberIds: [...t.memberIds, 's', 't'] });
+assert.equal(teams.length, 1);
+assert.equal(teamFor(teams, 'UUMC GynOnc', '2027-01-31')?.id, t.id);
+assert.equal(teamFor(teams, 'UUMC GynOnc', '2027-02-01'), undefined);
+assert.equal(teamFor(teams, 'Beeper', '2027-01-10'), undefined);
+assert.deepEqual(orderedMembers(teams[0], roster).map((r) => r.id), ['c', 't', 'i', 's']);
+
+// Tap a name, pick where.
+const plan: DayPlan = { clinic: [{ id: 'k', label: 'Reed KFK', residentIds: [] }], or: [{ id: 'o', label: 'Quill OR', room: 'KFK OR 2', residentIds: ['c'] }] };
+const places = placesFor(plan, ['Onc'], ['Onc'], false);
+assert.deepEqual(places.map((p) => p.label), ['Rounding', 'Pager', 'Quill OR KFK OR 2', 'Reed KFK clinic']);
+assert.deepEqual(placesOf(plan, 'c', places), ['or:o']);
+let p = togglePlace(plan, 'or:o', 'i');
+assert.deepEqual(p.or[0].residentIds, ['c', 'i']);
+p = togglePlace(p, 'or:o', 'c');
+assert.deepEqual(p.or[0].residentIds, ['i']);
+p = togglePlace(p, 'pager:Onc', 't');
+assert.equal(p.services?.Onc.pagerId, 't');
+p = togglePlace(p, 'pager:Onc', 'i');
+assert.equal(p.services?.Onc.pagerId, 'i', 'the pager moves to the new holder');
+p = togglePlace(p, 'round:Onc', 't');
+p = togglePlace(p, 'clinic:k', 's');
+assert.deepEqual(placesOf(p, 't', places), ['round:Onc']);
+assert.deepEqual(placesOf(p, 's', places), ['clinic:k']);
+assert.deepEqual(plan.or[0].residentIds, ['c'], 'the original plan is not changed');
+
+console.log('rotation-team ok');
+
+// The repeating week shows in the emails by itself.
+import { formatNightEmail, formatWeekEmail, standingNotes } from '../nightly-plan';
+const team2: ScheduleResident[] = [
+  { id: 'c', name: 'Cora Chief', pgyLevel: 4 },
+  { id: 'i', name: 'Ivy Intern', pgyLevel: 1, continuity: { weekday: 3, half: 'PM' } },
+  { id: 'p', name: 'Pat Assistant', pgyLevel: 1, role: 'pa', offWeekdays: [3] },
+];
+const wed = '2027-01-06';
+const day: DayPlan = { clinic: [], or: [{ id: 'o', label: 'Quill OR', residentIds: ['c'] }] };
+assert.deepEqual(standingNotes(team2, wed, day), ['Ivy Intern PM continuity clinic', 'Pat Assistant off']);
+assert.deepEqual(standingNotes(team2, wed, { ...day, extraNote: 'Intern PM clinic' }), ['Pat Assistant off'], 'not repeated when already written');
+const night = formatNightEmail(day, { services: ['Onc'], emailStyle: 'sections' }, wed, team2, { standing: { 3: 'Pre-op 0700' } });
+assert.ok(night.includes('Conference: Pre-op 0700'), night);
+assert.ok(night.includes('Ivy Intern PM continuity clinic'));
+assert.ok(formatNightEmail({ ...day, conference: 'M&M' }, { services: ['Onc'], emailStyle: 'sections' }, wed, team2, { standing: { 3: 'Pre-op 0700' } }).includes('Conference: M&M'), 'typed conference wins');
+const ihc = formatNightEmail(day, { services: ['Onc', 'Benign'], emailStyle: 'by-person' }, wed, team2, {});
+assert.ok(ihc.includes('R1: Ivy Intern - PM continuity clinic'), ihc);
+const wk = formatWeekEmail({ [wed]: day }, { services: ['Onc'] }, ['2027-01-04', '2027-01-05', wed], team2, { standing: { 3: 'Pre-op 0700' } });
+assert.ok(wk.includes('Team\n- R4: Cora Chief\n- R1: Ivy Intern, Wednesday PM clinic\n- PA: Pat Assistant, off Wednesday'), wk);
+assert.ok(wk.includes('- Conference: Pre-op 0700'));
+assert.ok(wk.includes('- Ivy Intern PM continuity clinic'));
+
+console.log('standing week ok');

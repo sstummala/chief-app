@@ -67,7 +67,7 @@ async function main() {
   // ── availability, continuity, didactics ──
   t = texts(withPager({ ...blank, or: [or(['a', 'f'])] }, 'Onc', 'b'), ONC, WED);
   assert.ok(t.some((x) => /Foxtrot is assigned but off Wednesdays/.test(x)));
-  assert.ok(t.some((x) => /Delta has PM continuity clinic/.test(x)));
+  assert.ok(!t.some((x) => /continuity clinic/.test(x)), "continuity clinic prints by itself now, so no reminder");
   const out = sb.setUnavailable('b', TUE, 'vacation');
   assert.ok(np.checkDay(withPager(blank, 'Onc', 'b'), ONC, TUE, team, out).some((c) => /Bravo holds the Onc pager but is marked out/.test(c.text)));
   sb.clearUnavailable('b', TUE);

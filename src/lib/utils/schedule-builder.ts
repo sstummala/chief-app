@@ -157,6 +157,12 @@ export interface WeekHeader {
   vacation?: string;
   /** Her sign-off line(s), printed at the end of each nightly email. */
   signOff?: string;
+  /**
+   * The rotation's repeating week (2026-12-07): weekday (1 = Monday) → what happens
+   * every week, e.g. 3 → "Pre-op conference 0700", 4 → "Didactics PM". Used as the
+   * day's conference line when none is typed. Comes from the rotation team, not saved per week.
+   */
+  standing?: Record<number, string>;
 }
 
 /** `${residentId}__${dateIso}` -> reason (may be an empty string) */

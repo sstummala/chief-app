@@ -82,7 +82,7 @@ export function prefillDay(input: PrefillInput): Prefill {
     const missing = teamIds.filter((id) => allowed(id) && !first.teamIds!.includes(id));
     if (missing.length) {
       first.teamIds = [...first.teamIds!, ...missing];
-      filled.push('the team from the master schedule');
+      filled.push('the team');
     }
   }
 

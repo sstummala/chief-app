@@ -12,8 +12,8 @@ import {
   type ScheduleResident,
 } from '@/lib/utils/schedule-builder';
 
-type Kind = 1 | 2 | 3 | 4 | 'MS' | 'PA';
-const KINDS: Kind[] = [4, 3, 2, 1, 'MS', 'PA'];
+export type Kind = 1 | 2 | 3 | 4 | 'MS' | 'PA';
+export const KINDS: Kind[] = [4, 3, 2, 1, 'MS', 'PA'];
 const WEEKDAY_SHORT = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
 function kindOf(r: ScheduleResident): Kind {
@@ -22,18 +22,18 @@ function kindOf(r: ScheduleResident): Kind {
   return r.pgyLevel;
 }
 
-function kindLabel(k: Kind): string {
+export function kindLabel(k: Kind): string {
   return typeof k === 'number' ? `R${k}` : k;
 }
 
-function fieldsFor(k: Kind): Pick<ScheduleResident, 'pgyLevel' | 'role'> {
+export function fieldsFor(k: Kind): Pick<ScheduleResident, 'pgyLevel' | 'role'> {
   if (k === 'MS') return { pgyLevel: 1, role: 'student' };
   if (k === 'PA') return { pgyLevel: 1, role: 'pa' };
   return { pgyLevel: k, role: 'resident' };
 }
 
 /** "Wed PM clinic · off Fri" — what the planner works around for this person. */
-function scheduleNote(r: ScheduleResident): string {
+export function scheduleNote(r: ScheduleResident): string {
   return [
     r.continuity && `${WEEKDAY_SHORT[r.continuity.weekday]} ${r.continuity.half} continuity clinic`,
     r.offWeekdays?.length ? `off ${r.offWeekdays.map((d) => WEEKDAY_SHORT[d]).join(', ')}` : '',
@@ -41,7 +41,7 @@ function scheduleNote(r: ScheduleResident): string {
 }
 
 /** Continuity half day and regular day off, edited inline on a roster row. */
-function RegularDays({ r, onChange }: { r: ScheduleResident; onChange: (patch: Partial<ScheduleResident>) => void }) {
+export function RegularDays({ r, onChange }: { r: ScheduleResident; onChange: (patch: Partial<ScheduleResident>) => void }) {
   const cont = r.continuity ? `${r.continuity.weekday}-${r.continuity.half}` : '';
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1.5 text-xs text-muted-foreground">

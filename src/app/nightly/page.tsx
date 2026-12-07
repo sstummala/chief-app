@@ -12,6 +12,9 @@ import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
 import { NightlyPlanner } from '@/components/chief/NightlyPlanner';
 import { ScheduleRosterPanel } from '@/components/chief/ScheduleRosterPanel';
+import { RotationTeamCard } from '@/components/chief/RotationTeamCard';
+import { loadRotationTeams, saveRotationTeams, startTeam, teamFor, upsertTeam, type RotationTeam } from '@/lib/utils/rotation-team';
+import { blocksFor } from '@/lib/utils/chief-emails';
 import {
   addResident, clearUnavailable, loadAllConfigs, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule,
   mondayOf, nextWorkday, saveWeekSchedule, setUnavailable, personTag,
@@ -42,6 +45,7 @@ export default function NightlyPlanPage() {
   const [showEveryone, setShowEveryone] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState('');
+  const [rotationTeams, setRotationTeams] = useState<RotationTeam[]>([]);
   const xlsxInput = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
 
@@ -53,6 +57,7 @@ export default function NightlyPlanPage() {
     setRoster(loadResidents());
     setUnavailabilityState(loadUnavailability());
     setMaster(loadMasterSchedule());
+    setRotationTeams(loadRotationTeams());
     setSavedNames(Object.keys(loadAllConfigs()));
     setServiceName(localStorage.getItem(STORAGE_KEYS.SELECTED_SERVICE) ?? '');
     setDateIso(nextWorkday());
@@ -81,20 +86,38 @@ export default function NightlyPlanPage() {
     toast.success(`Added to roster: ${missing.map((m) => `${m.name} (R${m.pgy})`).join(', ')}`);
   }, [team, roster]);
 
+  // The team she set for this rotation wins over the master schedule's week-by-week team.
+  const rotTeam = service && dateIso ? teamFor(rotationTeams, service.name, dateIso) : undefined;
+  const suggestion = useMemo(() => {
+    if (!service || !dateIso) return null;
+    const block = master ? blocksFor(master, service).find((b) => b.start <= dateIso && dateIso <= b.end) : null;
+    return startTeam(service.name, dateIso, roster, block);
+  }, [master, service, dateIso, roster]);
+
+  function saveRotTeam(t: RotationTeam) {
+    const next = upsertTeam(rotationTeams, t);
+    saveRotationTeams(next);
+    setRotationTeams(next);
+  }
+
   const savedPlanJson = week && dateIso ? JSON.stringify(week.dayPlans?.[dateIso] ?? {}) : '';
   const people = useMemo(
-    () => plannerPeople(roster, showEveryone ? null : team?.team ?? null, savedPlanJson),
-    [roster, team, showEveryone, savedPlanJson],
+    () => (rotTeam && !showEveryone
+      ? roster.filter((r) => rotTeam.memberIds.includes(r.id) || savedPlanJson.includes(r.id))
+      : plannerPeople(roster, showEveryone ? null : team?.team ?? null, savedPlanJson)),
+    [roster, team, rotTeam, showEveryone, savedPlanJson],
   );
 
   // This week's team as roster ids, and who may be carried into a new day (team + students + PAs).
   const teamIds = useMemo(
-    () => (team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : []),
-    [team, roster],
+    () => (rotTeam
+      ? roster.filter((r) => rotTeam.memberIds.includes(r.id) && (!r.role || r.role === 'resident')).map((r) => r.id)
+      : team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : []),
+    [team, rotTeam, roster],
   );
   const allowedIds = useMemo(
-    () => (team ? new Set(plannerPeople(roster, team.team, '').map((r) => r.id)) : undefined),
-    [team, roster],
+    () => (rotTeam ? new Set(rotTeam.memberIds) : team ? new Set(plannerPeople(roster, team.team, '').map((r) => r.id)) : undefined),
+    [team, rotTeam, roster],
   );
   const onVacation = useMemo(() => team?.onVacation ?? [], [team]);
 
@@ -227,6 +250,18 @@ export default function NightlyPlanPage() {
       <input ref={xlsxInput} type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => { onMasterFile(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={backupInput} type="file" accept=".json,application/json" className="hidden" onChange={(e) => { onBackupFile(e.target.files?.[0]); e.target.value = ''; }} />
 
+      {suggestion && (
+        <RotationTeamCard
+          service={service.name}
+          team={rotTeam}
+          roster={roster}
+          suggestion={suggestion}
+          onStart={() => saveRotTeam(suggestion)}
+          onChange={saveRotTeam}
+          onRoster={setRoster}
+        />
+      )}
+
       <section className="space-y-1.5 text-sm">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           <CalendarDays className="h-3.5 w-3.5" /> From the master schedule
@@ -311,6 +346,7 @@ export default function NightlyPlanPage() {
         allowedIds={allowedIds}
         onVacation={onVacation}
         weekendCallText={weekendText}
+        standing={rotTeam?.standing}
       />
     </div>
   );

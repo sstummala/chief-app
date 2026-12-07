@@ -26,6 +26,7 @@ export const STORAGE_KEYS = {
   PEOPLE_NOTES:              'chief-people-notes-v1',
   SERVICE_DEFAULTS:          'chief-service-defaults-v1',
   ADDRESSES:                 'chief-addresses-v1',
+  ROTATION_TEAMS:            'chief-rotation-teams-v1',
   OUTLOOK_MODE:              'chief-outlook-mode-v1',
   SEEDED_EXTRAS:             'chief-seeded-extras-v1',
   CONFERENCE_LISTS:          'chief-conference-lists-v1',
