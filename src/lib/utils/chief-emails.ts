@@ -39,6 +39,18 @@ export function mondayOfIso(dateIso: string): string {
 
 const bullets = (lines: string[]) => lines.map((l) => `- ${l}`).join('\n');
 
+/** Bullets, where a line ending in ":" starts a sub-heading (blank line before it). */
+function sectioned(items: string[]): string {
+  const parts: string[] = [];
+  let run: string[] = [];
+  const flush = () => { if (run.length) parts.push(bullets(run)); run = []; };
+  for (const x of items) {
+    if (x.endsWith(':')) { flush(); parts.push(`\n${x.slice(0, -1)}`); } else run.push(x);
+  }
+  flush();
+  return parts.join('\n').replace(/^\n/, '');
+}
+
 export interface ChiefEmailSettings {
   signOff: string;
   /** Extra lines for the weekly email, e.g. "Evals due Friday". One per line. */
@@ -82,6 +94,14 @@ export const DEFAULT_EXPECTATIONS: Record<string, string> = {
     'No "zero coverage" days without approval from the rounding attending and program director',
     'Clinic: come if you are not in the OR or seeing an inpatient or consult; notes done by the end of clinic; orient students',
     'PA: Thursday afternoon coverage, robot assist, clinic and floor. Junior resident owns consults',
+    'Presenting:',
+    'One-liner: age, cancer type and stage, POD and surgery, and whether it was complicated',
+    '24-hour events (read the new notes: PT, wound care, consult recommendations), then subjective: concerns, pain, diet, nausea, voiding or Foley, flatus/BM, ambulation (know the MAR doses; present them only if a symptom is uncontrolled or asked)',
+    'Vitals as ranges and most recent; exam including drains and the urine in the bag; I/O with urine output; new labs and imaging; assessment and plan by problem',
+    'In the OR:',
+    'Primary resident: know the steps. Intern or student: know the overview (what is coming out and why)',
+    'Introduce yourself to the patient in pre-op and to the circulator and scrub tech; name on the board; offer to pull your gown and gloves',
+    'All learners: be ready to tie two-handed knots, close port sites (box stitch, interrupted) and run a subcuticular stitch',
   ].join('\n'),
   // Modelled on the two IHC Gyn Onc expectation emails she sent (2026-12-07),
   // reworded and shortened: no names, numbers, smartphrases or drug doses.
@@ -114,6 +134,24 @@ export const DEFAULT_EXPECTATIONS: Record<string, string> = {
 
 /** Logistics lines per service that start the Logistics section until she edits them. */
 export const DEFAULT_LOGISTICS: Record<string, string> = {
+  // Modelled on the UU / HCI Gyn Onc team emails she sent (2026-12-07), reworded:
+  // no names, numbers or smartphrases.
+  'UUMC GynOnc': [
+    'Rounds:',
+    'Each night you get the rounding time, where we meet and who pre-rounds on whom; a tentative schedule for the next week comes by Thursday or Friday and can change',
+    'Formal rounds are usually 0645 or 0700. Notes done before rounds (students and interns about 0630, signed by the R3/R4 by 0645). Leave time: about 30 minutes a patient',
+    'Most patients are at HCI, some at KFK. Present like general surgery, with a little more detail',
+    'Clinic:',
+    'Onc clinic is at KFK, Sugarhouse and Farmington. If you are at Sugarhouse or Farmington you will not round that morning',
+    'Prep every new patient before clinic and skim the rest in case you are moved',
+    'OR:',
+    'OR time is split as evenly as possible. The night before, prep your cases (blue sticky note, pre-op orders); you own the H&P and consent before, and the op note, post-op orders and discharge after',
+    'Pager and consults:',
+    'The daily plan names the pager holder, who forwards everyone\'s pagers. Call back right away to get the big picture, even when scrubbed (hand the pager to the circulator); call the chief if unsure how urgent',
+    'List and sign-out:',
+    'Keep the list current through the day; by evening it is accurate for the patients you rounded on and operated on',
+    'Draft sign-out for your patients in the afternoon; we text the night person by 5 PM',
+  ].join('\n'),
   'IHC / IMED Gyn': [
     'IMED day (6a–6p): an upper level covers the inpatient service and consults, within 20 minutes of the hospital if not in house',
     'IMC night (6p–6a): the in-house IMC night resident covers; the home-call R3/R4 can be called in (within 30 minutes)',
@@ -261,19 +299,11 @@ export function startOfRotationEmail(
   if (byLevel.length) sections.push(`Team\n${bullets(byLevel)}`);
 
   const logistics = lines(settings.logistics[service.name]);
-  sections.push(`Logistics\n${bullets([...logistics, 'Thursday didactics from 1230: forward pagers (PA can cover)', 'Nightly assignments come by email the night before'])}`);
+  const general = ['Thursday didactics from 1230: forward pagers (PA can cover)', 'Nightly assignments come by email the night before'];
+  sections.push(`Logistics\n${sectioned(logistics.some((x) => x.endsWith(':')) ? [...general, ...logistics] : [...logistics, ...general])}`);
 
   const exp = allExp.filter((x) => !/^R[1-4]:/.test(x));
-  if (exp.length) {
-    const parts: string[] = [];
-    let run: string[] = [];
-    const flush = () => { if (run.length) parts.push(bullets(run)); run = []; };
-    for (const x of exp) {
-      if (x.endsWith(':')) { flush(); parts.push(`\n${x.slice(0, -1)}`); } else run.push(x);
-    }
-    flush();
-    sections.push(`Expectations\n${parts.join('\n').replace(/^\n/, '')}`);
-  }
+  if (exp.length) sections.push(`Expectations\n${sectioned(exp)}`);
 
   const mine = eventsBetween(conferences, start, block.end).filter((e) =>
     e.people.some((p) => block.team.some((t) => sameName(t.name, p.name))));

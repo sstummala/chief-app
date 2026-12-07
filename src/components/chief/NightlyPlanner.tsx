@@ -19,7 +19,7 @@ import {
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
 import {
-  checkDay, formatNightEmail, planFor, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
+  checkDay, formatNightEmail, formatWeekEmail, planFor, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
   weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, dutiesFor, DIDACTICS_LINE,
 } from '@/lib/utils/nightly-plan';
 import {
@@ -131,6 +131,7 @@ export function NightlyPlanner({
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [reading, setReading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [whole, setWhole] = useState(false);
   const [filledNote, setFilledNote] = useState<{ key: string; text: string } | null>(null);
   const dismissed = useRef(new Set<string>());
 
@@ -157,7 +158,9 @@ export function NightlyPlanner({
     [rotationName, dateIso, residents, week],
   );
   const checks = checkDay(plan, config, dateIso, residents, unavailability);
-  const email = formatNightEmail(plan, config, dateIso, residents, header, unavailability);
+  const email = whole
+    ? formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, header)
+    : formatNightEmail(plan, config, dateIso, residents, header, unavailability);
 
   const lastPlanned = useMemo(() => {
     for (const d of previousWorkdays(dateIso, 7)) {
@@ -289,7 +292,7 @@ export function NightlyPlanner({
     toast.success('Copied. Paste it into your email.');
   }
 
-  const subject = `${rotationName} ${mmdd(dateIso)}`;
+  const subject = whole ? `${rotationName} schedule ${mmdd(days[0].dateIso)}-${mmdd(days[days.length - 1].dateIso)} (tentative)` : `${rotationName} ${mmdd(dateIso)}`;
   const preRoundingPhi = plan.preRounding ? checkForPhi(plan.preRounding).hasPhi : false;
   const warnCount = checks.filter((c) => c.level === 'warn').length;
   const onCallRows = header.onCall ?? [];
@@ -635,7 +638,14 @@ export function NightlyPlanner({
             <div className="mb-2 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="text-base font-semibold">The email</h3>
-                <p className="truncate text-xs text-muted-foreground">Updates as you type</p>
+                <div className="mt-1 inline-flex rounded-full border border-border p-0.5 text-xs" role="group" aria-label="Which email">
+                  {([['Tonight', false], ['Whole week', true]] as const).map(([label, v]) => (
+                    <button key={label} type="button" onClick={() => setWhole(v)} aria-pressed={whole === v}
+                      className={cn('rounded-full px-2.5 py-0.5', whole === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="flex shrink-0 gap-1.5">
                 <Button size="sm" onClick={copyEmail} className="gap-1.5">

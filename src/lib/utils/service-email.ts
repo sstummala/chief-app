@@ -114,6 +114,226 @@ function serviceIn(label: string, services: string[]): string | undefined {
 }
 
 export function parseServiceEmail(text: string, roster: ScheduleResident[], services: string[], today: string): ServiceEmailWeek | null {
+  return parseShortDayEmail(text, roster, services, today) ?? parseDayListEmail(text, roster, services, today);
+}
+
+/* ── UU / HCI Gyn Onc layout (2026-12-07, her examples) ─────────────────────────
+ * Day headings are full weekday names: "Monday, 8/3" (UU) or "MONDAY: Dood rounding"
+ * (HCI, dates only in the subject "8/24-8/30"). Inside a day:
+ *   "Round w/ Dood"                                  → rounding attending
+ *   "Conference: TPC at 0800 - Kieffer" / "AM Conference (…) - TUMMALA" → conference
+ *   "Pager: Stukenberg > Heath" / "Floor/consults: Tummala"          → pager (first service)
+ *   "Maurer Clinic (KFK): Tummala, MS2" or "Clinic:" then "Maurer KFK: Kieffer" → clinic
+ *   "OR Coverage" / "OR:" then "KFK OR 2 (Dood): A, B" or "Dood OR: A, B",
+ *     followed by case lines "2.1: Lsc USO", "0730: TLH, BS", "HCH OR 02 0930: Dx lsc" → OR rooms
+ *   anything else ("Kundrat off", "Halvorson-Phelan PM Clinic")        → note for the day
+ * Before the days (HCI): "Rounding:" + "Monday: Dood" lines, "Gyn Onc on-call: Dood",
+ * "Gyn Nights: X". After them: "Weekend team" / "Weekend resident call schedule:" lines.
+ * MS2/MS3/Sub-I placeholders are not names and are left out.
+ */
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const FULL_DAY = /^(monday|tuesday|wednesday|thursday|friday)\b\s*[,:]?\s*(?:(\d{1,2})\/(\d{1,2})\b)?\s*:?\s*(.*)$/i;
+const NOT_NAMES = /^(AM|PM|MS\d?|No|None|In|Sub|TBD|Uncovered|Coverage|Home|Continuity|Clinic|Resident|Student|Students)$/i;
+
+/** "Stukenberg, Halvorson-Phelan, MS2" / "Ross in AM > continuity clinic in PM" → roster ids. */
+function namesIn(text: string, roster: ScheduleResident[], unmatched: Set<string>): string[] {
+  const ids: string[] = [];
+  for (const chunk of text.replace(/\([^)]*\)/g, ' ').split(/,|\/|>|&|\band\b/)) {
+    const tokens = chunk.trim().split(/\s+/).filter((w) => /^[A-Z][A-Za-z'’-]+$/.test(w) && !NOT_NAMES.test(w));
+    const w = tokens[0];
+    if (!w) continue;
+    const r = roster.find((x) => sameName(x.name.split(/\s+/).pop() ?? x.name, w) || sameName(x.name, tokens.join(' ')));
+    if (r) { if (!ids.includes(r.id)) ids.push(r.id); } else unmatched.add(w);
+  }
+  return ids;
+}
+
+export function parseDayListEmail(text: string, roster: ScheduleResident[], services: string[], today: string): ServiceEmailWeek | null {
+  const unmatched = new Set<string>();
+  const addresses = addressesIn(text);
+  const lines = text.split(/\r?\n/).map(clean).filter((l) => l && !/^_{5,}$/.test(l));
+  if (!lines.some((l) => /^(monday|tuesday|wednesday|thursday|friday)\b\s*(,\s*\d|:|$)/i.test(l))) return null;
+
+  // Week: a dated heading wins; else the subject's "8/24-8/30"; else next Monday.
+  let monday = '';
+  const dated = lines.map((l) => l.match(FULL_DAY)).find((m) => m && m[2]);
+  if (dated) monday = mondayOf(nearestDate(Number(dated[2]), Number(dated[3]), today));
+  else {
+    const range = text.match(/(\d{1,2})\/(\d{1,2})\s*[-–]\s*(?:\d{1,2}\/)?\d{1,2}\b/);
+    monday = range ? mondayOf(nearestDate(Number(range[1]), Number(range[2]), today)) : mondayOf(addDays(today, 7));
+  }
+
+  const svc = services[0];
+  const header: WeekHeader = {};
+  const days: Record<string, DayPlan> = {};
+  const weekend: string[] = [];
+  let section: 'rounding' | 'team' | 'weekend' | null = null;
+  let day: string | null = null;
+  let mode: 'or' | 'clinic' | null = null;
+  let lastOr: AssignmentBlock | null = null;
+  let pendingRoom: string | null = null;
+
+  const setPager = (plan: DayPlan, value: string) => {
+    const ids = namesIn(value, roster, unmatched);
+    const sd = { ...(plan.services?.[svc] ?? {}) };
+    sd.pagerId = ids[0] ?? null;
+    const handoff = value.match(/>\s*(.+)$/);
+    if (handoff) sd.pagerNote = `> ${handoff[1].trim()}`;
+    else if (/\b(AM|PM)\b/.test(value)) sd.pagerNote = value.replace(/^\s*[A-Z][A-Za-z'’-]+\s*/, '').trim(); // "Passareli AM/Parra PM" → "AM/Parra PM"
+    plan.services = { ...(plan.services ?? {}), [svc]: sd };
+  };
+
+  for (const line of lines) {
+    if (/^(from|sent|to|cc|subject):/i.test(line)) continue;
+    if (PHONE.test(line)) continue;
+    if (/,\s*(MD|DO)\b|^obstetrics (and|&) gynecology$/i.test(line)) continue; // signature
+
+    if (/^weekend\b.*(team|call)/i.test(line)) { section = 'weekend'; day = null; continue; }
+    if (section === 'weekend') {
+      if (line.includes(':')) { weekend.push(line); continue; }
+      section = null; continue;
+    }
+
+    const dh = line.match(FULL_DAY);
+    if (dh && section === 'rounding' && !day && !dh[2] && /^[a-z]+\s*:\s*\S/i.test(line) && !/rounding/i.test(line)) {
+      // HCI "Rounding:" list before the days.
+      header.roundingByWeekday = { ...(header.roundingByWeekday ?? {}), [WEEKDAYS.indexOf(dh[1].toLowerCase())]: dh[4].trim() };
+      continue;
+    }
+    if (dh && (dh[2] || /:/.test(line) || /^[A-Z]+$/.test(dh[1]) || line.toLowerCase() === dh[1].toLowerCase())) {
+      day = addDays(monday, WEEKDAYS.indexOf(dh[1].toLowerCase()) - 1);
+      days[day] = days[day] ?? emptyDayPlan();
+      const att = dh[4].replace(/\brounding\b/i, '').trim();
+      if (att) days[day].roundingAttending = att;
+      section = null; mode = null; lastOr = null; pendingRoom = null;
+      continue;
+    }
+
+    if (!day) {
+      if (/^rounding:?$/i.test(line)) { section = 'rounding'; continue; }
+      if (/^team:?$/i.test(line)) { section = 'team'; continue; }
+      const call = line.match(/^(.+?)\s+on[- ]call\s*:\s*(.+)$/i);
+      if (call) {
+        const row = { label: call[1].trim(), byDay: {} as Record<number, string> };
+        for (const n of [0, 1, 2, 3, 4, 5, 6]) row.byDay[n] = call[2].trim();
+        header.onCall = [...(header.onCall ?? []), row];
+        section = null;
+        continue;
+      }
+      // Beeper: "Attending: Dr. Hill (Mon), Dr. Hendrickson (Tues), Dr. Turok (Wed-Fri)"
+      const atts = line.match(/^attendings?\s*:\s*(.+)$/i);
+      if (atts) {
+        for (const m of atts[1].matchAll(/(?:Dr\.?\s*)?([A-Z][\w'-]+)\s*\(([^)]+)\)/g)) {
+          const [a, b] = m[2].split(/\s*[-–]\s*/);
+          const [from, to] = weekdayTokens([a, b ?? a]);
+          if (from > 0 && to >= from) for (let n = from; n <= to; n++) header.roundingByWeekday = { ...(header.roundingByWeekday ?? {}), [n]: m[1] };
+        }
+        continue;
+      }
+      const nights = line.match(/^gyn nights\s*:\s*(.+)$/i);
+      if (nights) header.nights = nights[1].trim();
+      continue;
+    }
+
+    const plan = days[day];
+    const round = line.match(/^round(?:ing)?\s+w(?:ith|\/)?\s*(.+)$/i);
+    if (round) { plan.roundingAttending = round[1].trim(); continue; }
+    const conf = line.match(/^(?:am\s+|pm\s+)?(?:pre-?\s*op\s+)?conf(?:erence)?\b\s*:?\s*(.*)$/i);
+    if (conf) {
+      const value = /^(pre-?\s*op\s+)?conf(erence)?\s*:/i.test(line) ? conf[1].trim() : line;
+      if (value && !/^none$/i.test(value)) plan.conference = value;
+      mode = null; continue;
+    }
+    const pager = line.match(/^(?:pager|floor\s*\/\s*consults?)\s*:\s*(.+)$/i);
+    if (pager) { setPager(plan, pager[1]); mode = null; continue; }
+    if (/^or(\s+coverage)?\s*:?\s*(none)?$/i.test(line)) { mode = /none/i.test(line) ? null : 'or'; lastOr = null; continue; }
+    if (/^clinic\s*:?\s*(none)?$/i.test(line)) { mode = /none/i.test(line) ? null : 'clinic'; continue; }
+    const clinicPlain = line.match(/^clinic\s*:\s*(.+)$/i);
+    if (clinicPlain && !/^none$/i.test(clinicPlain[1].trim())) {
+      const ids = namesIn(clinicPlain[1], roster, unmatched);
+      const when = clinicPlain[1].match(/\b(AM|PM)\b/)?.[1];
+      plan.clinic.push({ id: `${day}-c${plan.clinic.length}`, label: 'Clinic', residentIds: ids, ...(when ? { note: when } : {}) });
+      mode = null; continue;
+    }
+    const clinicInline = line.match(/^(.+?)\s+clinic\s*(?:\(([^)]*)\))?\s*:\s*(.+)$/i);
+    if (clinicInline) {
+      plan.clinic.push({ id: `${day}-c${plan.clinic.length}`, label: [clinicInline[1], clinicInline[2]].filter(Boolean).join(' ').trim(), residentIds: namesIn(clinicInline[3], roster, unmatched) });
+      mode = null; continue;
+    }
+
+    // Beeper: "Area E OR 4" alone or "Area E OR 5 - Tummala/Shayman", then pairs "Parra/Wagers",
+    // then cases "4.1 TVT - Swenson" (attending after the dash).
+    const bareRoom = !line.includes(':') && line.match(/^((?:[A-Za-z]+\s+){0,3}OR\s*\d+)\s*(?:[-–]\s*(.+))?$/i);
+    if (bareRoom) {
+      if (lastOr && !lastOr.room && !bareRoom[2]) { lastOr.room = bareRoom[1].trim(); mode = 'or'; continue; } // HCI "KFK OR 02" under "KTS OR"
+      mode = 'or';
+      pendingRoom = bareRoom[1].trim();
+      lastOr = null;
+      if (bareRoom[2]) {
+        lastOr = { id: `${day}-${plan.or.length}`, label: '', room: pendingRoom, residentIds: namesIn(bareRoom[2], roster, unmatched), cases: [], ...(svc ? { service: svc } : {}) };
+        plan.or.push(lastOr);
+      }
+      continue;
+    }
+    const caseLine = line.match(/^[A-Z]?\d+\.\d+\s+(.+)$/);
+    if (mode === 'or' && caseLine && lastOr) {
+      lastOr.cases!.push(line);
+      if (!lastOr.label) {
+        const att = caseLine[1].match(/\s[-–]\s*([A-Z][\w'-]+)(?:,.*)?$/);
+        lastOr.label = att ? `${att[1]} OR` : 'OR';
+      }
+      continue;
+    }
+    const bare = line.replace(/\([^)]*\)/g, '').trim();
+    if (mode === 'or' && pendingRoom && /^[A-Z][A-Za-z'’-]+(\s*\/\s*[A-Z][A-Za-z'’-]+)*(\s+and\s+.*)?$/.test(bare)) {
+      lastOr = { id: `${day}-${plan.or.length}`, label: '', room: pendingRoom, residentIds: namesIn(bare, roster, unmatched), cases: [], ...(svc ? { service: svc } : {}), ...(bare !== line || /\sand\s/.test(bare) ? { note: line } : {}) };
+      plan.or.push(lastOr);
+      continue;
+    }
+
+    if (mode === 'or') {
+      const roomAtt = line.match(/^(.*?\bOR\s*\d+)\s*\(([^)]+)\)\s*:\s*(.*)$/i);
+      const attOr = line.match(/^([A-Z][\w'-]*)\s+OR\s*:\s*(.*)$/);
+      if (roomAtt || attOr) {
+        lastOr = {
+          id: `${day}-${plan.or.length}`,
+          label: `${roomAtt ? roomAtt[2].trim() : attOr![1]} OR`,
+          room: roomAtt ? roomAtt[1].trim() : undefined,
+          residentIds: namesIn(roomAtt ? roomAtt[3] : attOr![2], roster, unmatched),
+          cases: [],
+          ...(svc ? { service: svc } : {}),
+        };
+        plan.or.push(lastOr);
+        continue;
+      }
+      if (lastOr) {
+        const roomCase = line.match(/^((?:[A-Z]{2,4}\s+)?OR\s*\d+)\s*(?:(\d{3,4})\s*)?:?\s*(.*)$/i);
+        if (roomCase && /OR\s*\d/i.test(line)) {
+          lastOr.room = lastOr.room ?? roomCase[1].trim();
+          if (roomCase[3]) lastOr.cases!.push([roomCase[2], roomCase[3]].filter(Boolean).join(': '));
+          continue;
+        }
+        if (/^\d{1,4}(\.\d+)?\s*:/.test(line)) { lastOr.cases!.push(line); continue; }
+      }
+    }
+    if (mode === 'clinic') {
+      const c = line.match(/^(.+?)\s*:\s*(.+)$/);
+      if (c) {
+        const ids = namesIn(c[2], roster, unmatched);
+        plan.clinic.push({ id: `${day}-c${plan.clinic.length}`, label: c[1].trim(), residentIds: ids, ...(/>/.test(c[2]) ? { note: c[2].trim() } : {}) });
+        continue;
+      }
+    }
+    if (/^(hi|hello|thanks|thank you)\b/i.test(line) || /^none$/i.test(line)) continue;
+    plan.extraNote = [plan.extraNote, line].filter(Boolean).join('; ');
+  }
+
+  if (!Object.keys(days).length) return null;
+  if (weekend.length) header.weekendCall = weekend.join('\n');
+  return { monday, header, days, addresses, unmatched: [...unmatched] };
+}
+
+function parseShortDayEmail(text: string, roster: ScheduleResident[], services: string[], today: string): ServiceEmailWeek | null {
   const unmatched = new Set<string>();
   const addresses = addressesIn(text);
   const lines = text.split(/\r?\n/).map(clean).filter((l) => l && !/^_{5,}$/.test(l));

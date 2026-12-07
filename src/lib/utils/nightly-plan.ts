@@ -503,3 +503,56 @@ function formatByPerson(
   if (header.signOff?.trim()) lines.push('', header.signOff.trim());
   return lines.join('\n');
 }
+
+/**
+ * The tentative schedule for a whole week (2026-12-07), laid out like the UU Onc
+ * emails the R4 sends the weekend before: one block per workday with rounding,
+ * conference, OR coverage by room (cases under each), clinic, pager and notes,
+ * then the weekend team. Days with nothing planned are left out.
+ */
+export function formatWeekEmail(
+  dayPlans: Record<string, DayPlan>,
+  config: Pick<RotationScheduleConfig, 'services' | 'pagers'>,
+  weekdays: string[],
+  residents: ScheduleResident[],
+  header: WeekHeader = {},
+): string {
+  const byId = new Map(residents.map((r) => [r.id, r]));
+  const services = servicesOf(config);
+  const pagers = pagerServicesOf(config);
+  const first = weekdays[0];
+  const [, fm, fd] = first.split('-');
+  const out: string[] = [
+    'Hi team,',
+    '',
+    `Here is the tentative schedule for the week of ${Number(fm)}/${Number(fd)}. Please let me know if you anticipate any issues or needed changes.`,
+  ];
+  for (const date of weekdays) {
+    const plan = dayPlans[date];
+    if (!plan || isEmptyPlan(plan)) continue;
+    const [, m, d] = date.split('-');
+    const long = new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+    const lines: string[] = ['', `${long}, ${Number(m)}/${Number(d)}`];
+    for (const svc of services) {
+      const s = serviceDay(plan, svc);
+      const att = s.attending || (svc === services[0] ? plan.roundingAttending || header.roundingByWeekday?.[weekdayOf(date)] : undefined);
+      if (att) lines.push(`- Round${services.length > 1 ? ` (${svc})` : ''} w/ ${att}${s.time ? ` at ${s.time}` : ''}${s.location ? ` in ${s.location}` : ''}`);
+    }
+    if (plan.conference?.trim()) lines.push(`- Conference: ${plan.conference.trim()}`);
+    lines.push(`- OR Coverage${plan.or.length ? '' : ': None'}`);
+    for (const b of plan.or) {
+      const att = b.label.replace(/\s*OR$/, '').trim();
+      const where = b.room ? `${b.room}${att ? ` (${att})` : ''}` : b.label;
+      lines.push(`   - ${where}: ${names(b.residentIds, byId) || 'Unassigned'}${b.note ? ` (${b.note})` : ''}`);
+      for (const c of b.cases ?? []) if (c.trim()) lines.push(`      - ${c.trim()}`);
+    }
+    for (const b of plan.clinic) lines.push(`- ${b.label} clinic: ${names(b.residentIds, byId) || 'No resident/student'}${b.note ? ` (${b.note})` : ''}`);
+    for (const svc of pagers) lines.push(`- Pager${pagers.length > 1 ? ` (${svc})` : ''}: ${pagerLine(serviceDay(plan, svc), byId)}`);
+    if (plan.floorConsults?.trim()) lines.push(`- Floor/consults: ${plan.floorConsults.trim()}`);
+    if (plan.extraNote?.trim()) lines.push(...plan.extraNote.split(';').map((n) => n.trim()).filter(Boolean).map((n) => `- ${n}`));
+    out.push(...lines);
+  }
+  if (header.weekendCall?.trim()) out.push('', 'Weekend team', header.weekendCall.trim());
+  if (header.signOff?.trim()) out.push('', header.signOff.trim());
+  return out.join('\n');
+}
