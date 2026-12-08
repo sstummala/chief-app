@@ -21,11 +21,18 @@ import {
   type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekSchedule,
 } from '@/lib/utils/schedule-builder';
 import {
-  loadMasterSchedule, readMasterScheduleFile, sameName, saveMasterSchedule, teamOn, weekendCallFor, type MasterSchedule,
+  dayRoster, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, sameName, saveMasterSchedule, teamOn, weekendCallFor, type MasterSchedule,
 } from '@/lib/utils/master-schedule';
 import { chiefServices, missingFromRoster, plannerPeople } from '@/lib/utils/team-sync';
 import { backupEntries, makeBackup } from '@/lib/utils/backup';
 import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
+
+/** The Sunday ending the last week. */
+function lastSunday(weeks: string[]): string {
+  const d = new Date(weeks[weeks.length - 1] + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 6);
+  return d.toISOString().slice(0, 10);
+}
 
 function shortDate(dateIso: string): string {
   return new Date(dateIso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -58,6 +65,7 @@ export default function NightlyPlanPage() {
     setUnavailabilityState(loadUnavailability());
     setMaster(loadMasterSchedule());
     setRotationTeams(loadRotationTeams());
+    loadSeedMasterIfNeeded().then((m) => { if (m) setMaster(m); });
     setSavedNames(Object.keys(loadAllConfigs()));
     setServiceName(localStorage.getItem(STORAGE_KEYS.SELECTED_SERVICE) ?? '');
     setDateIso(nextWorkday());
@@ -122,6 +130,11 @@ export default function NightlyPlanPage() {
   const onVacation = useMemo(() => team?.onVacation ?? [], [team]);
 
   const weekendCall = master && dateIso ? weekendCallFor(master, dateIso) : null;
+  // This team's people with a call shift on this day (Fri/Sun, Sat/Mon), and the sheet's holiday note.
+  const today = useMemo(() => (master && dateIso ? dayRoster(master, dateIso) : null), [master, dateIso]);
+  const teamOnCall = today && team
+    ? today.people.filter((p) => p.call.length && (team.team.some((t) => sameName(t.name, p.name)) || team.onVacation.some((v) => sameName(v, p.name))))
+    : [];
   const weekendText = weekendCall?.lines.join('\n') ?? '';
   // Monday: whoever had Sunday call is post-call.
   const postCallIds = useMemo(() => {
@@ -280,7 +293,7 @@ export default function NightlyPlanPage() {
             <Button variant="link" size="sm" className="h-auto p-0" onClick={() => xlsxInput.current?.click()}>Load it now</Button>
           </p>
         ) : !team ? (
-          <p className="text-muted-foreground">{shortDate(dateIso)} is outside the master schedule ({shortDate(master.weeks[0])} to {shortDate(master.weeks[master.weeks.length - 1])}). Everyone on the roster is shown.</p>
+          <p className="text-muted-foreground">{shortDate(dateIso)} is outside the master schedule ({shortDate(master.weeks[0])} to {shortDate(master.lastDay ?? lastSunday(master.weeks))}). Everyone on the roster is shown.</p>
         ) : (
           <>
             <p>
@@ -288,6 +301,15 @@ export default function NightlyPlanPage() {
               {team.team.length ? team.team.map((t) => `${t.name} (R${t.pgy})`).join(', ') : 'nobody listed'}
               {team.onVacation.length > 0 && <span className="text-amber-600 dark:text-amber-400"> · On vacation: {team.onVacation.join(', ')}</span>}
             </p>
+            {teamOnCall.length > 0 && (
+              <p className="text-xs">
+                <span className="text-muted-foreground">On call {shortDate(dateIso)}: </span>
+                {teamOnCall.map((p) => `${p.name} (${p.call.join(', ')})`).join('; ')}
+              </p>
+            )}
+            {today && today.callNotes.length > 0 && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">Call sheet: {today.callNotes.join(' ')}</p>
+            )}
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <input type="checkbox" checked={showEveryone} onChange={(e) => setShowEveryone(e.target.checked)} />
               Offer everyone on the roster, not just this team

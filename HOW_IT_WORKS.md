@@ -1,6 +1,6 @@
 # How the chief app works
 
-_Last updated: 2026-12-07_
+_Last updated: 2026-12-08_
 
 Shilpa's plain-language description of the app. No patient information goes in this file.
 
@@ -16,7 +16,7 @@ To start it the first time, from the app folder: copy `.env.local` from the case
 
 ## 3. Where the information comes from
 
-- **Master schedule export (.xlsx)** from the program: rotation blocks, vacations, and the R4 and R2–R3 weekend call sheets. Load it from the ⋯ menu. When a new half-year comes out, load the new file.
+- **Master schedule export (.xlsx)** from the program: rotation blocks, vacations, and the R4 and R2–R3 weekend call sheets. The Jan–Jun 2027 export is kept on her Mac in the app's data folder (never in the code online) and loads by itself. When a new half-year comes out, put the new file in that folder (its name must contain "Master-Schedule"; the newest name wins), or load it from the ⋯ menu.
 - **Her roster:** residents arrive from the master schedule with their class. Students and PAs, continuity clinic half days and regular days off are added by hand in the roster.
 - Nothing about patients is stored. OR case lines are procedures only, and photos of the OR board are read once and thrown away.
 
@@ -37,6 +37,12 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Master schedule is the backbone (2026-12-08):** the Jan–Jun 2027 export now loads by itself, so the app knows where every resident is each day: rotation, vacation and weekend call. No file to pick. It is read carefully against the real file:
+  - *Dates:* the export's date row says 2026 for Jan–Jun; the app treats it as 2027 (the call sheets say 2027). The schedule now runs Dec 28 to Jun 23: the last column, written as text ("June 21-23"), used to be dropped.
+  - *Call (her rule):* calls are Friday/Sunday or a Saturday 24 unless the sheet says otherwise, and home call is Friday through Sunday. So the sheets' "Sat/Mon" column counts on Saturday only. The line written under the Jun 25 weekend ("Chief: Sato", "Chief: Wood") is now kept as that weekend's chiefs for the UUMC shifts. The Jun 18 holiday note shows from the Thursday before; the shifts themselves are left as the sheet writes them.
+  - *Spelling:* a name spelled two ways takes the spelling used most (the grid's "Passarellii" shows as "Passarelli", as on the vacation and call sheets; "Jaqilluard" on one call line is Jaquillard). "Gyn NIghts" reads "Gyn Nights".
+  - *Nightly plan:* under the team for the night, "On call Jan 15: Raef (R4 Friday/Sunday)" shows anyone on that team with a call shift that day, and the call sheet's holiday note when there is one.
+  - A copy loaded earlier from the same file is read again with these fixes; a different file she loaded herself is left alone. Accepted call swaps are kept.
 - **Paste the OR schedule from Epic (2026-12-07, her ask):** on Nightly email, OR line, "Paste from Epic". Copy the day's OR schedule in Epic and paste it; each case is put under its room (a new room is made with the surgeon's name), as "time procedure". It is read on her Mac only: no AI, nothing sent anywhere. Patient names, MRNs, dates and ages are taken out of what is saved.
   - *Initials and MRN in the email:* her program allows them in its encrypted team emails, so a box (off unless she ticks it) adds them after each case ("07:30 TLH, BS — JD 1234567"). They are kept only in this browser on her Mac, separately from the plan, never in a backup or the calendar file, never saved with the weekly email, and erased once the week is over ("Erase now" does it sooner). When they are in the email, the Outlook button puts the email on the clipboard instead of in the link; paste it and send it encrypted.
   - Epic's copied layout varies, so the reader is forgiving (tab-separated rows or plain lines under a room heading). If a paste comes out wrong, a sample with the names and numbers changed would let it be tuned.

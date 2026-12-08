@@ -44,8 +44,12 @@ export interface WeekendCall {
 export interface MasterSchedule {
   fileName: string;
   importedAt: string;
+  /** Which reader made this copy; an older copy is re-read from the file kept on the Mac. */
+  parserVersion?: number;
   /** Week start dates (Mondays), YYYY-MM-DD, ascending. */
   weeks: string[];
+  /** Last day of the schedule when the sheet says so ("June 21-23"); otherwise the last week's Sunday. */
+  lastDay?: string;
   people: MasterPerson[];
   /** Week start → names on vacation that week (as written in the sheet). */
   vacations: Record<string, string[]>;
@@ -78,6 +82,21 @@ function addDays(dateIso: string, n: number): string {
   const d = new Date(dateIso + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
   return iso(d);
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * A week heading written as text, "June 21-23": month and first day, and the
+ * last day when a range is given. No year (runForward supplies it).
+ */
+export function textWeek(c: Cell): { month: number; day: number; endDay?: number } | null {
+  if (typeof c !== 'string') return null;
+  const m = c.trim().match(/^([A-Za-z]{3,})\.?\s+(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?$/);
+  if (!m) return null;
+  const month = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase());
+  if (month < 0) return null;
+  return { month, day: +m[2], endDay: m[3] ? +m[3] : undefined };
 }
 
 /** Moves each date forward by whole years until it is after the one before it. */
@@ -130,9 +149,20 @@ export function canonicalName(name: string, people: { name: string }[]): string 
 
 const text = (c: Cell) => (c === null || c === undefined ? '' : String(c).trim());
 
-/** Columns holding a date in this row, when there are at least three. */
-function dateColumns(row: Cell[]): { col: number; date: Date }[] {
-  const found = row.map((c, col) => ({ col, date: cellDate(c) })).filter((x): x is { col: number; date: Date } => !!x.date);
+/**
+ * Columns holding a date in this row, when there are at least three. A text
+ * heading such as "June 21-23" counts too (year from the date before it), and
+ * gives the schedule's last day.
+ */
+function dateColumns(row: Cell[]): { col: number; date: Date; endDay?: number }[] {
+  const found: { col: number; date: Date; endDay?: number }[] = [];
+  row.forEach((c, col) => {
+    const d = cellDate(c);
+    if (d) { found.push({ col, date: d }); return; }
+    const t = textWeek(c);
+    const prev = found[found.length - 1];
+    if (t && prev) found.push({ col, date: new Date(Date.UTC(prev.date.getUTCFullYear(), t.month, t.day)), endDay: t.endDay });
+  });
   return found.length >= 3 ? found : [];
 }
 
@@ -145,19 +175,27 @@ function isBlockNumberRow(row: Cell[]): boolean {
 /** R2 rotations in this program; used to tell R1 from R2 rows that share one block. */
 const R2_ROTATION = /\b(pag|rei|ante|antepartum|r2 float|imc ob days)\b/i;
 
-export function parseRotationsGrid(grid: Grid): Pick<MasterSchedule, 'weeks' | 'people' | 'vacations'> {
-  // Week columns come from the first date row; later date rows repeat them.
-  let weekCols: { col: number; date: string }[] = [];
+export function parseRotationsGrid(grid: Grid): Pick<MasterSchedule, 'weeks' | 'people' | 'vacations' | 'lastDay'> {
+  // Week columns come from the date row with the most weeks: the date rows
+  // repeat above each class, and one may stop a week short or end on text.
+  let best: ReturnType<typeof dateColumns> = [];
+  for (const row of grid) {
+    const d = dateColumns(row ?? []);
+    if (d.length > best.length) best = d;
+  }
+  const fixed = runForward(best.map((d) => d.date));
+  const weekCols = best.map((d, i) => ({ col: d.col, date: iso(fixed[i]) }));
+  const tail = best[best.length - 1];
+  let lastDay: string | undefined;
+  if (tail?.endDay && tail.endDay >= fixed[fixed.length - 1].getUTCDate()) {
+    const f = fixed[fixed.length - 1];
+    lastDay = iso(new Date(Date.UTC(f.getUTCFullYear(), f.getUTCMonth(), tail.endDay)));
+  }
   const sections: { name: string; cells: string[] }[][] = [];
   const vacations: Record<string, string[]> = {};
 
   for (const row of grid) {
-    const dates = dateColumns(row ?? []);
-    if (dates.length) {
-      if (!weekCols.length) {
-        const fixed = runForward(dates.map((d) => d.date));
-        weekCols = dates.map((d, i) => ({ col: d.col, date: iso(fixed[i]) }));
-      }
+    if (dateColumns(row ?? []).length) {
       sections.push([]);
       continue;
     }
@@ -205,7 +243,7 @@ export function parseRotationsGrid(grid: Grid): Pick<MasterSchedule, 'weeks' | '
     }
   });
 
-  return { weeks: weekCols.map((w) => w.date), people, vacations };
+  return { weeks: weekCols.map((w) => w.date), people, vacations, ...(lastDay ? { lastDay } : {}) };
 }
 
 // ── Call sheets ───────────────────────────────────────────────────────────────
@@ -234,18 +272,25 @@ export function parseCallGrid(grid: Grid, sheetLabel: string, people: { name: st
   const out: WeekendCall[] = [];
   for (const row of grid.slice(headerIdx + 1)) {
     const d = cellDate(row?.[dateCol]);
-    if (!d) continue;
+    // A row with no date sits under a merged date cell: it adds to the weekend above.
+    const prev = out[out.length - 1];
+    if (!d && !prev) continue;
     const lines: string[] = [];
     const notes: string[] = [];
-    row.forEach((c, col) => {
+    (row ?? []).forEach((c, col) => {
       if (col <= dateCol) return;
       const v = text(c);
       if (!v) return;
-      if (labels[col]) lines.push(`${sheetLabel} ${labels[col]}: ${canonicalName(v, people)}`);
-      else notes.push(v.replace(/^\*/, ''));
+      if (!labels[col]) { notes.push(v.replace(/^\*/, '')); return; }
+      // "Chief: Sato" under a shift: the chief for that shift.
+      const role = v.match(/^([A-Za-z][A-Za-z ]{1,20}):\s*(.+)$/);
+      if (role) lines.push(`${sheetLabel} ${labels[col]} ${role[1].trim().toLowerCase()}: ${canonicalName(role[2], people)}`);
+      else lines.push(`${sheetLabel} ${labels[col]}: ${canonicalName(v, people)}`);
     });
     if (notes.length) lines.push(`${sheetLabel} note: ${notes.join(' ')}`);
-    if (lines.length) out.push({ friday: iso(d), lines });
+    if (!lines.length) continue;
+    if (d) out.push({ friday: iso(d), lines });
+    else prev.lines.push(...lines);
   }
   return out;
 }
@@ -261,20 +306,81 @@ export function parseMasterGrids(sheets: { name: string; grid: Grid }[], fileNam
   const base = rotSheet ? parseRotationsGrid(rotSheet.grid) : { weeks: [], people: [], vacations: {} };
   const byFriday = new Map<string, string[]>();
   for (const s of sheets.filter((x) => /call/i.test(x.name))) {
-    for (const c of parseCallGrid(s.grid, callSheetLabel(s.name), base.people)) {
+    // Names as written; tidySpelling settles each person's spelling across sheets.
+    for (const c of parseCallGrid(s.grid, callSheetLabel(s.name))) {
       byFriday.set(c.friday, [...(byFriday.get(c.friday) ?? []), ...c.lines]);
     }
   }
   const call = [...byFriday.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([friday, lines]) => ({ friday, lines }));
-  return { fileName, importedAt: new Date().toISOString(), ...base, call };
+  return tidySpelling({ fileName, importedAt: new Date().toISOString(), parserVersion: PARSER_VERSION, ...base, call });
+}
+
+/** Bump when the reader changes, so a copy saved by an older reader is read again. */
+export const PARSER_VERSION = 2;
+
+/**
+ * The export spells some names and rotations two ways ("Passarellii" in the
+ * grid, "Passarelli" everywhere else; "Gyn NIghts"). Use the spelling written
+ * most often, so emails show it.
+ */
+export function tidySpelling(m: MasterSchedule): MasterSchedule {
+  const isNote = (l: string) => / note: /.test(l);
+  const splitNames = (l: string) => l.slice(l.indexOf(': ') + 2).split(/\s*\/\s*|\s*,\s*/);
+  const bare = (n: string) => n.replace(/\s*\(.*\)\s*$/, '').trim();
+
+  const counts = new Map<string, number>();
+  const bump = (s: string) => { if (s) counts.set(s, (counts.get(s) ?? 0) + 1); };
+  for (const p of m.people) bump(p.name);
+  for (const names of Object.values(m.vacations)) names.forEach(bump);
+  for (const c of m.call) for (const l of c.lines) if (!isNote(l)) splitNames(l).map(bare).forEach(bump);
+
+  const finalName = new Map<string, string>();
+  for (const p of m.people) {
+    let pick = p.name;
+    for (const [s, n] of counts) if (sameName(s, p.name) && n > (counts.get(pick) ?? 0)) pick = s;
+    finalName.set(p.name, pick);
+  }
+  const people = m.people.map((p) => ({ ...p, name: finalName.get(p.name)! }));
+  /** A name as written anywhere → the person's chosen spelling (unchanged if nobody matches). */
+  const fix = (n: string) => people.find((p) => sameName(p.name, n))?.name ?? n;
+
+  // A rotation with a stray capital inside a word ("Gyn NIghts") takes the
+  // usual spelling written elsewhere ("Gyn Nights"). "ONC" and "Onc" are left as written.
+  const oddCaps = (r: string) => r.split(/\s+/).some((w) => /^[A-Z]{2,}[a-z]/.test(w) || /[a-z][A-Z]/.test(w));
+  const rotCounts = new Map<string, number>();
+  for (const p of people) for (const r of p.rotations) if (r) rotCounts.set(r, (rotCounts.get(r) ?? 0) + 1);
+  const rotBest = (r: string) => {
+    if (!oddCaps(r)) return r;
+    let pick = r;
+    for (const [s, n] of rotCounts) if (s.toLowerCase() === r.toLowerCase() && !oddCaps(s) && (pick === r || n > (rotCounts.get(pick) ?? 0))) pick = s;
+    return pick;
+  };
+
+  return {
+    ...m,
+    people: people.map((p) => ({ ...p, rotations: p.rotations.map((r) => (r ? rotBest(r) : r)) })),
+    vacations: Object.fromEntries(Object.entries(m.vacations).map(([w, ns]) => [w, ns.map(fix)])),
+    call: m.call.map((c) => ({
+      ...c,
+      lines: c.lines.map((l) => {
+        if (isNote(l)) return l;
+        const i = l.indexOf(': ') + 2;
+        return l.slice(0, i) + l.slice(i).split(/(\s*\/\s*|\s*,\s*)/).map((part) => {
+          const b = bare(part);
+          return b && !/^\s*[/,]\s*$/.test(part) ? part.replace(b, fix(b)) : part;
+        }).join('');
+      }),
+    })),
+  };
 }
 
 // ── Questions the nightly plan asks ───────────────────────────────────────────
 
 /** Index of the week holding this date, or -1 outside the schedule. */
-export function weekIndexOf(master: Pick<MasterSchedule, 'weeks'>, dateIso: string): number {
+export function weekIndexOf(master: Pick<MasterSchedule, 'weeks' | 'lastDay'>, dateIso: string): number {
   const { weeks } = master;
-  if (!weeks.length || dateIso < weeks[0] || dateIso > addDays(weeks[weeks.length - 1], 6)) return -1;
+  const end = master.lastDay ?? (weeks.length ? addDays(weeks[weeks.length - 1], 6) : '');
+  if (!weeks.length || dateIso < weeks[0] || dateIso > end) return -1;
   let idx = 0;
   for (let i = 0; i < weeks.length; i++) if (weeks[i] <= dateIso) idx = i;
   return idx;
@@ -318,6 +424,76 @@ export function weekendCallFor(master: MasterSchedule, dateIso: string): Weekend
   const toFriday = (5 - d.getUTCDay() + 7) % 7;
   const friday = addDays(dateIso, d.getUTCDay() === 6 ? -1 : d.getUTCDay() === 0 ? -2 : toFriday);
   return master.call.find((c) => c.friday === friday) ?? null;
+}
+
+// ── Where everyone is on a given day ──────────────────────────────────────────
+
+/**
+ * Days a call shift covers, as offsets from its Friday. Her rule (2026-12-08):
+ * calls are Friday/Sunday or a Saturday 24 unless the sheet says otherwise,
+ * and home call is Friday through Sunday. So "Fri/Sun" / "Friday/Sunday" →
+ * Fri and Sun; "Sat/Mon" / "Saturday/Monday" (the sheet's heading) → Saturday
+ * only; a shift that names no days (R2–R3 "Home") → Fri to Sun. A holiday
+ * weekend's changed shifts are in the sheet's note, which is passed along.
+ */
+export function callDayOffsets(shift: string): number[] {
+  const s = shift.toLowerCase();
+  if (/fri(day)?\s*\/\s*sun(day)?/.test(s)) return [0, 2];
+  if (/\bsat(urday)?\b/.test(s)) return [1];
+  return [0, 1, 2];
+}
+
+export interface DayEntry {
+  name: string;
+  pgy: MasterPerson['pgy'];
+  /** Rotation that week ('' if none listed). */
+  rotation: string;
+  onVacation: boolean;
+  /** Call shifts touching this day, e.g. "R4 Saturday/Monday". */
+  call: string[];
+}
+
+export interface DayRoster {
+  date: string;
+  /** Outside the schedule's weeks (call can still be listed). */
+  outside: boolean;
+  people: DayEntry[];
+  /** The call sheet's notes for this weekend (holiday shift changes). */
+  callNotes: string[];
+}
+
+/** Where every resident on the master schedule is on one date: rotation, vacation, call. */
+export function dayRoster(master: MasterSchedule, dateIso: string): DayRoster {
+  const w = weekIndexOf(master, dateIso);
+  const vac = w >= 0 ? master.vacations[master.weeks[w]] ?? [] : [];
+  const callFor = new Map<string, string[]>();
+  const callNotes: string[] = [];
+  for (const c of master.call) {
+    const offset = Math.round((Date.parse(dateIso + 'T00:00:00Z') - Date.parse(c.friday + 'T00:00:00Z')) / 86_400_000);
+    // Thursday too, for notes: a Friday holiday starts the shifts on Thursday evening.
+    if (offset < -1 || offset > 3) continue;
+    for (const line of c.lines) {
+      const i = line.indexOf(': ');
+      if (i < 0) continue;
+      const shift = line.slice(0, i);
+      if (/ note$/.test(shift)) { callNotes.push(line.slice(i + 2)); continue; }
+      if (offset < 0) continue;
+      if (!callDayOffsets(shift).includes(offset)) continue;
+      for (const raw of line.slice(i + 2).split(/\s*\/\s*|\s*,\s*/)) {
+        const n = raw.replace(/\s*\(.*\)\s*$/, '').trim();
+        const who = master.people.find((p) => sameName(p.name, n))?.name ?? n;
+        if (who) callFor.set(who, [...(callFor.get(who) ?? []), shift]);
+      }
+    }
+  }
+  const people: DayEntry[] = master.people.map((p) => ({
+    name: p.name,
+    pgy: p.pgy,
+    rotation: w >= 0 ? p.rotations[w] ?? '' : '',
+    onVacation: vac.some((v) => sameName(v, p.name)),
+    call: callFor.get(p.name) ?? [],
+  }));
+  return { date: dateIso, outside: w < 0, people, callNotes: [...new Set(callNotes)] };
 }
 
 /** Rotation names in the master schedule a service maps to, by nightly preset. */
@@ -391,8 +567,13 @@ export function saveMasterSchedule(m: MasterSchedule | null): void {
 
 /** Reads an .xlsx File in the browser. */
 export async function readMasterScheduleFile(file: File): Promise<MasterSchedule> {
+  return readMasterScheduleBytes(await file.arrayBuffer(), file.name);
+}
+
+/** Reads the export's bytes (a picked file, or the copy kept on her Mac). */
+export async function readMasterScheduleBytes(bytes: ArrayBuffer, fileName: string): Promise<MasterSchedule> {
   const XLSX = await import('xlsx');
-  const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+  const wb = XLSX.read(bytes, { cellDates: true });
   const sheets = wb.SheetNames.map((name) => {
     const ws = wb.Sheets[name];
     // Start at A1 so column B is always index 1, whatever the sheet's used range.
@@ -400,7 +581,41 @@ export async function readMasterScheduleFile(file: File): Promise<MasterSchedule
     const range = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: end });
     return { name, grid: XLSX.utils.sheet_to_json<Cell[]>(ws, { header: 1, raw: true, defval: null, blankrows: true, range }) };
   });
-  const parsed = parseMasterGrids(sheets, file.name);
+  const parsed = parseMasterGrids(sheets, fileName);
   if (!parsed.people.length) throw new Error('No rotation rows found. Is this the master schedule export?');
   return parsed;
+}
+
+/**
+ * Should the copy kept on the Mac be read into this browser? Yes when there is
+ * no master schedule yet, or when the saved one is that same file read by an
+ * older version of the reader. A different file she loaded herself is kept.
+ */
+export function shouldLoadSeed(saved: Pick<MasterSchedule, 'fileName' | 'parserVersion'> | null, seedFileName: string): boolean {
+  if (!saved) return true;
+  return saved.fileName === seedFileName && (saved.parserVersion ?? 1) < PARSER_VERSION;
+}
+
+/**
+ * The master schedule export kept on her Mac in data/ (see
+ * /api/seed/master-schedule) is read in when this browser has none, or has an
+ * older reading of it. Returns the schedule when it loaded one, else null.
+ */
+export async function loadSeedMasterIfNeeded(): Promise<MasterSchedule | null> {
+  try {
+    const head = await fetch('/api/seed/master-schedule', { method: 'HEAD', cache: 'no-store' });
+    const name = head.ok ? head.headers.get('x-file-name') : null;
+    if (!name) return null;
+    const saved = typeof window === 'undefined' ? null : (() => {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.MASTER_SCHEDULE) ?? 'null') as MasterSchedule | null; } catch { return null; }
+    })();
+    if (!shouldLoadSeed(saved, decodeURIComponent(name))) return null;
+    const res = await fetch('/api/seed/master-schedule', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const parsed = await readMasterScheduleBytes(await res.arrayBuffer(), decodeURIComponent(name));
+    saveMasterSchedule(parsed);
+    return loadMasterSchedule();
+  } catch {
+    return null;
+  }
 }

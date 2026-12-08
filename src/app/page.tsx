@@ -14,7 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { cn } from '@/lib/utils';
 import { loadAllConfigs, loadAllWeeks, loadResidents, nextWorkday } from '@/lib/utils/schedule-builder';
 import {
-  loadCallSwaps, loadMasterSchedule, readMasterScheduleFile, saveCallSwaps, saveMasterSchedule, teamOn, type CallSwap,
+  loadCallSwaps, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, saveCallSwaps, saveMasterSchedule, teamOn, type CallSwap,
 } from '@/lib/utils/master-schedule';
 import { loadConferences, loadSeedConferencesIfEmpty, mergeEvents, parseAssignmentEmail, saveConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
@@ -216,6 +216,10 @@ export default function ThisWeekPage() {
     // First run: pull in the coordinator's conference email kept on this Mac.
     loadSeedConferencesIfEmpty(todayIso()).then((n) => {
       if (n > 0) setInput((cur) => (cur ? { ...cur, conferences: loadConferences() } : cur));
+    });
+    // And the master schedule export kept on this Mac (roster, vacations, weekend call).
+    loadSeedMasterIfNeeded().then((m) => {
+      if (m) setInput((cur) => (cur ? { ...cur, master: m } : cur));
     });
   }, []);
 
