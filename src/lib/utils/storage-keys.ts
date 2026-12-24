@@ -23,6 +23,7 @@ export const STORAGE_KEYS = {
   TODOS:                     'chief-todos-v1',
   SETUP_DISMISSED:           'chief-setup-dismissed-v1',
   CALL_SWAPS:                'chief-call-swaps-v1',
+  CALL_CALENDAR:             'chief-call-calendar-v1',
   PEOPLE_NOTES:              'chief-people-notes-v1',
   SERVICE_DEFAULTS:          'chief-service-defaults-v1',
   ADDRESSES:                 'chief-addresses-v1',

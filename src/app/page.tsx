@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  BookOpen, CalendarPlus, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Mail,
+  BookOpen, CalendarPlus, CalendarSync, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Mail,
   MoreHorizontal, Plus, Undo2, X, Sunset,
 } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -24,6 +24,8 @@ import { draftNight, saveNightDraft, serviceForNight } from '@/lib/utils/nightly
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import { ReadyNight } from '@/components/chief/ReadyNight';
 import { RequestBox } from '@/components/chief/RequestBox';
+import { CalendarLink } from '@/components/chief/CalendarLink';
+import { refreshCalendar, type CalendarStatus } from '@/lib/utils/call-calendar';
 import { nightKeyFor } from '@/lib/utils/plan-request';
 import { balance, scheduleConflicts, type ConflictFix } from '@/lib/utils/schedule-checks';
 import { loadPeopleNotes, type PeopleNotes } from '@/lib/utils/people-notes';
@@ -228,6 +230,8 @@ export default function ThisWeekPage() {
   const [notes, setNotes] = useState<PeopleNotes>({});
   const [showAhead, setShowAhead] = useState(false);
   const [ccUrl, setCcUrl] = useState('');
+  const [calendar, setCalendar] = useState<CalendarStatus | null>(null);
+  const [showCalendar, setShowCalendar] = useState(false);
 
   useEffect(() => {
     addTeamToRoster();
@@ -242,18 +246,25 @@ export default function ThisWeekPage() {
     loadSeedConferencesIfEmpty(todayIso()).then((n) => {
       if (n > 0) setInput((cur) => (cur ? { ...cur, conferences: loadConferences() } : cur));
     });
+    // The call and coverage calendars, then again whenever she comes back (at most every ten minutes).
+    const readCalendar = () => refreshCalendar().then((s) => {
+      setCalendar(s);
+      addTeamToRoster();
+      setInput((cur) => (cur ? { ...cur, master: loadMasterSchedule(), roster: loadResidents() } : cur));
+    });
     // And the master schedule export kept on this Mac (roster, vacations, weekend call).
     loadSeedMasterIfNeeded().then((m) => {
       if (!m) return;
       addTeamToRoster();
       setInput((cur) => (cur ? { ...cur, master: m, roster: loadResidents() } : cur));
-    });
+    }).finally(readCalendar);
     // Coming back to a tab left open (overnight, or after editing the nightly page): read everything again.
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
       addTeamToRoster();
       setInput(readInput());
       setHour(new Date().getHours());
+      readCalendar();
     };
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
@@ -369,7 +380,7 @@ export default function ThisWeekPage() {
     try {
       const m = await readMasterScheduleFile(file);
       saveMasterSchedule(m);
-      setInput({ ...input, master: m });
+      setInput({ ...input, master: loadMasterSchedule() });
       toast.success(`Loaded ${m.people.length} residents and ${m.weeks.length} weeks.`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not read that file.');
@@ -396,7 +407,7 @@ export default function ThisWeekPage() {
     if (!input) return;
     if (fix.kind === 'swap') {
       setSwapList([...swaps, fix.swap]);
-      toast.success(`${fix.swap.to} now has ${fix.swap.shift} on that weekend. Tell the coordinator so the master schedule matches.`);
+      toast.success(`${fix.swap.to} now has ${fix.swap.shift} on that weekend. Tell the coordinator so the call calendar matches.`);
     } else {
       const next = input.conferences.map((e) => (e.id !== fix.eventId ? e : {
         ...e, people: e.people.map((p) => (p.name === fix.name ? { ...p, onVacation: true } : p)),
@@ -469,6 +480,7 @@ export default function ThisWeekPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <DropdownMenuItem onClick={() => setShowAhead(true)}><Sunset className="h-4 w-4" />Preview next week</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setShowCalendar(true)}><CalendarSync className="h-4 w-4" />Call and vacation calendars</DropdownMenuItem>
                 <DropdownMenuItem onClick={downloadCalendar}><CalendarPlus className="h-4 w-4" />Download calendar file (Google Calendar)</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => { window.location.href = '/emails'; }}><BookOpen className="h-4 w-4" />Edit teaching topics</DropdownMenuItem>
                 {setupHidden && steps.some((s) => !s) && (
@@ -510,6 +522,14 @@ export default function ThisWeekPage() {
           </div>
           <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">{ahead.text}</pre>
         </section>
+      )}
+
+      {/* The program's call and coverage calendars: opened from the menu, or by itself when a read fails. */}
+      {(showCalendar || calendar?.problem) && calendar && (
+        <CalendarLink
+          status={calendar} today={input.today} open={showCalendar} onOpen={() => setShowCalendar(true)} onClose={() => setShowCalendar(false)}
+          onChange={(s) => { setCalendar(s); setInput(readInput()); }}
+        />
       )}
 
       {/* First run */}

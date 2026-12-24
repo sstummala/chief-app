@@ -22,6 +22,7 @@ To start it the first time, from the app folder: `npm install`, `npm run build`,
 ## 3. Where the information comes from
 
 - **Master schedule export (.xlsx)** from the program: rotation blocks, vacations, and the R4 and R2–R3 weekend call sheets. The Jan–Jun 2027 export is kept on her Mac in the app's data folder (never in the code online) and loads by itself. When a new half-year comes out, put the new file in that folder (its name must contain "Master-Schedule"; the newest name wins), or load it from the ⋯ menu.
+- **The program's Google calendars** (once linked): the R1, R2/R3 and R4 call schedules and Coverage, which lists who is away. They are the source of truth for call and vacation, because the program keeps them up to date after the export. Rotations still come from the master schedule.
 - **Her roster:** residents arrive from the master schedule with their class. Students and PAs, continuity clinic half days and regular days off are added by hand in the roster.
 - OR case lines are procedures only. The one exception is the opt-in initials and MRN from Paste from Epic, kept in the browser on her Mac for the week (see section 6).
 
@@ -42,6 +43,14 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Call and vacation from Google Calendar (2026-12-24, her ask):** once linked, the app reads the four "UT ObGyn" calendars when This week or Nightly email opens and whenever she comes back to This week (at most every ten minutes). It only reads; it never changes a calendar.
+  - *Linking it, once:* This week, ⋯ menu, "Call and vacation calendars". It gives her a small script to paste into Google Apps Script in the Google account that has the calendars, and she pastes back the link Google makes. Anyone who has that link could see the names and dates on those calendars, so it stays on her Mac and she should not share it. "Unlink" goes back to the master schedule; to switch the link itself off, archive the deployment in Google Apps Script.
+  - *The calendar wins* over the master schedule for call and vacation, from the first to the last thing on each calendar. Outside those dates the master schedule still counts. The same menu item lists every place the two differ.
+  - *Holiday weekends are right now:* the calendar has the actual days, so a holiday Monday (Jan 18, Feb 15, May 31) or the Thursday before a Friday holiday (Jun 17) shows who is on, and the day after it they count as post-call. The older rule (a "Sat/Mon" column means Saturday only) applies only to weekends still read from the sheet.
+  - *Coverage* lists who is away and the service they are away from. It matched the export's vacation row, apart from later changes. Someone away for only part of a week is away just those days in the nightly plan.
+  - *New: R1 weekend call,* which the export never had, is in the weekend call for Friday's email, the balance table and the conflict checks. Interns from other programs are listed by name but not checked. A name with an initial ("T. Alder") is treated as a different person from the plain last name.
+  - *If Google can't be reached,* This week says so and uses the last copy.
+  - If Friday's email already has weekend call that no longer matches, Nightly email says so, with a button to replace it.
 - **Ask for a change in words (2026-12-24, her pick):** a box at the bottom of "Ready for you" on This week. Type something like "Swap Alder and Birch Thursday and redo the email" or "Cedar is out Monday". It works on the nightly plan of the service whose email she writes tonight, for today and the next workdays, ten in all.
   - *Nothing is saved until she approves.* It shows what was and what would be, anything new to check (an empty pager, a typed line that still names someone who moved) and the new email. Approve saves it and offers the redone email to copy or open in Outlook; Discard drops it. If the email for that day was already ticked as sent, it goes back on the list. The app never sends anything.
   - *What it can do:* swap two people; put someone in or take someone off rounding, a pager, an OR room, a clinic or overnight; mark someone out or back in; change the conference line, rounds note, floor/consults, the note at the end, rounding attending/time/place/census, and a person's or room's note. It cannot add a room or clinic, and does not touch conferences, call swaps or to-dos. When a request is unclear it asks instead of guessing.
@@ -119,6 +128,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 7. Open questions
 
+- Should the R1 lines stay in the weekend call part of Friday's and the weekly emails, or only R2 to R4 as before?
 - Beeper has no start-of-rotation defaults yet (her Beeper examples were weekly plans only).
 - Should the Outlook button open Outlook on the web instead of the Mac app? (The setting exists; there is no switch on screen yet.)
 

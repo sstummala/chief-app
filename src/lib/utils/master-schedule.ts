@@ -21,6 +21,7 @@
  * without a spreadsheet library; `parseWorkbook` adapts SheetJS.
  */
 
+import { applyCalendar, loadCalendar } from './call-calendar';
 import { STORAGE_KEYS } from './storage-keys';
 
 export type Cell = string | number | boolean | Date | null | undefined;
@@ -39,6 +40,8 @@ export interface WeekendCall {
   friday: string;
   /** e.g. "R4 Fri/Sun: Parameshwar", "R2-R3 IMC Sat/Mon: Mozafari" */
   lines: string[];
+  /** Classes ("R4") whose lines come from the call calendar: their days are exactly the ones written. */
+  fromCalendar?: string[];
 }
 
 export interface MasterSchedule {
@@ -54,6 +57,8 @@ export interface MasterSchedule {
   /** Week start → names on vacation that week (as written in the sheet). */
   vacations: Record<string, string[]>;
   call: WeekendCall[];
+  /** Time away from the Coverage calendar, by day (`end` = the day after). Inside from–to it replaces the vacation weeks. */
+  away?: { from: string; to: string; list: { name: string; start: string; end: string }[] };
 }
 
 // ── Dates ─────────────────────────────────────────────────────────────────────
@@ -115,6 +120,9 @@ export function runForward(dates: Date[]): Date[] {
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
 
+/** "T. Alder" */
+const hasInitial = (s: string) => /^[A-Za-z]\.?\s+\S/.test(s.trim());
+
 function editDistance(a: string, b: string): number {
   const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) dp[0][j] = j;
@@ -129,12 +137,14 @@ function editDistance(a: string, b: string): number {
 /**
  * Same person despite a typo? The export spells some names two ways
  * ("Passarellii", "Jaqilluard"). Exact after dropping punctuation, or within
- * two letters for names of seven letters or more.
+ * two letters for names of seven letters or more. "T. Alder" is not "Alder":
+ * the program writes an initial when two people share a last name.
  */
 export function sameName(a: string, b: string): boolean {
   const x = norm(a), y = norm(b);
   if (!x || !y) return false;
   if (x === y) return true;
+  if (hasInitial(a) !== hasInitial(b)) return false;
   if (Math.min(x.length, y.length) < 7) return false;
   return editDistance(x, y) <= 2;
 }
@@ -402,10 +412,18 @@ export interface TeamOnDate {
   onVacation: string[];
 }
 
+/** Who is away on this day: by day from the Coverage calendar where it applies, else that week's vacation row. */
+export function awayOn(master: MasterSchedule, dateIso: string): string[] {
+  const a = master.away;
+  if (a && a.from <= dateIso && dateIso <= a.to) return a.list.filter((x) => x.start <= dateIso && dateIso < x.end).map((x) => x.name);
+  const w = weekIndexOf(master, dateIso);
+  return w < 0 ? [] : master.vacations[master.weeks[w]] ?? [];
+}
+
 export function teamOn(master: MasterSchedule, dateIso: string, rotationNames: string[]): TeamOnDate | null {
   const w = weekIndexOf(master, dateIso);
   if (w < 0) return null;
-  const vac = master.vacations[master.weeks[w]] ?? [];
+  const vac = awayOn(master, dateIso);
   const team: TeamOnDate['team'] = [];
   const onVacation: string[] = [];
   for (const p of master.people) {
@@ -435,13 +453,24 @@ export function weekendCallFor(master: MasterSchedule, dateIso: string): Weekend
  * Fri and Sun; "Sat/Mon" / "Saturday/Monday" (the sheet's heading) → Saturday
  * only; a shift that names no days (R2–R3 "Home") → Fri to Sun. A holiday
  * weekend's changed shifts are in the sheet's note, which is passed along.
+ * Lines from the call calendar (`exact`) name their real days, so
+ * "Saturday/Monday" there is a holiday weekend's Saturday and Monday.
  */
-export function callDayOffsets(shift: string): number[] {
+export function callDayOffsets(shift: string, exact = false): number[] {
   const s = shift.toLowerCase();
+  if (exact) {
+    const days = ['wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'monday', 'tuesday'];
+    const found = days.flatMap((d, i) => (s.includes(d) ? [i - 2] : []));
+    if (/day to /.test(s)) return Array.from({ length: found[found.length - 1] - found[0] + 1 }, (_, i) => found[0] + i);
+    return found.length ? found : [0, 1, 2];
+  }
   if (/fri(day)?\s*\/\s*sun(day)?/.test(s)) return [0, 2];
   if (/\bsat(urday)?\b/.test(s)) return [1];
   return [0, 1, 2];
 }
+
+/** Does this shift's line come from the call calendar? */
+export const isExact = (c: WeekendCall, shift: string) => !/ chief$/.test(shift) && !!c.fromCalendar?.some((s) => shift.startsWith(`${s} `));
 
 export interface DayEntry {
   name: string;
@@ -465,20 +494,22 @@ export interface DayRoster {
 /** Where every resident on the master schedule is on one date: rotation, vacation, call. */
 export function dayRoster(master: MasterSchedule, dateIso: string): DayRoster {
   const w = weekIndexOf(master, dateIso);
-  const vac = w >= 0 ? master.vacations[master.weeks[w]] ?? [] : [];
+  const vac = awayOn(master, dateIso);
   const callFor = new Map<string, string[]>();
   const callNotes: string[] = [];
   for (const c of master.call) {
     const offset = Math.round((Date.parse(dateIso + 'T00:00:00Z') - Date.parse(c.friday + 'T00:00:00Z')) / 86_400_000);
     // Thursday too, for notes: a Friday holiday starts the shifts on Thursday evening.
-    if (offset < -1 || offset > 3) continue;
+    // The calendar's holiday shifts can run from Wednesday to Tuesday.
+    if (offset < (c.fromCalendar ? -2 : -1) || offset > (c.fromCalendar ? 4 : 3)) continue;
     for (const line of c.lines) {
       const i = line.indexOf(': ');
       if (i < 0) continue;
       const shift = line.slice(0, i);
       if (/ note$/.test(shift)) { callNotes.push(line.slice(i + 2)); continue; }
-      if (offset < 0) continue;
-      if (!callDayOffsets(shift).includes(offset)) continue;
+      const exact = isExact(c, shift);
+      if (offset < 0 && !exact) continue;
+      if (!callDayOffsets(shift, exact).includes(offset)) continue;
       for (const raw of line.slice(i + 2).split(/\s*\/\s*|\s*,\s*/)) {
         const n = raw.replace(/\s*\(.*\)\s*$/, '').trim();
         const who = master.people.find((p) => sameName(p.name, n))?.name ?? n;
@@ -526,8 +557,10 @@ export function applyCallSwaps(m: MasterSchedule, swaps: CallSwap[]): MasterSche
             const prefix = `${s.shift}: `;
             if (!line.startsWith(prefix)) continue;
             const names = line.slice(prefix.length).split(/\s*\/\s*|\s*,\s*/);
-            if (names.some((n) => sameName(n, s.from))) {
-              return prefix + names.map((n) => (sameName(n, s.from) ? s.to : n)).join(' / ');
+            // "Alder (day)" keeps its "(day)".
+            const bare = (n: string) => n.replace(/\s*\(.*\)\s*$/, '');
+            if (names.some((n) => sameName(bare(n), s.from))) {
+              return prefix + names.map((n) => (sameName(bare(n), s.from) ? n.replace(bare(n), s.to) : n)).join(' / ');
             }
           }
           return line;
@@ -549,15 +582,21 @@ export function saveCallSwaps(s: CallSwap[]): void {
   localStorage.setItem(STORAGE_KEYS.CALL_SWAPS, JSON.stringify(s));
 }
 
-/** The master schedule with her accepted call swaps applied. */
+/** The master schedule with the call and coverage calendars over it, then her accepted call swaps. */
 export function loadMasterSchedule(): MasterSchedule | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.MASTER_SCHEDULE);
-    return raw ? applyCallSwaps(JSON.parse(raw) as MasterSchedule, loadCallSwaps()) : null;
+    return raw ? applyCallSwaps(applyCalendar(JSON.parse(raw) as MasterSchedule, loadCalendar()), loadCallSwaps()) : null;
   } catch {
     return null;
   }
+}
+
+/** The export as read from the file, without the calendars or swaps. */
+export function loadExportedSchedule(): MasterSchedule | null {
+  if (typeof window === 'undefined') return null;
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.MASTER_SCHEDULE) ?? 'null') as MasterSchedule | null; } catch { return null; }
 }
 
 export function saveMasterSchedule(m: MasterSchedule | null): void {

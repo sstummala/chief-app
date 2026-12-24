@@ -24,6 +24,7 @@ import {
 import {
   dayRoster, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, sameName, saveMasterSchedule, weekendCallFor, type MasterSchedule,
 } from '@/lib/utils/master-schedule';
+import { refreshCalendar } from '@/lib/utils/call-calendar';
 import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
 import { backupEntries, makeBackup } from '@/lib/utils/backup';
 import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
@@ -66,7 +67,8 @@ export default function NightlyPlanPage() {
     setUnavailabilityState(loadUnavailability());
     setMaster(loadMasterSchedule());
     setRotationTeams(loadRotationTeams());
-    loadSeedMasterIfNeeded().then((m) => { if (m) setMaster(m); });
+    loadSeedMasterIfNeeded().then((m) => { if (m) setMaster(m); })
+      .then(() => refreshCalendar()).then((s) => { if (s.linked) setMaster(loadMasterSchedule()); });
     setSavedNames(Object.keys(loadAllConfigs()));
     setServiceName(localStorage.getItem(STORAGE_KEYS.SELECTED_SERVICE) ?? '');
     setDateIso(nextWorkday());
@@ -143,7 +145,7 @@ export default function NightlyPlanPage() {
     try {
       const parsed = await readMasterScheduleFile(file);
       saveMasterSchedule(parsed);
-      setMaster(parsed);
+      setMaster(loadMasterSchedule());
       toast.success(`Loaded ${parsed.people.length} residents, ${parsed.weeks.length} weeks, ${parsed.call.length} call weekends.`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not read that file.');
@@ -264,7 +266,7 @@ export default function NightlyPlanPage() {
 
       <section className="space-y-1.5 text-sm">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <CalendarDays className="h-3.5 w-3.5" /> From the master schedule
+          <CalendarDays className="h-3.5 w-3.5" /> From the master schedule{master?.away && ' and call calendars'}
         </div>
         {!master ? (
           <p className="text-muted-foreground">
@@ -297,10 +299,17 @@ export default function NightlyPlanPage() {
         )}
         {weekendCall && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>Weekend call for Fri {shortDate(weekendCall.friday)} is on the call sheet.</span>
+            <span>Weekend call for Fri {shortDate(weekendCall.friday)} is on the {weekendCall.fromCalendar ? 'call calendar' : 'call sheet'}.</span>
             {weekendInEmail
               ? <span className="text-primary">It is in Friday&apos;s email.</span>
-              : <Button variant="outline" size="sm" className="h-6 text-xs" onClick={putWeekendCall}>Put it in Friday&apos;s email</Button>}
+              : (
+                <>
+                  {week.header?.weekendCall && <span className="text-amber-600 dark:text-amber-400">Friday&apos;s email says something different.</span>}
+                  <Button variant="outline" size="sm" className="h-6 text-xs" onClick={putWeekendCall}>
+                    {week.header?.weekendCall ? 'Replace it with this' : <>Put it in Friday&apos;s email</>}
+                  </Button>
+                </>
+              )}
           </div>
         )}
       </section>
