@@ -352,7 +352,7 @@ export function saveWeekSchedule(schedule: WeekSchedule): void {
 // Keyed by resident and date, independent of rotation — if someone's out on a
 // given day, they're out no matter which rotation's grid you're looking at.
 
-function unavailabilityKey(residentId: string, dateIso: string): string {
+export function unavailabilityKey(residentId: string, dateIso: string): string {
   return `${residentId}__${dateIso}`;
 }
 

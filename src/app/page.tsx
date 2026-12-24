@@ -23,6 +23,8 @@ import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
 import { draftNight, saveNightDraft, serviceForNight } from '@/lib/utils/nightly-draft';
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import { ReadyNight } from '@/components/chief/ReadyNight';
+import { RequestBox } from '@/components/chief/RequestBox';
+import { nightKeyFor } from '@/lib/utils/plan-request';
 import { balance, scheduleConflicts, type ConflictFix } from '@/lib/utils/schedule-checks';
 import { loadPeopleNotes, type PeopleNotes } from '@/lib/utils/people-notes';
 import { OutlookButton } from '@/components/chief/OutlookButton';
@@ -273,7 +275,7 @@ export default function ThisWeekPage() {
   if (!input || !week) return null;
 
   const { today: todayItems, thisWeek } = splitWeek(week.now, input.today);
-  const nightKey = night ? `email-night::${night.service}::${night.dateIso}` : '';
+  const nightKey = night ? nightKeyFor(night.service, night.dateIso) : '';
   const nightDone = !!input.todoDone[nightKey];
   // It goes out the evening before, so Monday's counts from Sunday.
   const nightCounts = !!night && addDaysIso(night.dateIso, -1) <= input.today;
@@ -562,6 +564,12 @@ export default function ThisWeekPage() {
             <ReadyNight draft={night} done={nightDone} today={input.today} onToggle={toggleNight} onUse={saveNight} />
           )}
           {readyItems.length > 0 && <div className={cn(night && 'border-t border-border')}>{rows(readyItems)}</div>}
+          {night && (
+            <RequestBox
+              service={input.services.find((s) => s.name === night.service)!} today={input.today} master={input.master}
+              onSaved={() => setInput(readInput())}
+            />
+          )}
         </Section>
       )}
 

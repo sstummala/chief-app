@@ -134,15 +134,18 @@ export interface NightDraft {
   header: WeekHeader;
 }
 
+/** A plan to try instead of the saved one: the request box previews with this. */
+export interface WhatIf { plan: DayPlan; unavailability: UnavailabilityStore }
+
 export function draftNight(
-  service: ChiefService, dateIso: string, master: MasterSchedule | null, rotationTeams: RotationTeam[],
+  service: ChiefService, dateIso: string, master: MasterSchedule | null, rotationTeams: RotationTeam[], whatIf?: WhatIf,
 ): NightDraft | null {
   const name = service.name;
   const roster = loadResidents();
   const config = loadRotationConfig(name);
-  const unavailability = loadUnavailability();
+  const unavailability = whatIf?.unavailability ?? loadUnavailability();
   const week = loadWeekSchedule(name, mondayOf(dateIso));
-  const saved = loadDayPlan(week, dateIso);
+  const saved = whatIf?.plan ?? loadDayPlan(week, dateIso);
   const planned = !isEmptyPlan(saved);
   const { team, rotTeam, people, teamIds, allowedIds } = nightTeam(service, dateIso, roster, master, rotationTeams, JSON.stringify(saved));
   const services = servicesOf(config);
