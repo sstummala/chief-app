@@ -3,14 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, Info, Copy, Camera, ClipboardPaste, Loader2, Wand2, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, Plus, X, Sparkles, Undo2,
+  AlertTriangle, Info, Copy, ClipboardPaste, Wand2, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, Plus, X, Sparkles, Undo2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { resizeImageToDataUrl } from '@/lib/utils/image-resize';
-import { apiKeyHeaders } from '@/lib/utils/api-key';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
   weekDaysFrom, loadDayPlan, setDayPlan, saveWeekSchedule, unavailableResidentIdsOn, previousWorkdays, personTag,
@@ -135,7 +133,6 @@ export function NightlyPlanner({
   postCallIds?: string[];
 }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [reading, setReading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [whole, setWhole] = useState(false);
   const [orPaste, setOrPaste] = useState<string | null>(null);
@@ -322,40 +319,6 @@ export function NightlyPlanner({
     const r = suggestOvernight(rotationName, dateIso, residents, unavailability, tally);
     if (!r) { toast.message('No R3/R4 free for overnight.'); return; }
     patch({ overnightId: r.id });
-  }
-
-  async function readOrPhoto(file: File) {
-    setReading(true);
-    try {
-      const image = await resizeImageToDataUrl(file, 1400, 0.85);
-      const res = await fetch('/api/schedule/extract-or-cases', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...apiKeyHeaders() },
-        body: JSON.stringify({ image, dateIso }),
-      });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok || result.error) { toast.error(result.error ?? 'Could not read that photo'); return; }
-      const found: { label: string; attending?: string }[] = Array.isArray(result.cases) ? result.cases : [];
-      if (found.length === 0) { toast.warning('No cases found in that photo. Try a closer shot.'); return; }
-      // One OR block per attending; cases join a block whose name has that attending in it.
-      const or = plan.or.map((b) => ({ ...b, cases: [...(b.cases ?? [])] }));
-      for (const c of found) {
-        const who = c.attending?.trim();
-        let block = who ? or.find((b) => b.label.toLowerCase().includes(who.toLowerCase())) : or[0];
-        if (!block) {
-          block = { id: crypto.randomUUID(), label: who ? `${who} OR` : 'OR', residentIds: [], cases: [] };
-          or.push(block);
-        }
-        block.cases!.push(c.label);
-      }
-      patch({ or });
-      setOpen((cur) => new Set(cur).add('or'));
-      toast.success(`Added ${found.length} case${found.length === 1 ? '' : 's'}`, { description: 'Check them against the OR schedule.' });
-    } catch {
-      toast.error('Could not process that photo');
-    } finally {
-      setReading(false);
-    }
   }
 
   function rememberIfWeek() {
@@ -572,21 +535,6 @@ export function NightlyPlanner({
               <button type="button" onClick={() => { setOrPaste(orPaste === null ? '' : null); setOpen((cur) => new Set(cur).add('or')); }} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline" title="Paste the OR schedule copied from Epic">
                 <ClipboardPaste className="h-3 w-3" />Paste from Epic
               </button>
-              <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline" title="Add cases from a photo of the OR schedule">
-                {reading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Camera className="h-3 w-3" />}
-                {reading ? 'Reading…' : 'Photo'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  disabled={reading}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) readOrPhoto(f);
-                  }}
-                />
-              </label>
               </span>
             }
           >

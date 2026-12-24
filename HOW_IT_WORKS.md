@@ -12,7 +12,7 @@ Cutting the chief's busy work: the nightly assignment email, start-of-rotation a
 
 On her Mac at http://localhost:3001 (the case conference app stays on 3000). Everything she enters is saved in that browser. "Download backup" in the ⋯ menu saves it to a file, and "Load backup" reads it back, including a backup from the case conference app.
 
-To start it the first time, from the app folder: copy `.env.local` from the case conference app (it holds the Claude key used to read OR board photos), then `npm install`, `npm run build`, and `pm2 start ecosystem.config.js`.
+To start it the first time, from the app folder: `npm install`, `npm run build`, and `pm2 start ecosystem.config.js`.
 
 **Updating the apps on her Mac** (2026-12-08):
 - Run `git status` first. Stop if it lists changed files or says CONFLICT.
@@ -23,7 +23,7 @@ To start it the first time, from the app folder: copy `.env.local` from the case
 
 - **Master schedule export (.xlsx)** from the program: rotation blocks, vacations, and the R4 and R2–R3 weekend call sheets. The Jan–Jun 2027 export is kept on her Mac in the app's data folder (never in the code online) and loads by itself. When a new half-year comes out, put the new file in that folder (its name must contain "Master-Schedule"; the newest name wins), or load it from the ⋯ menu.
 - **Her roster:** residents arrive from the master schedule with their class. Students and PAs, continuity clinic half days and regular days off are added by hand in the roster.
-- Nothing about patients is stored. OR case lines are procedures only, and photos of the OR board are read once and thrown away.
+- OR case lines are procedures only. The one exception is the opt-in initials and MRN from Paste from Epic, kept in the browser on her Mac for the week (see section 6).
 
 ## 4. Rules the nightly plan checks
 
@@ -42,6 +42,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Photo button removed (2026-12-24, her pick):** the OR line on Nightly email no longer has a "Photo" button. It sent the picture of the OR board to Anthropic, and Paste from Epic does the same job on her Mac. The app now sends nothing to any AI service, so it no longer needs a Claude key.
 - **Master schedule is the backbone (2026-12-08):** the Jan–Jun 2027 export now loads by itself, so the app knows where every resident is each day: rotation, vacation and weekend call. No file to pick. It is read carefully against the real file:
   - *Dates:* the export's date row says 2026 for Jan–Jun; the app treats it as 2027 (the call sheets say 2027). The schedule now runs Dec 28 to Jun 23: the last column, written as text ("June 21-23"), used to be dropped.
   - *Call (her rule):* calls are Friday/Sunday or a Saturday 24 unless the sheet says otherwise, and home call is Friday through Sunday. So the sheets' "Sat/Mon" column counts on Saturday only. The line written under the Jun 25 weekend ("Chief: Sato", "Chief: Wood") is now kept as that weekend's chiefs for the UUMC shifts. The Jun 18 holiday note shows from the Thursday before; the shifts themselves are left as the sheet writes them.
@@ -51,7 +52,6 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 - **Paste the OR schedule from Epic (2026-12-07, her ask):** on Nightly email, OR line, "Paste from Epic". Copy the day's OR schedule in Epic and paste it; each case is put under its room (a new room is made with the surgeon's name), as "time procedure". It is read on her Mac only: no AI, nothing sent anywhere. Patient names, MRNs, dates and ages are taken out of what is saved.
   - *Initials and MRN in the email:* her program allows them in its encrypted team emails, so a box (off unless she ticks it) adds them after each case ("07:30 TLH, BS — JD 1234567"). They are kept only in this browser on her Mac, separately from the plan, never in a backup or the calendar file, never saved with the weekly email, and erased once the week is over ("Erase now" does it sooner). When they are in the email, the Outlook button puts the email on the clipboard instead of in the link; paste it and send it encrypted.
   - Epic's copied layout varies, so the reader is forgiving (tab-separated rows or plain lines under a room heading). If a paste comes out wrong, a sample with the names and numbers changed would let it be tuned.
-  - The older "Photo" button still reads a photo of the OR board with Claude, which sends the picture to Anthropic; use Paste from Epic for anything showing patients.
 - **Suggest the day (2026-12-07, her pick):** "Suggest the day" above the name chips fills only what is empty: a team for each OR room without one, a pager holder, and each student into a room with a resident. It goes by who has had the fewest OR and pager days in the last two weeks, skips anyone out, off, in continuity clinic or post-call, and lists what it filled.
 - **Conflict flags (2026-12-07, her pick):** the checks above the email now flag, in amber, anyone double-booked (two rooms, or OR and clinic, without an "AM only" type note), anyone in the OR on their continuity clinic day, and anyone post-call (yesterday's overnight PRN, or Sunday's weekend call on a Monday) who has an OR, clinic or pager.
 - **Changes only (2026-12-07, her pick):** when the whole-week email is copied or opened in Outlook, the app remembers each day as it went out. Tonight's email then starts with "Changes from the weekly plan:" and just the lines that are different (or "No changes from the weekly plan.").
@@ -103,7 +103,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *Schedule conflicts in the next 4 weeks,* from the master schedule and conference calendar: weekend call during the person's vacation week, the same person on two call lines one weekend, call three weekends in a row, and a conference presenter on vacation that week who is not marked "(vacay)". Back-to-back weekends are routine in this program (44 in Jan–Jun 2027), so only three in a row is flagged. On the Jan–Jun 2027 schedule this finds 8 conflicts.
   - *Balance:* anyone with 2 or more weekend calls or presentations above or below most of their class (classes of 3 or more). The full count per resident is under "Balance" at the bottom of the page, with conflicts further out.
 - **Calendar file (2026-12-06):** This week, ⋯ menu, "Download calendar file". It holds the conferences and everything on the list from today on (prep steps, evals, emails, your to-dos) as all-day events with a reminder at 7 AM. Import it in Google Calendar (Settings, Import & export). Importing a newer file later updates the same events, so download it again after changes. A live link that updates by itself would need the app on the internet, which waits for a sign-in.
-- **Evaluations (2026-12-06), with nothing to set up:** weekly medical student evals list every student named in that week's nightly plans (due Friday). For each block of her own rotation on the master schedule, a MedHub rotation eval and a MedHub attending eval line appear on the block's last workday, the attending line naming the attendings from that block's nightly plans. Her name (asked once on the home page) is how the app finds her row on the master schedule.
+- **Evaluations (2026-12-06, confirmed complete 2026-12-24), with nothing to set up:** weekly medical student evals list every student named in that week's nightly plans (due Friday). For each block of her own rotation on the master schedule, a MedHub rotation eval and a MedHub attending eval line appear on the block's last workday, the attending line naming the attendings from that block's nightly plans. Her name (asked once on the home page) is how the app finds her row on the master schedule.
 - Weekly emails show up only for weeks on the master schedule (her chief year), due the Friday before; start-of-rotation emails 3 days before the block. Neither is shown once the week or block has started.
 
 ## 7. Open questions
@@ -111,7 +111,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 - Beeper has no start-of-rotation defaults yet (her Beeper examples were weekly plans only).
 - Should the Outlook button open Outlook on the web instead of the Mac app? (The setting exists; there is no switch on screen yet.)
 
-- Should the app suggest the R2 backup plan (who covers beeper, antepartum or REI when someone is out)?
+- R2 backup plan (who covers beeper, antepartum or REI when someone is out): left for after her first block (2026-12-24, her pick). The Jan–Jun export has no backup row to build it from.
 - Should the app also run on the internet (Vercel) so it works from her phone? That needs a sign-in first.
 
 ## 8. To do
