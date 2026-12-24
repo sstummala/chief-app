@@ -1,0 +1,202 @@
+/**
+ * Tonight's email, drafted without opening the nightly page (2026-12-24, her
+ * pick: built-in rules, no AI). Used by the "Ready for you" card on This week.
+ *
+ * `draftNight` only reads. `saveNightDraft` writes the draft as that day's
+ * plan, and is called when she reviews, copies or opens it, never before.
+ * A day she already planned is used as it is: no prefill, no suggestions.
+ *
+ * `nightTeam`, `lastPlannedDay`, `postCallOn` and `withWeekChanges` are shared
+ * with the nightly page and planner so both always show the same email.
+ */
+import {
+  loadDayPlan, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule, mondayOf, previousWorkdays,
+  saveWeekSchedule, shiftWeek, unavailableResidentIdsOn,
+  type DayPlan, type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
+} from './schedule-builder';
+import { dayRoster, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
+import {
+  changedLines, checkDay, formatNightEmail, isEmptyPlan, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight,
+  sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
+} from './nightly-plan';
+import { loadServiceDefaults, prefillDay, prefillHeader } from './nightly-prefill';
+import { teamFor, type RotationTeam } from './rotation-team';
+import { plannerPeople, type ChiefService } from './team-sync';
+
+const mmdd = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
+// ── Shared with the nightly page ──────────────────────────────────────────────
+
+export interface NightTeam {
+  /** The master schedule's team that week (null outside the schedule). */
+  team: TeamOnDate | null;
+  /** The team she set for this rotation, which wins over the master schedule. */
+  rotTeam: RotationTeam | undefined;
+  /** Who the planner offers. */
+  people: ScheduleResident[];
+  /** This week's residents as roster ids. */
+  teamIds: string[];
+  /** Who may be carried into a new day (team, students, PAs); undefined = anyone. */
+  allowedIds: Set<string> | undefined;
+}
+
+export function nightTeam(
+  service: ChiefService, dateIso: string, roster: ScheduleResident[], master: MasterSchedule | null,
+  rotationTeams: RotationTeam[], savedPlanJson: string, showEveryone = false,
+): NightTeam {
+  const team = master ? teamOn(master, dateIso, service.masterRotations) : null;
+  const rotTeam = teamFor(rotationTeams, service.name, dateIso);
+  const isResident = (r: ScheduleResident) => !r.role || r.role === 'resident';
+  return {
+    team,
+    rotTeam,
+    people: rotTeam && !showEveryone
+      ? roster.filter((r) => rotTeam.memberIds.includes(r.id) || savedPlanJson.includes(r.id))
+      : plannerPeople(roster, showEveryone ? null : team?.team ?? null, savedPlanJson),
+    teamIds: rotTeam
+      ? roster.filter((r) => rotTeam.memberIds.includes(r.id) && isResident(r)).map((r) => r.id)
+      : team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : [],
+    allowedIds: rotTeam ? new Set(rotTeam.memberIds) : team ? new Set(plannerPeople(roster, team.team, '').map((r) => r.id)) : undefined,
+  };
+}
+
+/** Monday: whoever had Sunday call (master schedule) is post-call. */
+export function sundayPostCall(master: MasterSchedule | null, dateIso: string, roster: ScheduleResident[]): string[] {
+  if (!master || weekdayOf(dateIso) !== 1) return [];
+  const friday = previousWorkdays(dateIso, 1)[0];
+  return sundayCallIds(weekendCallFor(master, friday)?.lines ?? [], roster);
+}
+
+/** Everyone post-call that day: Sunday call on a Monday, or last night's overnight PRN. */
+export function postCallOn(rotationName: string, dateIso: string, sundayIds: string[]): string[] {
+  const last = weekdayOf(dateIso) !== 1 ? planFor(rotationName, previousWorkdays(dateIso, 1)[0]).overnightId : null;
+  return [...sundayIds, ...(last ? [last] : [])];
+}
+
+/** The most recent planned workday in the last seven. */
+export function lastPlannedDay(rotationName: string, dateIso: string): { date: string; plan: DayPlan } | null {
+  for (const date of previousWorkdays(dateIso, 7)) {
+    const plan = planFor(rotationName, date);
+    if (!isEmptyPlan(plan)) return { date, plan };
+  }
+  return null;
+}
+
+/** Puts what differs from the whole-week email at the top, when that day went out in one. */
+export function withWeekChanges(
+  text: string, rotationName: string, config: RotationScheduleConfig, dateIso: string,
+  residents: ScheduleResident[], header: WeekHeader, unavailability: UnavailabilityStore,
+): string {
+  const sent = weekSentPlan(rotationName, dateIso);
+  if (!sent) return text;
+  const before = formatNightEmail(sent, config, dateIso, residents, header, unavailability);
+  const changes = changedLines(before, text).filter((l) => !/^(monday|tuesday|wednesday|thursday|friday)\b/i.test(l));
+  return changes.length
+    ? `Changes from the weekly plan:\n${changes.map((c) => `- ${c}`).join('\n')}\n\n${text}`
+    : `No changes from the weekly plan.\n\n${text}`;
+}
+
+// ── The draft ────────────────────────────────────────────────────────────────
+
+/** Which service's email she writes for this date, or null when there is none to write. */
+export function serviceForNight(
+  services: ChiefService[], dateIso: string, master: MasterSchedule | null, myName: string,
+  rotationTeams: RotationTeam[], lastUsed: string | null,
+): ChiefService | null {
+  const used = services.find((s) => s.name === lastUsed) ?? null;
+  const set = services.filter((s) => teamFor(rotationTeams, s.name, dateIso));
+  if (set.length) return used && set.includes(used) ? used : set[0];
+  const me = myName.trim() && master ? dayRoster(master, dateIso).people.find((p) => sameName(p.name, myName)) : undefined;
+  if (me?.onVacation) return null;
+  if (me?.rotation && !/holiday/i.test(me.rotation)) {
+    return services.find((s) => teamOn(master!, dateIso, s.masterRotations)?.team.some((t) => sameName(t.name, myName))) ?? null;
+  }
+  return used;
+}
+
+export interface NightDraft {
+  service: string;
+  dateIso: string;
+  subject: string;
+  /** Without patient initials or MRNs: the page adds those at display only (withPhi). */
+  body: string;
+  /** Residents on the email, to look up addresses. */
+  names: string[];
+  /** She already planned this day. */
+  planned: boolean;
+  /** "Wednesday 12/23", when the day was carried over. */
+  startedFrom: string | null;
+  /** What the rules picked, e.g. "Onc pager: Bravo". */
+  picked: string[];
+  /** What it could not fill. */
+  needs: string[];
+  plan: DayPlan;
+  header: WeekHeader;
+}
+
+export function draftNight(
+  service: ChiefService, dateIso: string, master: MasterSchedule | null, rotationTeams: RotationTeam[],
+): NightDraft | null {
+  const name = service.name;
+  const roster = loadResidents();
+  const config = loadRotationConfig(name);
+  const unavailability = loadUnavailability();
+  const week = loadWeekSchedule(name, mondayOf(dateIso));
+  const saved = loadDayPlan(week, dateIso);
+  const planned = !isEmptyPlan(saved);
+  const { team, rotTeam, people, teamIds, allowedIds } = nightTeam(service, dateIso, roster, master, rotationTeams, JSON.stringify(saved));
+  const services = servicesOf(config);
+  const weekday = weekdayOf(dateIso);
+
+  const lastWeek = loadWeekSchedule(name, shiftWeek(week.weekMonday, -1)).header ?? null;
+  const { header } = prefillHeader(week.header ?? {}, lastWeek, team?.onVacation ?? [], (master && weekendCallFor(master, dateIso)?.lines.join('\n')) ?? '');
+  const postCall = postCallOn(name, dateIso, sundayPostCall(master, dateIso, roster));
+
+  let plan = saved;
+  let startedFrom: string | null = null;
+  const picked: string[] = [];
+  if (!planned) {
+    const last = lastPlannedDay(name, dateIso);
+    plan = prefillDay({
+      prev: last?.plan ?? null, services, defaults: loadServiceDefaults()[name] ?? {},
+      weekdayAttending: header.roundingByWeekday?.[weekday], teamIds,
+      outIds: unavailableResidentIdsOn(unavailability, dateIso), allowedIds,
+    }).plan;
+    // Nothing known about this day: no draft rather than an empty one.
+    if (!last && !teamIds.length) return null;
+    if (last) startedFrom = `${weekdayName(last.date)} ${mmdd(last.date)}`;
+    const tally = tallyRecent(name, dateIso, people);
+    const s = suggestDay(plan, config, dateIso, people, unavailability, tally, postCall);
+    plan = s.plan;
+    picked.push(...s.filled);
+    if (config.overnight && !plan.overnightId) {
+      const r = suggestOvernight(name, dateIso, people, unavailability, tally);
+      if (r) { plan = { ...plan, overnightId: r.id }; picked.push(`Overnight onc PRN: ${r.name}`); }
+    }
+  }
+
+  const standing = rotTeam?.standing;
+  const emailHeader = { ...header, standing };
+  const needs: string[] = [];
+  if (!plan.or.some((b) => b.cases?.some((c) => c.trim()))) needs.push('OR cases: paste them from Epic, if there are any.');
+  if (!serviceDay(plan, services[0]).attending && !plan.roundingAttending && !header.roundingByWeekday?.[weekday]) needs.push('Rounding attending.');
+  const blankCall = (header.onCall ?? []).filter((r) => r.label.trim() && !r.byDay?.[weekday]?.trim()).map((r) => r.label.trim());
+  if (blankCall.length) needs.push(`Attending on call: ${blankCall.join(', ')}.`);
+  for (const c of checkDay({ ...plan, conference: plan.conference || standing?.[weekday] }, config, dateIso, people, unavailability, postCall)) {
+    if (c.level === 'warn' || /didactics/i.test(c.text)) needs.push(c.text);
+  }
+
+  return {
+    service: name, dateIso, planned, startedFrom, picked, needs, plan, header,
+    subject: `${name} ${mmdd(dateIso)}`,
+    body: withWeekChanges(formatNightEmail(plan, config, dateIso, people, emailHeader, unavailability), name, config, dateIso, people, emailHeader, unavailability),
+    names: people.filter((r) => !r.role || r.role === 'resident').map((r) => r.name),
+  };
+}
+
+/** Save the draft as that day's plan. A day planned in the meantime is left alone. */
+export function saveNightDraft(d: NightDraft): void {
+  const week = loadWeekSchedule(d.service, mondayOf(d.dateIso));
+  if (!isEmptyPlan(loadDayPlan(week, d.dateIso))) return;
+  saveWeekSchedule({ ...week, header: d.header, dayPlans: { ...(week.dayPlans ?? {}), [d.dateIso]: d.plan } });
+}
