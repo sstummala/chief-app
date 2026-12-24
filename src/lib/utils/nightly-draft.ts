@@ -14,7 +14,8 @@ import {
   saveWeekSchedule, shiftWeek, unavailableResidentIdsOn,
   type DayPlan, type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
 } from './schedule-builder';
-import { dayRoster, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
+import { callFriday } from './call-calendar';
+import { dayRoster, isExact, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
 import {
   changedLines, checkDay, formatNightEmail, isEmptyPlan, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight,
   sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
@@ -60,11 +61,22 @@ export function nightTeam(
   };
 }
 
-/** Monday: whoever had Sunday call (master schedule) is post-call. */
+/**
+ * Monday: whoever had Sunday call is post-call. The call calendar also has
+ * holiday shifts (a Monday, a Thursday), so the day after one of those counts
+ * too. Home call never does.
+ */
 export function sundayPostCall(master: MasterSchedule | null, dateIso: string, roster: ScheduleResident[]): string[] {
-  if (!master || weekdayOf(dateIso) !== 1) return [];
-  const friday = previousWorkdays(dateIso, 1)[0];
-  return sundayCallIds(weekendCallFor(master, friday)?.lines ?? [], roster);
+  if (!master) return [];
+  const monday = weekdayOf(dateIso) === 1;
+  const yesterday = new Date(Date.parse(dateIso + 'T00:00:00Z') - 86_400_000).toISOString().slice(0, 10);
+  const call = master.call.find((c) => c.friday === callFriday(yesterday));
+  if (!call) return [];
+  const lines = call.lines.filter((l) => {
+    const shift = l.slice(0, l.indexOf(': '));
+    return !/ Home\b/.test(shift) && (monday || isExact(call, shift));
+  });
+  return sundayCallIds(lines, roster, weekdayName(yesterday).slice(0, 3));
 }
 
 /** Everyone post-call that day: Sunday call on a Monday, or last night's overnight PRN. */
