@@ -19,6 +19,12 @@ To start it the first time, from the app folder: `npm install`, `npm run build`,
 - Chief app: `cd ~/chief-app`, then `git pull origin main`, `npm install`, `npm run build && pm2 restart chief-app`.
 - Case conference: `cd ~/CaseConference/"Claude Code Case Conference"/obgyn-case-conference`, then the same commands with `pm2 restart case-conference`.
 
+**As an app in the Dock** (2026-12-24): open http://localhost:3001 in Chrome, then ⋮ menu, "Cast, save and share", "Install page as app". Chief then opens in its own window with its own icon. It is the same app and the same saved information as the Chrome tab, not a copy, so there is nothing to move over.
+- Install it from the Chrome profile you already use for the app. Another browser or profile starts empty.
+- Updates reach it with the same steps as "Updating the apps on her Mac" above. If its window was open during an update, a small "The app was updated" message with a Reload button appears when you come back to it.
+- Clearing Chrome's site data for localhost erases the app's information too, so keep a backup from the ⋯ menu.
+- Claude's own "Install as app" was not used: it installs a separate page kept on claude.ai, which cannot see what is saved in Chrome.
+
 ## 3. Where the information comes from
 
 - **Master schedule export (.xlsx)** from the program: rotation blocks, vacations, and the R4 and R2–R3 weekend call sheets. The Jan–Jun 2027 export is kept on her Mac in the app's data folder (never in the code online) and loads by itself. When a new half-year comes out, put the new file in that folder (its name must contain "Master-Schedule"; the newest name wins), or load it from the ⋯ menu.
@@ -43,6 +49,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Opens as its own app (2026-12-24):** Chief can be installed from Chrome into the Dock, and an open window offers a Reload after an update. Steps are in section 2.
 - **Call and vacation from Google Calendar (2026-12-24, her ask):** once linked, the app reads the four "UT ObGyn" calendars when This week or Nightly email opens and whenever she comes back to This week (at most every ten minutes). It only reads; it never changes a calendar.
   - *Linking it, once:* This week, ⋯ menu, "Call and vacation calendars". It gives her a small script to paste into Google Apps Script in the Google account that has the calendars, and she pastes back the link Google makes. Anyone who has that link could see the names and dates on those calendars, so it stays on her Mac and she should not share it. "Unlink" goes back to the master schedule; to switch the link itself off, archive the deployment in Google Apps Script.
   - *The calendar wins* over the master schedule for call and vacation, from the first to the last thing on each calendar. Outside those dates the master schedule still counts. The same menu item lists every place the two differ.
