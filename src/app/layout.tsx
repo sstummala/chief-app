@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { ChiefNav } from '@/components/chief/ChiefNav';
+import { UpdateNotice } from '@/components/chief/UpdateNotice';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -9,6 +10,7 @@ export const metadata: Metadata = {
   description: 'Nightly assignment emails, conference prep and evaluations for the chief resident',
   // Private, single-user tool: keep it out of search engines.
   robots: { index: false, follow: false, nocache: true },
+  icons: { icon: '/icon-192.png', apple: '/icon-512.png' },
   appleWebApp: { capable: true, title: 'Chief', statusBarStyle: 'default' },
 };
 
@@ -32,6 +34,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             {children}
           </main>
           <Toaster />
+          <UpdateNotice />
         </ThemeProvider>
       </body>
     </html>

@@ -19,6 +19,12 @@ To start it the first time, from the app folder: `npm install`, `npm run build`,
 - Chief app: `cd ~/chief-app`, then `git pull origin main`, `npm install`, `npm run build && pm2 restart chief-app`.
 - Case conference: `cd ~/CaseConference/"Claude Code Case Conference"/obgyn-case-conference`, then the same commands with `pm2 restart case-conference`.
 
+**As an app in the Dock** (2026-12-24): open http://localhost:3001 in Chrome, then ⋮ menu, "Cast, save and share", "Install page as app". Chief then opens in its own window with its own icon. It is the same app and the same saved information as the Chrome tab, not a copy, so there is nothing to move over.
+- Install it from the Chrome profile you already use for the app. Another browser or profile starts empty.
+- Updates reach it with the same steps as "Updating the apps on her Mac" above. If its window was open during an update, a small "The app was updated" message with a Reload button appears when you come back to it.
+- Clearing Chrome's site data for localhost erases the app's information too, so keep a backup from the ⋯ menu.
+- Claude's own "Install as app" was not used: it installs a separate page kept on claude.ai, which cannot see what is saved in Chrome.
+
 ## 3. Where the information comes from
 
 - **Master schedule export (.xlsx)** from the program: rotation blocks, vacations, and the R4 and R2–R3 weekend call sheets. The Jan–Jun 2027 export is kept on her Mac in the app's data folder (never in the code online) and loads by itself. When a new half-year comes out, put the new file in that folder (its name must contain "Master-Schedule"; the newest name wins), or load it from the ⋯ menu.
@@ -42,6 +48,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Opens as its own app (2026-12-24):** Chief can be installed from Chrome into the Dock, and an open window offers a Reload after an update. Steps are in section 2.
 - **Ask for a change in words (2026-12-24, her pick):** a box at the bottom of "Ready for you" on This week. Type something like "Swap Alder and Birch Thursday and redo the email" or "Cedar is out Monday". It works on the nightly plan of the service whose email she writes tonight, for today and the next workdays, ten in all.
   - *Nothing is saved until she approves.* It shows what was and what would be, anything new to check (an empty pager, a typed line that still names someone who moved) and the new email. Approve saves it and offers the redone email to copy or open in Outlook; Discard drops it. If the email for that day was already ticked as sent, it goes back on the list. The app never sends anything.
   - *What it can do:* swap two people; put someone in or take someone off rounding, a pager, an OR room, a clinic or overnight; mark someone out or back in; change the conference line, rounds note, floor/consults, the note at the end, rounding attending/time/place/census, and a person's or room's note. It cannot add a room or clinic, and does not touch conferences, call swaps or to-dos. When a request is unclear it asks instead of guessing.
