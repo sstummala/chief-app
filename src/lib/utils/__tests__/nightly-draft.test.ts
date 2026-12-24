@@ -1,0 +1,108 @@
+// Run: npx tsx src/lib/utils/__tests__/nightly-draft.test.ts
+// Made-up names only.
+import assert from 'node:assert/strict';
+
+const store = new Map<string, string>();
+const g = globalThis as unknown as { window: unknown; localStorage: unknown };
+g.localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+};
+g.window = globalThis;
+
+async function main() {
+  const sb = await import('../schedule-builder');
+  const nd = await import('../nightly-draft');
+  const { chiefServices } = await import('../team-sync');
+  type Master = import('../master-schedule').MasterSchedule;
+
+  const services = chiefServices([]);
+  const onc = services.find((s) => s.name === 'UUMC GynOnc')!;
+  const beeper = services.find((s) => /Beeper/.test(s.name))!;
+
+  const master = {
+    weeks: ['2027-01-04', '2027-01-11'], lastDay: '2027-01-17',
+    people: [
+      { name: 'Alder', pgy: 4, rotations: ['Onc', 'OB Days'] },
+      { name: 'Birch', pgy: 3, rotations: ['Onc', 'Onc'] },
+      { name: 'Cedar', pgy: 1, rotations: ['Onc', 'Onc'] },
+      { name: 'Dogwood', pgy: 4, rotations: ['UU Gyn', 'Onc'] },
+      { name: 'Elm', pgy: 3, rotations: ['Onc', 'Onc'] },
+    ],
+    vacations: { '2027-01-04': ['Elm'] },
+    call: [{ friday: '2027-01-08', lines: ['R2-R3 Friday/Sunday: Birch'] }],
+  } as unknown as Master;
+
+  // ── which service ──
+  const which = (date: string, me: string, used: string | null = null, teams: Parameters<typeof nd.serviceForNight>[4] = []) =>
+    nd.serviceForNight(services, date, master, me, teams, used)?.name ?? null;
+  assert.equal(which('2027-01-05', 'Alder'), onc.name, 'her rotation picks the service');
+  assert.equal(which('2027-01-05', 'Alder', beeper.name), onc.name, 'her rotation wins over the last tab');
+  assert.equal(which('2027-01-12', 'Alder', onc.name), null, 'OB Days has no nightly email');
+  assert.equal(which('2027-01-05', 'Elm', onc.name), null, 'on vacation');
+  assert.equal(which('2026-12-20', 'Alder', beeper.name), beeper.name, 'outside the schedule: the last one used');
+  assert.equal(which('2026-12-20', 'Alder'), null);
+  const setTeam = [{ id: 'x', service: beeper.name, start: '2027-01-11', end: '2027-01-17', memberIds: [] }];
+  assert.equal(which('2027-01-12', 'Alder', null, setTeam), beeper.name, 'a team she set wins');
+
+  // ── nothing known: no draft ──
+  assert.equal(nd.draftNight(onc, '2026-12-22', null, []), null);
+
+  // ── from the master schedule alone ──
+  for (const p of master.people) sb.addResident(p.name, p.pgy);
+  const id = (n: string) => sb.loadResidents().find((r) => r.name === n)!.id;
+  const before = JSON.stringify([...store]);
+  const first = nd.draftNight(onc, '2027-01-05', master, [])!;
+  assert.equal(JSON.stringify([...store]), before, 'drafting saves nothing');
+  assert.ok(first.body.includes('Alder') && first.body.includes('Birch') && first.body.includes('Cedar'), first.body);
+  assert.ok(!/\bRounds:.*Elm/.test(first.body), 'on vacation: not on the team');
+  assert.equal(first.startedFrom, null);
+  assert.ok(first.picked.some((p) => /pager/i.test(p)), 'someone is suggested for the pager');
+  assert.ok(first.needs.some((n) => /OR cases/.test(n)));
+  assert.ok(first.needs.some((n) => /Rounding attending/.test(n)));
+  assert.ok(!first.needs.some((n) => /pager/i.test(n)), 'the pager is filled, so not asked for');
+
+  // ── saved only when she acts, then shown as she left it ──
+  nd.saveNightDraft(first);
+  const again = nd.draftNight(onc, '2027-01-05', master, [])!;
+  assert.equal(again.planned, true);
+  assert.deepEqual(again.picked, []);
+  assert.equal(again.body, first.body);
+
+  // ── carried over from the last planned day; cases are not ──
+  const wk = sb.loadWeekSchedule(onc.name, '2027-01-04');
+  const p = sb.loadDayPlan(wk, '2027-01-05');
+  sb.setDayPlan(wk, '2027-01-05', { ...p, services: { Onc: { ...p.services!.Onc, attending: 'Zinnia' } }, or: [{ id: 'o', label: 'Zinnia OR', residentIds: [id('Alder'), id('Cedar')], cases: ['TLH, BS'] }] });
+  sb.setUnavailable(id('Cedar'), '2027-01-06');
+  const wed = nd.draftNight(onc, '2027-01-06', master, [])!;
+  assert.equal(wed.startedFrom, 'Tuesday 1/5');
+  assert.ok(wed.body.includes('w/ Zinnia'));
+  assert.ok(!wed.body.includes('TLH'), 'yesterday\'s cases are not repeated');
+  assert.ok(!wed.body.includes('Cedar'), 'out that day');
+  assert.ok(!wed.needs.some((n) => /Rounding attending/.test(n)));
+
+  // ── a day planned meanwhile is not overwritten ──
+  sb.setDayPlan(sb.loadWeekSchedule(onc.name, '2027-01-04'), '2027-01-06', { ...sb.emptyDayPlan(), services: { Onc: { attending: 'Yarrow' } } });
+  nd.saveNightDraft(wed);
+  assert.equal(sb.loadDayPlan(sb.loadWeekSchedule(onc.name, '2027-01-04'), '2027-01-06').services!.Onc.attending, 'Yarrow');
+
+  // ── Monday after weekend call: post-call people are not suggested ──
+  const mon = nd.draftNight(onc, '2027-01-11', master, [])!;
+  assert.ok(!mon.picked.some((x) => /Birch/.test(x)), mon.picked.join('; '));
+
+  // ── blank attending call rows are asked for ──
+  const w2 = sb.loadWeekSchedule(onc.name, '2027-01-11');
+  sb.saveWeekSchedule({ ...w2, header: { onCall: [{ label: 'Onc', byDay: { 2: 'Zinnia' } }] } });
+  assert.ok(nd.draftNight(onc, '2027-01-11', master, [])!.needs.includes('Attending on call: Onc.'));
+  assert.ok(!nd.draftNight(onc, '2027-01-12', master, [])!.needs.some((n) => /Attending on call/.test(n)));
+
+  // ── initials and MRNs never reach the draft or the saved plan ──
+  store.set('local-or-phi-v1', JSON.stringify({ tags: { '2027-01-05': { 'TLH, BS': 'QQ 7654321' } }, include: { '2027-01-05': true } }));
+  const phi = nd.draftNight(onc, '2027-01-05', master, [])!;
+  assert.ok(phi.body.includes('TLH, BS'));
+  assert.ok(!JSON.stringify(phi).includes('7654321'));
+
+  console.log('nightly-draft ok');
+}
+main().catch((e) => { console.error(e); process.exit(1); });

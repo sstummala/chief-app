@@ -1,6 +1,6 @@
 # How the chief app works
 
-_Last updated: 2026-12-08_
+_Last updated: 2026-12-24_
 
 Shilpa's plain-language description of the app. No patient information goes in this file.
 
@@ -42,6 +42,12 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **"Ready for you" on This week (2026-12-24, her pick):** the first version of an agent inside the app, using built-in rules: no AI, nothing sent anywhere. A card at the top of This week has tonight's email already written when the page opens. It starts from the last planned day and that week's team, and suggests people for empty rooms, pagers and overnight, the same way "Suggest the day" does.
+  - *It says what it did:* which day it started from, who it picked, and under "Still needed" only what it could not fill (OR cases to paste from Epic, the rounding attending, a blank attending call row, an empty pager, conflicts).
+  - *She stays in charge:* read it on the card, then "Review and edit" (opens the nightly page with the draft in it), "Open in Outlook" or "Copy", and tick it once sent. The draft is saved as that day's plan only when she does one of those. A day she already planned is shown exactly as she left it.
+  - *Which service:* the rotation team she set for that date, else her own rotation on the master schedule, else the service she last opened on Nightly email. On a rotation without a nightly email, or on vacation, there is no draft.
+  - *Emails and reminders due today or overdue* are in this card too, instead of under Today.
+  - The page now reads everything again when she comes back to it, so a tab left open overnight shows the right day. It still works only while the app is open.
 - **Photo button removed (2026-12-24, her pick):** the OR line on Nightly email no longer has a "Photo" button. It sent the picture of the OR board to Anthropic, and Paste from Epic does the same job on her Mac. The app now sends nothing to any AI service, so it no longer needs a Claude key.
 - **Master schedule is the backbone (2026-12-08):** the Jan–Jun 2027 export now loads by itself, so the app knows where every resident is each day: rotation, vacation and weekend call. No file to pick. It is read carefully against the real file:
   - *Dates:* the export's date row says 2026 for Jan–Jun; the app treats it as 2027 (the call sheets say 2027). The schedule now runs Dec 28 to Jun 23: the last column, written as text ("June 21-23"), used to be dropped.
@@ -112,6 +118,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 - Should the Outlook button open Outlook on the web instead of the Mac app? (The setting exists; there is no switch on screen yet.)
 
 - R2 backup plan (who covers beeper, antepartum or REI when someone is out): left for after her first block (2026-12-24, her pick). The Jan–Jun export has no backup row to build it from.
+- Typed requests ("swap two residents Thursday and redo the email") would need an AI service, a paid key, and resident names and schedules leaving her Mac. Not chosen on 2026-12-24; ask her before adding it.
 - Should the app also run on the internet (Vercel) so it works from her phone? That needs a sign-in first.
 
 ## 8. To do

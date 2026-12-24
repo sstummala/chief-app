@@ -6,14 +6,15 @@ import { CalendarDays, ChevronLeft, ChevronRight, ClipboardPaste, Download, File
 import { Textarea } from '@/components/ui/textarea';
 import { parseServiceEmail } from '@/lib/utils/service-email';
 import { loadAddressBook, saveAddressBook } from '@/lib/utils/outlook';
-import { isEmptyPlan, servicesOf, sundayCallIds } from '@/lib/utils/nightly-plan';
+import { isEmptyPlan, servicesOf } from '@/lib/utils/nightly-plan';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
 import { NightlyPlanner } from '@/components/chief/NightlyPlanner';
 import { ScheduleRosterPanel } from '@/components/chief/ScheduleRosterPanel';
 import { RotationTeamCard } from '@/components/chief/RotationTeamCard';
-import { loadRotationTeams, saveRotationTeams, startTeam, teamFor, upsertTeam, type RotationTeam } from '@/lib/utils/rotation-team';
+import { loadRotationTeams, saveRotationTeams, startTeam, upsertTeam, type RotationTeam } from '@/lib/utils/rotation-team';
+import { nightTeam, sundayPostCall } from '@/lib/utils/nightly-draft';
 import { blocksFor } from '@/lib/utils/chief-emails';
 import {
   addResident, clearUnavailable, loadAllConfigs, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule,
@@ -21,9 +22,9 @@ import {
   type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekSchedule,
 } from '@/lib/utils/schedule-builder';
 import {
-  dayRoster, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, sameName, saveMasterSchedule, teamOn, weekendCallFor, type MasterSchedule,
+  dayRoster, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, sameName, saveMasterSchedule, weekendCallFor, type MasterSchedule,
 } from '@/lib/utils/master-schedule';
-import { chiefServices, missingFromRoster, plannerPeople } from '@/lib/utils/team-sync';
+import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
 import { backupEntries, makeBackup } from '@/lib/utils/backup';
 import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
 
@@ -78,9 +79,14 @@ export default function NightlyPlanPage() {
     setWeek(loadWeekSchedule(service.name, mondayOf(dateIso)));
   }, [mounted, service, dateIso]);
 
-  const team = useMemo(
-    () => (master && service && dateIso ? teamOn(master, dateIso, service.masterRotations) : null),
-    [master, service, dateIso],
+  const savedPlanJson = week && dateIso ? JSON.stringify(week.dayPlans?.[dateIso] ?? {}) : '';
+  // Who is on this service that day: the team she set for the rotation, else the master schedule's
+  // (shared with the "Ready for you" draft on This week).
+  const { team, rotTeam, people, teamIds, allowedIds } = useMemo(
+    () => (service && dateIso
+      ? nightTeam(service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone)
+      : { team: null, rotTeam: undefined, people: roster, teamIds: [], allowedIds: undefined }),
+    [service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone],
   );
 
   // New names on the master schedule join the roster with their class.
@@ -94,8 +100,6 @@ export default function NightlyPlanPage() {
     toast.success(`Added to roster: ${missing.map((m) => `${m.name} (R${m.pgy})`).join(', ')}`);
   }, [team, roster]);
 
-  // The team she set for this rotation wins over the master schedule's week-by-week team.
-  const rotTeam = service && dateIso ? teamFor(rotationTeams, service.name, dateIso) : undefined;
   const suggestion = useMemo(() => {
     if (!service || !dateIso) return null;
     const block = master ? blocksFor(master, service).find((b) => b.start <= dateIso && dateIso <= b.end) : null;
@@ -108,25 +112,6 @@ export default function NightlyPlanPage() {
     setRotationTeams(next);
   }
 
-  const savedPlanJson = week && dateIso ? JSON.stringify(week.dayPlans?.[dateIso] ?? {}) : '';
-  const people = useMemo(
-    () => (rotTeam && !showEveryone
-      ? roster.filter((r) => rotTeam.memberIds.includes(r.id) || savedPlanJson.includes(r.id))
-      : plannerPeople(roster, showEveryone ? null : team?.team ?? null, savedPlanJson)),
-    [roster, team, rotTeam, showEveryone, savedPlanJson],
-  );
-
-  // This week's team as roster ids, and who may be carried into a new day (team + students + PAs).
-  const teamIds = useMemo(
-    () => (rotTeam
-      ? roster.filter((r) => rotTeam.memberIds.includes(r.id) && (!r.role || r.role === 'resident')).map((r) => r.id)
-      : team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : []),
-    [team, rotTeam, roster],
-  );
-  const allowedIds = useMemo(
-    () => (rotTeam ? new Set(rotTeam.memberIds) : team ? new Set(plannerPeople(roster, team.team, '').map((r) => r.id)) : undefined),
-    [team, rotTeam, roster],
-  );
   const onVacation = useMemo(() => team?.onVacation ?? [], [team]);
 
   const weekendCall = master && dateIso ? weekendCallFor(master, dateIso) : null;
@@ -137,13 +122,7 @@ export default function NightlyPlanPage() {
     : [];
   const weekendText = weekendCall?.lines.join('\n') ?? '';
   // Monday: whoever had Sunday call is post-call.
-  const postCallIds = useMemo(() => {
-    if (!master || !dateIso || new Date(dateIso + 'T12:00:00').getDay() !== 1) return [];
-    const fri = new Date(dateIso + 'T12:00:00');
-    fri.setDate(fri.getDate() - 3);
-    const iso = `${fri.getFullYear()}-${String(fri.getMonth() + 1).padStart(2, '0')}-${String(fri.getDate()).padStart(2, '0')}`;
-    return sundayCallIds(weekendCallFor(master, iso)?.lines ?? [], roster);
-  }, [master, dateIso, roster]);
+  const postCallIds = useMemo(() => (dateIso ? sundayPostCall(master, dateIso, roster) : []), [master, dateIso, roster]);
   const weekendInEmail = !!week?.header?.weekendCall && week.header.weekendCall === weekendText;
 
   function chooseService(name: string) {

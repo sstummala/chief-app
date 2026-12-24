@@ -11,18 +11,19 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
-  weekDaysFrom, loadDayPlan, setDayPlan, saveWeekSchedule, unavailableResidentIdsOn, previousWorkdays, personTag,
+  weekDaysFrom, loadDayPlan, setDayPlan, saveWeekSchedule, unavailableResidentIdsOn, personTag,
   emptyDayPlan, loadWeekSchedule, shiftWeek, nextWorkday, mondayOf,
   type DayPlan, type ScheduleResident, type UnavailabilityStore, type WeekSchedule, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
 import {
-  checkDay, formatNightEmail, formatWeekEmail, suggestDay, changedLines, rememberWeekSent, weekSentPlan, planFor, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
+  checkDay, formatNightEmail, formatWeekEmail, suggestDay, rememberWeekSent, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
   weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, dutiesFor, DIDACTICS_LINE,
 } from '@/lib/utils/nightly-plan';
 import {
   prefillDay, prefillHeader, learnDefault, loadServiceDefaults, saveServiceDefaults, namesOf, serviceSummary,
 } from '@/lib/utils/nightly-prefill';
+import { lastPlannedDay, postCallOn, withWeekChanges } from '@/lib/utils/nightly-draft';
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
@@ -167,17 +168,15 @@ export function NightlyPlanner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rotationName, dateIso, residents, week],
   );
-  const yesterday = previousWorkdays(dateIso, 1)[0];
-  const prevOvernight = weekday !== 1 && yesterday ? planFor(rotationName, yesterday).overnightId : null;
   const postCall = useMemo(
-    () => [...postCallIds, ...(prevOvernight ? [prevOvernight] : [])],
+    () => postCallOn(rotationName, dateIso, postCallIds),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [postCallIds.join('|'), prevOvernight],
+    [rotationName, dateIso, postCallIds.join('|'), week],
   );
   const checks = checkDay({ ...plan, conference: plan.conference || standing?.[weekday] }, config, dateIso, residents, unavailability, postCall);
   const email = whole
     ? days.reduce((text, d) => withPhi(text, d.dateIso, phi), formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader))
-    : withPhi(withChanges(formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability)), dateIso, phi);
+    : withPhi(withWeekChanges(formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability), rotationName, config, dateIso, residents, emailHeader, unavailability), dateIso, phi);
   const pastedCases = useMemo(() => (orPaste?.trim() ? parseOrPaste(orPaste) : []), [orPaste]);
   const phiCount = Object.keys(phi.tags[dateIso] ?? {}).length;
 
@@ -223,23 +222,11 @@ export function NightlyPlanner({
     setPhi(next);
   }
 
-  // Changes only: what differs from the day as it went out in the whole-week email.
-  function withChanges(text: string): string {
-    const sent = weekSentPlan(rotationName, dateIso);
-    if (!sent) return text;
-    const before = formatNightEmail(sent, config, dateIso, residents, emailHeader, unavailability);
-    const changes = changedLines(before, text).filter((l) => !/^(monday|tuesday|wednesday|thursday|friday)\b/i.test(l));
-    return changes.length ? `Changes from the weekly plan:\n${changes.map((c) => `- ${c}`).join('\n')}\n\n${text}` : `No changes from the weekly plan.\n\n${text}`;
-  }
-
-  const lastPlanned = useMemo(() => {
-    for (const d of previousWorkdays(dateIso, 7)) {
-      const p = planFor(rotationName, d);
-      if (!isEmptyPlan(p)) return { date: d, plan: p };
-    }
-    return null;
+  const lastPlanned = useMemo(
+    () => lastPlannedDay(rotationName, dateIso),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rotationName, dateIso, week]);
+    [rotationName, dateIso, week],
+  );
 
   const outIds = unavailableResidentIdsOn(unavailability, dateIso);
 

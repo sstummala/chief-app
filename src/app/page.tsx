@@ -12,14 +12,17 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { loadAllConfigs, loadAllWeeks, loadResidents, nextWorkday } from '@/lib/utils/schedule-builder';
+import { addResident, loadAllConfigs, loadAllWeeks, loadResidents, nextWorkday } from '@/lib/utils/schedule-builder';
 import {
   loadCallSwaps, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, saveCallSwaps, saveMasterSchedule, teamOn, type CallSwap,
 } from '@/lib/utils/master-schedule';
 import { loadConferences, loadSeedConferencesIfEmpty, mergeEvents, parseAssignmentEmail, saveConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
 import { loadEmailSettings, mondayOfIso, teachingTopic } from '@/lib/utils/chief-emails';
-import { chiefServices } from '@/lib/utils/team-sync';
+import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
+import { draftNight, saveNightDraft, serviceForNight } from '@/lib/utils/nightly-draft';
+import { loadRotationTeams } from '@/lib/utils/rotation-team';
+import { ReadyNight } from '@/components/chief/ReadyNight';
 import { balance, scheduleConflicts, type ConflictFix } from '@/lib/utils/schedule-checks';
 import { loadPeopleNotes, type PeopleNotes } from '@/lib/utils/people-notes';
 import { OutlookButton } from '@/components/chief/OutlookButton';
@@ -177,6 +180,38 @@ function SetupStep({ n, done, title, children }: { n: number; done: boolean; tit
   );
 }
 
+// ── Reading what's saved ──────────────────────────────────────────────────────
+
+function readInput(): WeekInput {
+  return {
+    today: todayIso(),
+    myName: loadMyName(),
+    master: loadMasterSchedule(),
+    weeks: Object.values(loadAllWeeks()),
+    roster: loadResidents(),
+    conferences: loadConferences(),
+    templates: loadTemplates(),
+    prepDone: loadDone(),
+    todoDone: loadTodoDone(),
+    services: chiefServices(Object.keys(loadAllConfigs())),
+    emailSettings: loadEmailSettings(),
+    todos: loadTodos(),
+  };
+}
+
+/** The service whose email she writes tonight. */
+function tonightsService(i: Pick<WeekInput, 'services' | 'master' | 'myName'>) {
+  return serviceForNight(i.services, nextWorkday(), i.master, i.myName, loadRotationTeams(), localStorage.getItem(STORAGE_KEYS.SELECTED_SERVICE));
+}
+
+/** New names on that team join the roster with their class, as on the nightly page, so the draft can name them. */
+function addTeamToRoster() {
+  const i = readInput();
+  const service = tonightsService(i);
+  const team = service && i.master ? teamOn(i.master, nextWorkday(), service.masterRotations) : null;
+  if (team) for (const m of missingFromRoster(team.team, i.roster)) addResident(m.name, m.pgy);
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function ThisWeekPage() {
@@ -193,20 +228,8 @@ export default function ThisWeekPage() {
   const [ccUrl, setCcUrl] = useState('');
 
   useEffect(() => {
-    setInput({
-      today: todayIso(),
-      myName: loadMyName(),
-      master: loadMasterSchedule(),
-      weeks: Object.values(loadAllWeeks()),
-      roster: loadResidents(),
-      conferences: loadConferences(),
-      templates: loadTemplates(),
-      prepDone: loadDone(),
-      todoDone: loadTodoDone(),
-      services: chiefServices(Object.keys(loadAllConfigs())),
-      emailSettings: loadEmailSettings(),
-      todos: loadTodos(),
-    });
+    addTeamToRoster();
+    setInput(readInput());
     setSetupHidden(localStorage.getItem(STORAGE_KEYS.SETUP_DISMISSED) === '1');
     setHour(new Date().getHours());
     setSwaps(loadCallSwaps());
@@ -219,21 +242,49 @@ export default function ThisWeekPage() {
     });
     // And the master schedule export kept on this Mac (roster, vacations, weekend call).
     loadSeedMasterIfNeeded().then((m) => {
-      if (m) setInput((cur) => (cur ? { ...cur, master: m } : cur));
+      if (!m) return;
+      addTeamToRoster();
+      setInput((cur) => (cur ? { ...cur, master: m, roster: loadResidents() } : cur));
     });
+    // Coming back to a tab left open (overnight, or after editing the nightly page): read everything again.
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      addTeamToRoster();
+      setInput(readInput());
+      setHour(new Date().getHours());
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
   }, []);
 
   const week = useMemo(() => (input ? buildWeek(input) : null), [input]);
   const conflicts = useMemo(() => (input ? scheduleConflicts(input.master, input.conferences, input.today) : []), [input]);
+  // Tonight's email, drafted from what is saved. Nothing is written until she acts on it.
+  const night = useMemo(() => {
+    const service = input && tonightsService(input);
+    return service ? draftNight(service, nextWorkday(), input.master, loadRotationTeams()) : null;
+  }, [input]);
   const bal = useMemo(() => (input ? balance(input.master, input.conferences) : { rows: [], flags: [] }), [input]);
   const preview = useMemo(() => (pasted.trim() ? parseAssignmentEmail(pasted, todayIso()) : []), [pasted]);
   if (!input || !week) return null;
 
   const { today: todayItems, thisWeek } = splitWeek(week.now, input.today);
+  const nightKey = night ? `email-night::${night.service}::${night.dateIso}` : '';
+  const nightDone = !!input.todoDone[nightKey];
+  // It goes out the evening before, so Monday's counts from Sunday.
+  const nightCounts = !!night && addDaysIso(night.dateIso, -1) <= input.today;
+  const nightOpen = nightCounts && !nightDone ? 1 : 0;
+  // Emails due now sit in "Ready for you"; everything else due now is under Today.
+  const readyItems = todayItems.filter((i) => i.email && !i.done);
+  const restToday = todayItems.filter((i) => !readyItems.includes(i));
   const allNow = [...todayItems, ...thisWeek];
-  const doneCount = allNow.filter((i) => i.done).length;
-  const openToday = todayItems.filter((i) => !i.done).length;
-  const openWeek = allNow.filter((i) => !i.done).length;
+  const doneCount = allNow.filter((i) => i.done).length + (nightCounts && nightDone ? 1 : 0);
+  const openToday = todayItems.filter((i) => !i.done).length + nightOpen;
+  const openWeek = allNow.filter((i) => !i.done).length + nightOpen;
 
   const soonConflicts = conflicts.filter((c) => c.date <= addDaysIso(input.today, 28));
   const teaching = input.services
@@ -268,6 +319,21 @@ export default function ThisWeekPage() {
       saveTodoDone(next);
       setInput({ ...input, todoDone: next });
     }
+  }
+
+  function toggleNight() {
+    if (!input || !night) return;
+    const next: TodoDone = { ...input.todoDone, [nightKey]: !nightDone };
+    if (!next[nightKey]) delete next[nightKey];
+    if (next[nightKey]) saveNightDraft(night); // what went out is what tomorrow starts from
+    saveTodoDone(next);
+    setInput({ ...input, todoDone: next, weeks: Object.values(loadAllWeeks()) });
+  }
+
+  function saveNight() {
+    if (!input || !night) return;
+    saveNightDraft(night);
+    setInput({ ...input, weeks: Object.values(loadAllWeeks()) });
   }
 
   function addQuick() {
@@ -412,7 +478,7 @@ export default function ThisWeekPage() {
             </DropdownMenu>
           </div>
         </div>
-        <ProgressRing done={doneCount} total={allNow.length} />
+        <ProgressRing done={doneCount} total={allNow.length + (nightCounts ? 1 : 0)} />
         </div>
       </section>
 
@@ -487,8 +553,20 @@ export default function ThisWeekPage() {
         <Button type="submit" className="h-12 rounded-full px-5" disabled={!quick.trim()}><Plus className="h-4 w-4" /><span className="hidden sm:inline">Add</span></Button>
       </form>
 
-      <Section emoji="☀️" title="Today" count={openToday} note={todayNote(todayItems, input.today)} delay={120}>
-        {todayItems.length ? rows(todayItems) : <p className="py-4 text-sm text-muted-foreground">Nothing due today. Nice.</p>}
+      {(night || readyItems.length > 0) && (
+        <Section
+          emoji="📬" title="Ready for you" count={readyItems.length + (night && !nightDone ? 1 : 0)}
+          note="Already written. Check each one, open it in Outlook, press Send." delay={100}
+        >
+          {night && (
+            <ReadyNight draft={night} done={nightDone} today={input.today} onToggle={toggleNight} onUse={saveNight} />
+          )}
+          {readyItems.length > 0 && <div className={cn(night && 'border-t border-border')}>{rows(readyItems)}</div>}
+        </Section>
+      )}
+
+      <Section emoji="☀️" title="Today" count={restToday.filter((i) => !i.done).length} note={todayNote(restToday, input.today)} delay={120}>
+        {restToday.length ? rows(restToday) : <p className="py-4 text-sm text-muted-foreground">{openToday ? 'Nothing else due today.' : 'Nothing due today. Nice.'}</p>}
       </Section>
 
       <Section emoji="🗓️" title="This week" count={thisWeek.filter((i) => !i.done).length} delay={160}>
