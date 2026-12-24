@@ -17,7 +17,7 @@
  * for that conference (which adds the M&M vacation step).
  */
 
-import { sameName, weekIndexOf, type CallSwap, type MasterSchedule } from './master-schedule';
+import { awayOn, isExact, sameName, weekIndexOf, type CallSwap, type MasterSchedule } from './master-schedule';
 import type { ConferenceEvent } from './conferences';
 
 function addDays(dateIso: string, n: number): string {
@@ -37,9 +37,12 @@ export function callLine(line: string): { shift: string; names: string[] } | nul
   if (i < 0) return null;
   const shift = line.slice(0, i).trim();
   if (/\bnote$/i.test(shift)) return null;
-  const names = line.slice(i + 2).split(/[,/&]|\band\b/).map((s) => s.trim()).filter((s) => s && !/^(tbd|-|n\/a)$/i.test(s));
+  const names = line.slice(i + 2).split(/[,/&]|\band\b/).map((s) => s.replace(/\s*\((day|night|am|pm)\)$/i, '').trim()).filter((s) => s && !/^(tbd|-|n\/a)$/i.test(s));
   return names.length ? { shift, names } : null;
 }
+
+/** "R2-R3 IMC Saturday" → "R2-R3 IMC". */
+const placeOf = (shift: string) => shift.replace(/\s+\S*day\b.*$/i, '');
 
 /** Who has call each weekend: Friday → names (with the shift each is on). */
 function callByFriday(master: MasterSchedule): Map<string, { name: string; shift: string }[]> {
@@ -48,7 +51,16 @@ function callByFriday(master: MasterSchedule): Map<string, { name: string; shift
     const list = out.get(c.friday) ?? [];
     for (const l of c.lines) {
       const parsed = callLine(l);
-      if (parsed) for (const n of parsed.names) list.push({ name: n, shift: parsed.shift });
+      if (!parsed) continue;
+      // The calendar lists each day, so one person can fill a line per day at the
+      // same place ("IMC Saturday", "IMC Sunday/Monday"): that is one weekend of call.
+      const place = isExact(c, parsed.shift) ? placeOf(parsed.shift) : null;
+      for (const n of parsed.names) {
+        // Interns from other programs share the R1 call calendar; they are not hers to check.
+        if (/^R1\b/.test(parsed.shift) && !master.people.some((p) => sameName(p.name, n))) continue;
+        if (place && list.some((x) => sameName(x.name, n) && placeOf(x.shift) === place)) continue;
+        list.push({ name: n, shift: parsed.shift });
+      }
     }
     out.set(c.friday, list);
   }
@@ -56,6 +68,7 @@ function callByFriday(master: MasterSchedule): Map<string, { name: string; shift
 }
 
 function onVacation(master: MasterSchedule, name: string, dateIso: string): boolean {
+  if (awayOn(master, dateIso).some((v) => sameName(v, name))) return true;
   const w = weekIndexOf(master, dateIso);
   if (w < 0) return false;
   return (master.vacations[master.weeks[w]] ?? []).some((v) => sameName(v, name));

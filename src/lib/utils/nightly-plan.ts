@@ -26,6 +26,7 @@ import {
   type DayPlan, type AssignmentBlock, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from './schedule-builder';
+import { sameName } from './master-schedule';
 import { STORAGE_KEYS } from './storage-keys';
 
 export const DIDACTICS_LINE = 'Afternoon didactics, forward pagers at 1230';
@@ -597,13 +598,15 @@ export function formatWeekEmail(
   return out.join('\n');
 }
 
-/** Names on Sunday's weekend call lines ("R4 Fri/Sun: Elm, Fir") → roster ids: post-call on Monday. */
-export function sundayCallIds(lines: string[], residents: ScheduleResident[]): string[] {
+/** Names on Sunday's weekend call lines ("R4 Fri/Sun: Elm, Fir") → roster ids: post-call on Monday. `day` picks another day's call. */
+export function sundayCallIds(lines: string[], residents: ScheduleResident[], day = 'sun'): string[] {
   const out: string[] = [];
   for (const l of lines) {
     const m = l.match(/^(.*?):\s*(.+)$/);
-    if (!m || !/\bsun/i.test(m[1])) continue;
+    if (!m || !new RegExp(`\\b${day}`, 'i').test(m[1])) continue;
     for (const n of m[2].split(/[,/&]|\band\b/)) {
+      if (/\(day\)/i.test(n)) continue; // the day half is home by night
+      if (/^\s*[a-z]\.\s/i.test(n) && !residents.some((x) => sameName(x.name, n))) continue; // "T. Alder" is someone else
       const last = n.replace(/\([^)]*\)/g, '').trim().split(/\s+/).pop()?.toLowerCase();
       const r = last && residents.find((x) => (x.name.split(/\s+/).pop() ?? '').toLowerCase() === last);
       if (r && !out.includes(r.id)) out.push(r.id);
