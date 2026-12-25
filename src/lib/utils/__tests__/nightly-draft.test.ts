@@ -44,7 +44,10 @@ async function main() {
   assert.equal(which('2026-12-20', 'Alder', beeper.name), beeper.name, 'outside the schedule: the last one used');
   assert.equal(which('2026-12-20', 'Alder'), null);
   const setTeam = [{ id: 'x', service: beeper.name, start: '2027-01-11', end: '2027-01-17', memberIds: [] }];
-  assert.equal(which('2027-01-12', 'Alder', null, setTeam), beeper.name, 'a team she set wins');
+  assert.equal(which('2027-01-12', 'Alder', null, setTeam), beeper.name, 'a team she set counts when her rotation has no nightly email');
+  const elsewhere = [{ id: 'x', service: beeper.name, start: '2027-01-04', end: '2027-01-10', memberIds: [] }];
+  assert.equal(which('2027-01-05', 'Alder', beeper.name, elsewhere), onc.name, 'her own service wins over a team set elsewhere');
+  assert.equal(which('2027-01-05', 'Elm', null, [{ ...elsewhere[0], service: onc.name }]), null, 'on vacation, whatever was set');
 
   // ── nothing known: no draft ──
   assert.equal(nd.draftNight(onc, '2026-12-22', null, []), null);
@@ -52,6 +55,19 @@ async function main() {
   // ── from the master schedule alone ──
   for (const p of master.people) sb.addResident(p.name, p.pgy);
   const id = (n: string) => sb.loadResidents().find((r) => r.name === n)!.id;
+
+  // ── the team comes from the schedule each day, plus what she changed ──
+  const ivyId = sb.addResident('Student Ivy', 1, { role: 'student' }).at(-1)!.id;
+  const team = [{ id: 't', service: onc.name, start: '2027-01-04', end: '2027-01-17', memberIds: [ivyId], removedIds: [id('Cedar')], live: true as const }];
+  const on = (date: string) => nd.nightTeam(onc, date, sb.loadResidents(), master, team, '').people.map((r) => r.name).sort();
+  assert.deepEqual(on('2027-01-05'), ['Alder', 'Birch', 'Student Ivy'], 'Elm is away, Cedar was taken off');
+  assert.deepEqual(on('2027-01-12'), ['Birch', 'Dogwood', 'Elm', 'Student Ivy'], 'a new week brings its own residents');
+  const olderTeam = [{ id: 't', service: onc.name, start: '2027-01-04', end: '2027-01-17', memberIds: [id('Alder'), id('Birch'), ivyId] }];
+  assert.ok(!nd.nightTeam(onc, '2027-01-12', sb.loadResidents(), master, olderTeam, '').people.some((r) => r.name === 'Alder'), 'an older saved team does not keep who rotated off');
+  const december = [{ ...olderTeam[0], start: '2026-12-01', end: '2026-12-31' }];
+  assert.ok(nd.nightTeam(onc, '2026-12-15', sb.loadResidents(), master, december, '').people.some((r) => r.name === 'Alder'), 'before the schedule starts, an older team is kept whole');
+  sb.removeResident(ivyId);
+
   const before = JSON.stringify([...store]);
   const first = nd.draftNight(onc, '2027-01-05', master, [])!;
   assert.equal(JSON.stringify([...store]), before, 'drafting saves nothing');

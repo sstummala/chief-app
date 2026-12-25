@@ -4,7 +4,7 @@
  *   • conference reminders she sends (early, and a final nudge 2 days before), for every conference
  *   • conference prep steps (her conferences only, once her name is set)
  *   • evaluations (evaluations.ts)
- *   • emails to send: the weekly email (due the Friday before each week on the
+ *   • emails to send, only for the service she is on, addressed to her team: the weekly email (due the Friday before each week on the
  *     master schedule, dropped once the week starts) and
  *     each start-of-rotation email (due 3 days before the block, on a workday)
  *   • her own to-dos and follow-ups with people (todos.ts)
@@ -19,7 +19,7 @@ import { sameName } from './master-schedule';
 import { callLine, scheduleConflicts } from './schedule-checks';
 import { involves, tasksFor, workdayOnOrBefore, type PrepDone, type PrepTemplates } from './conference-prep';
 import { forMyTeam, remindersFor, whoToRemind } from './conference-reminders';
-import { blocksFor, startOfRotationEmail, teachingTopic, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
+import { blocksFor, myServices, rotationMates, startOfRotationEmail, teachingTopic, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
 import { evalsDue } from './evaluations';
 import type { ChiefService } from './team-sync';
 import { STORAGE_KEYS } from './storage-keys';
@@ -75,6 +75,8 @@ export interface WeekInput {
 function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
   const { master, conferences, emailSettings, todoDone } = input;
   const out: TodoItem[] = [];
+  const others = (names: string[]) => names.filter((n) => !sameName(n, input.myName));
+  const onSchedule = !!master?.people.some((p) => sameName(p.name, input.myName));
 
   for (const e of conferences) {
     if (e.date < input.today) continue;
@@ -102,11 +104,14 @@ function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
     const due = addDays(monday, -3);
     // Only weeks of her chief year (on the master schedule), and not once the week has started.
     if (due < from || monday <= input.today || !master?.weeks.includes(monday)) continue;
+    const mine = myServices(master, services, input.myName, monday);
+    if (!mine.length) continue;
     const key = `email-weekly::${monday}`;
     out.push({
       key, due, source: 'email', done: !!todoDone[key],
       text: `Send the weekly email (week of ${md(monday)})`,
-      email: weeklyEmail(monday, master, services, conferences, emailSettings),
+      email: weeklyEmail(monday, master, mine, conferences, emailSettings),
+      to: others(mine.flatMap((s) => rotationMates(master, s, monday))),
     });
   }
 
@@ -115,11 +120,13 @@ function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
       for (const b of blocksFor(master, s)) {
         const due = workdayOnOrBefore(addDays(b.start, -3));
         if (due < from || due > to || b.start <= input.today) continue;
+        if (onSchedule && !b.team.some((p) => sameName(p.name, input.myName))) continue;
         const key = `email-start::${s.name}::${b.start}`;
         out.push({
           key, due, source: 'email', done: !!todoDone[key],
           text: `Send the ${s.name} start-of-rotation email (starts ${md(b.start)})`,
-          email: startOfRotationEmail(b, s, master, conferences, emailSettings),
+          email: startOfRotationEmail(b, s, master, conferences, emailSettings, input.myName),
+          to: others(b.team.map((p) => p.name)),
         });
       }
     }

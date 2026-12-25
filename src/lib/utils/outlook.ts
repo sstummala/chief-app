@@ -61,6 +61,11 @@ export function addressesFor(names: string[], book: AddressBook): string[] {
   return out;
 }
 
+/** Names with no work email known yet. */
+export function missingAddresses(names: string[], book: AddressBook): string[] {
+  return names.filter((n) => !addressesFor([n], book).length);
+}
+
 export function loadAddressBook(): AddressBook {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.ADDRESSES) ?? '{}') as AddressBook; } catch { return {}; }
 }

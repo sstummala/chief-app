@@ -252,6 +252,22 @@ export interface RotationBlock {
   team: { name: string; pgy: number }[];
 }
 
+/** Everyone on the service that week, away or not. */
+export function rotationMates(master: MasterSchedule | null, service: ChiefService, dateIso: string): string[] {
+  const t = master ? teamOn(master, dateIso, service.masterRotations) : null;
+  return t ? [...t.team.map((p) => p.name), ...t.onVacation] : [];
+}
+
+/**
+ * The services whose emails are hers that week: the one she is on, none on a
+ * rotation without these emails. All of them when she is not on the schedule,
+ * because the app cannot tell.
+ */
+export function myServices(master: MasterSchedule | null, services: ChiefService[], myName: string, dateIso: string): ChiefService[] {
+  if (!master?.people.some((p) => sameName(p.name, myName))) return services;
+  return services.filter((s) => rotationMates(master, s, dateIso).some((n) => sameName(n, myName)));
+}
+
 /**
  * A service's blocks: runs of weeks with the same team. A new block starts
  * the week the team changes (residents rotate on different weeks, so a
@@ -282,8 +298,10 @@ export function startOfRotationEmail(
   master: MasterSchedule | null,
   conferences: ConferenceEvent[],
   settings: ChiefEmailSettings,
+  /** Left out of the greeting: it is her email. */
+  myName = '',
 ): WeeklyEmail {
-  const firstNames = block.team.map((p) => p.name).join(', ');
+  const firstNames = block.team.map((p) => p.name).filter((n) => !sameName(n, myName)).join(', ');
   const start = block.start;
   const sections: string[] = [
     `Hi ${firstNames || 'team'},\n\nWelcome to ${service.name}! Here's what to know for ${longDay(start)} to ${longDay(block.end)}.`,

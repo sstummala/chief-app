@@ -15,13 +15,13 @@ import {
   type DayPlan, type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
 } from './schedule-builder';
 import { callFriday } from './call-calendar';
-import { dayRoster, isExact, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
+import { dayRoster, isExact, rotationMatches, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
 import {
   changedLines, checkDay, formatNightEmail, isEmptyPlan, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight,
   sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
 } from './nightly-plan';
 import { loadServiceDefaults, prefillDay, prefillHeader } from './nightly-prefill';
-import { teamFor, type RotationTeam } from './rotation-team';
+import { liveTeam, membersOn, teamFor, type RotationTeam } from './rotation-team';
 import { plannerPeople, type ChiefService } from './team-sync';
 
 const mmdd = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
@@ -31,8 +31,10 @@ const mmdd = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 export interface NightTeam {
   /** The master schedule's team that week (null outside the schedule). */
   team: TeamOnDate | null;
-  /** The team she set for this rotation, which wins over the master schedule. */
+  /** What she changed on top of the schedule for this rotation. */
   rotTeam: RotationTeam | undefined;
+  /** Everyone on the team that day, as roster ids. */
+  memberIds: string[];
   /** Who the planner offers. */
   people: ScheduleResident[];
   /** This week's residents as roster ids. */
@@ -46,18 +48,20 @@ export function nightTeam(
   rotationTeams: RotationTeam[], savedPlanJson: string, showEveryone = false,
 ): NightTeam {
   const team = master ? teamOn(master, dateIso, service.masterRotations) : null;
-  const rotTeam = teamFor(rotationTeams, service.name, dateIso);
+  const saved = teamFor(rotationTeams, service.name, dateIso);
+  // Off the schedule there are no residents to read, so an older team keeps its own.
+  const rotTeam = saved && team ? liveTeam(saved, roster, master) : saved;
   const isResident = (r: ScheduleResident) => !r.role || r.role === 'resident';
+  const memberIds = membersOn(rotTeam, team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : []);
   return {
     team,
     rotTeam,
+    memberIds,
     people: rotTeam && !showEveryone
-      ? roster.filter((r) => rotTeam.memberIds.includes(r.id) || savedPlanJson.includes(r.id))
+      ? roster.filter((r) => memberIds.includes(r.id) || savedPlanJson.includes(r.id))
       : plannerPeople(roster, showEveryone ? null : team?.team ?? null, savedPlanJson),
-    teamIds: rotTeam
-      ? roster.filter((r) => rotTeam.memberIds.includes(r.id) && isResident(r)).map((r) => r.id)
-      : team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : [],
-    allowedIds: rotTeam ? new Set(rotTeam.memberIds) : team ? new Set(plannerPeople(roster, team.team, '').map((r) => r.id)) : undefined,
+    teamIds: roster.filter((r) => memberIds.includes(r.id) && isResident(r)).map((r) => r.id),
+    allowedIds: rotTeam ? new Set(memberIds) : team ? new Set(plannerPeople(roster, team.team, '').map((r) => r.id)) : undefined,
   };
 }
 
@@ -116,13 +120,14 @@ export function serviceForNight(
   rotationTeams: RotationTeam[], lastUsed: string | null,
 ): ChiefService | null {
   const used = services.find((s) => s.name === lastUsed) ?? null;
-  const set = services.filter((s) => teamFor(rotationTeams, s.name, dateIso));
-  if (set.length) return used && set.includes(used) ? used : set[0];
   const me = myName.trim() && master ? dayRoster(master, dateIso).people.find((p) => sameName(p.name, myName)) : undefined;
   if (me?.onVacation) return null;
-  if (me?.rotation && !/holiday/i.test(me.rotation)) {
-    return services.find((s) => teamOn(master!, dateIso, s.masterRotations)?.team.some((t) => sameName(t.name, myName))) ?? null;
-  }
+  const rotation = me?.rotation && !/holiday/i.test(me.rotation) ? me.rotation : '';
+  const mine = rotation && services.find((s) => rotationMatches(rotation, s.masterRotations));
+  if (mine) return mine;
+  const set = services.filter((s) => teamFor(rotationTeams, s.name, dateIso));
+  if (set.length) return used && set.includes(used) ? used : set[0];
+  if (rotation) return null;
   return used;
 }
 

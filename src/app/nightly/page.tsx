@@ -13,9 +13,9 @@ import { PageHeader } from '@/components/chief/PageHeader';
 import { NightlyPlanner } from '@/components/chief/NightlyPlanner';
 import { ScheduleRosterPanel } from '@/components/chief/ScheduleRosterPanel';
 import { RotationTeamCard } from '@/components/chief/RotationTeamCard';
-import { loadRotationTeams, saveRotationTeams, startTeam, upsertTeam, type RotationTeam } from '@/lib/utils/rotation-team';
+import { loadRotationTeams, saveRotationTeams, startTeam, teamBlock, upsertTeam, type RotationTeam } from '@/lib/utils/rotation-team';
 import { nightTeam, sundayPostCall } from '@/lib/utils/nightly-draft';
-import { blocksFor } from '@/lib/utils/chief-emails';
+import { loadMyName } from '@/lib/utils/conference-prep';
 import {
   addResident, clearUnavailable, loadAllConfigs, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule,
   mondayOf, nextWorkday, saveWeekSchedule, setUnavailable, personTag,
@@ -82,12 +82,12 @@ export default function NightlyPlanPage() {
   }, [mounted, service, dateIso]);
 
   const savedPlanJson = week && dateIso ? JSON.stringify(week.dayPlans?.[dateIso] ?? {}) : '';
-  // Who is on this service that day: the team she set for the rotation, else the master schedule's
+  // Who is on this service that day: the master schedule's residents, plus what she changed
   // (shared with the "Ready for you" draft on This week).
-  const { team, rotTeam, people, teamIds, allowedIds } = useMemo(
+  const { team, rotTeam, memberIds, people, teamIds, allowedIds } = useMemo(
     () => (service && dateIso
       ? nightTeam(service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone)
-      : { team: null, rotTeam: undefined, people: roster, teamIds: [], allowedIds: undefined }),
+      : { team: null, rotTeam: undefined, memberIds: [], people: roster, teamIds: [], allowedIds: undefined }),
     [service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone],
   );
 
@@ -102,11 +102,12 @@ export default function NightlyPlanPage() {
     toast.success(`Added to roster: ${missing.map((m) => `${m.name} (R${m.pgy})`).join(', ')}`);
   }, [team, roster]);
 
-  const suggestion = useMemo(() => {
-    if (!service || !dateIso) return null;
-    const block = master ? blocksFor(master, service).find((b) => b.start <= dateIso && dateIso <= b.end) : null;
-    return startTeam(service.name, dateIso, roster, block);
-  }, [master, service, dateIso, roster]);
+  // Her changes to the team, or a fresh sheet for the block; saved once she changes something.
+  const teamEdits = useMemo(
+    () => (service && dateIso ? rotTeam ?? startTeam(service.name, dateIso, teamBlock(service, dateIso, master, loadMyName())) : null),
+    [service, dateIso, master, rotTeam],
+  );
+  const scheduleIds = team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : [];
 
   function saveRotTeam(t: RotationTeam) {
     const next = upsertTeam(rotationTeams, t);
@@ -252,13 +253,13 @@ export default function NightlyPlanPage() {
       <input ref={xlsxInput} type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => { onMasterFile(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={backupInput} type="file" accept=".json,application/json" className="hidden" onChange={(e) => { onBackupFile(e.target.files?.[0]); e.target.value = ''; }} />
 
-      {suggestion && (
+      {teamEdits && (
         <RotationTeamCard
           service={service.name}
-          team={rotTeam}
+          team={teamEdits}
+          memberIds={memberIds}
+          scheduleIds={scheduleIds}
           roster={roster}
-          suggestion={suggestion}
-          onStart={() => saveRotTeam(suggestion)}
           onChange={saveRotTeam}
           onRoster={setRoster}
         />
