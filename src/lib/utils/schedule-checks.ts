@@ -190,7 +190,7 @@ export function balance(master: MasterSchedule | null, conferences: ConferenceEv
     for (const key of ['calls', 'presentations'] as const) {
       const m = median(cls.map((r) => r[key]));
       for (const r of cls) {
-        const what = key === 'calls' ? 'weekend calls' : 'presentations';
+        const what = `${key === 'calls' ? 'weekend call' : 'presentation'}${r[key] === 1 ? '' : 's'}`;
         if (r[key] >= m + 2) flags.push({ name: r.name, text: `${r.name} (R${pgy}) has ${r[key]} ${what}; most of the class has ${m}` });
         else if (r[key] <= m - 2) flags.push({ name: r.name, text: `${r.name} (R${pgy}) has ${r[key]} ${what}; most of the class has ${m}` });
       }

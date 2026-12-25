@@ -17,7 +17,7 @@ import type { ScheduleResident, WeekSchedule } from './schedule-builder';
 import { eventLine, eventsBetween, type ConferenceEvent } from './conferences';
 import { sameName } from './master-schedule';
 import { callLine, scheduleConflicts } from './schedule-checks';
-import { involves, tasksFor, workdayOnOrBefore, type PrepDone, type PrepTemplates } from './conference-prep';
+import { involves, myTasksFor, workdayOnOrBefore, type PrepDone, type PrepTemplates } from './conference-prep';
 import { forMyTeam, remindersFor, whoToRemind } from './conference-reminders';
 import { blocksFor, myServices, rotationMates, startOfRotationEmail, teachingTopic, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
 import { evalsDue } from './evaluations';
@@ -81,13 +81,17 @@ function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
   for (const e of conferences) {
     if (e.date < input.today) continue;
     // Her reminders to whoever is on it, when they are on her team (now or by the conference).
-    for (const r of forMyTeam(remindersFor(e, input.templates, emailSettings.signOff, input.myName), master, input.myName)) {
+    const reminders = forMyTeam(remindersFor(e, input.templates, emailSettings.signOff, input.myName), master, input.myName);
+    // Once the final nudge is due, an early reminder that never went out is moot.
+    const nudgeDue = reminders.some((r) => r.stage === 'final' && r.due <= input.today);
+    for (const r of reminders) {
+      if (r.stage === 'early' && nudgeDue && !input.prepDone[r.key]) continue;
       if (r.due < from || r.due > to) continue;
       out.push({ key: r.key, due: r.due, text: r.text, source: 'conference', done: !!input.prepDone[r.key], email: r.email, to: whoToRemind(e, input.myName) });
     }
     // Her own prep steps, only for conferences she is on (needs her name).
     if (!input.myName.trim() || !involves(e, input.myName)) continue;
-    for (const t of tasksFor(e, input.templates, input.prepDone)) {
+    for (const t of myTasksFor(e, input.templates, input.prepDone, input.myName)) {
       if (t.due < from || t.due > to) continue;
       const what = e.title ? `${e.kind} ${md(e.date)} (${e.title})` : `${e.kind} ${md(e.date)}`;
       out.push({ key: t.stepKey, due: t.due, text: `${what}: ${t.text}`, source: 'conference', done: t.done, eventId: e.id });
@@ -198,7 +202,7 @@ export function weekAhead(input: WeekInput): { monday: string; text: string } {
     : [];
   if (myCall.length) parts.push(`Your weekend call\n- ${myCall.join(', ')} (Fri ${md(friday)})`);
 
-  const teach = input.services
+  const teach = myServices(input.master, input.services, input.myName, monday)
     .map((sv) => { const t = teachingTopic(input.emailSettings, sv.name, monday); return t ? `- ${sv.name}: ${t}` : null; })
     .filter((x): x is string => !!x);
   if (teach.length) parts.push(`Teaching\n${teach.join('\n')}`);

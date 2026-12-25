@@ -1,6 +1,6 @@
 // The call and coverage calendars over the master schedule. Made-up names and dates.
 import assert from 'node:assert/strict';
-import {
+import { loadCalendar, refreshCalendar, saveCalendar,
   applyCalendar, calendarDifferences, calendarKind, callFriday, mergeSnapshot, missingCalendars, readAwayTitle, readCalendars, readCallTitle,
   type CalendarSnapshot,
 } from '../call-calendar';
@@ -132,4 +132,22 @@ const out = new Function('CalendarApp', 'Utilities', 'Session', 'ContentService'
 );
 assert.deepEqual(JSON.parse(out), { calendars: [{ name: 'UT ObGyn: R4 Call Schedule', events: [day('Alder', '2027-01-08'), day('Birch', '2027-01-09')] }] });
 
-console.log('call-calendar ok');
+// Not linked: a copy kept on her Mac is used, and never replaces a later reading.
+async function copyTest() {
+  const saved = new Map<string, string>();
+  const g = globalThis as unknown as Record<string, unknown>;
+  g.window = globalThis;
+  g.localStorage = { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) };
+  let answer: unknown = { linked: false, copy: { fetchedAt: '2026-12-25T00:00:00.000Z', calendars: snap.calendars } };
+  g.fetch = async () => ({ ok: true, json: async () => answer });
+  assert.deepEqual(await refreshCalendar(), { linked: false, copyFrom: '2026-12-25T00:00:00.000Z' });
+  assert.equal(loadCalendar()!.calendars.length, snap.calendars.length);
+  saveCalendar({ ...snap, fetchedAt: '2026-12-28T00:00:00.000Z' });
+  assert.equal((await refreshCalendar(true)).copyFrom, '2026-12-28T00:00:00.000Z');
+  saveCalendar(null);
+  answer = { linked: false, copy: null };
+  assert.deepEqual(await refreshCalendar(), { linked: false });
+  assert.equal(loadCalendar(), null);
+  console.log('call-calendar ok');
+}
+copyTest().catch((e) => { console.error(e); process.exit(1); });

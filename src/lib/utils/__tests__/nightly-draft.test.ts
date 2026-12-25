@@ -119,6 +119,35 @@ async function main() {
   assert.ok(phi.body.includes('TLH, BS'));
   assert.ok(!JSON.stringify(phi).includes('7654321'));
 
+  // ── conferences and didactics reach a new day's email ──
+  for (const k of [...store.keys()]) if (/week/i.test(k)) store.delete(k);
+  store.set('chief-conferences-v1', JSON.stringify([
+    { id: 'a', date: '2027-01-06', kind: 'Pre-Op', people: [{ name: 'Birch' }], article: 'Cedar' },
+    { id: 'b', date: '2027-01-07', kind: 'M&M', title: 'OB', people: [{ name: 'Birch' }] },
+  ]));
+  assert.match(nd.draftNight(onc, '2027-01-06', master, [])!.body, /Conference: Pre-Op: lists Birch; article Cedar/);
+  const thu = nd.draftNight(onc, '2027-01-07', master, [])!;
+  assert.match(thu.body, /Conference: M&M \(OB\): Birch\. Afternoon didactics/);
+  assert.ok(!thu.needs.some((n) => /didactics/i.test(n)));
+  assert.match(nd.draftNight(onc, '2027-01-05', master, [])!.body, /Conference: None/);
+  assert.equal(nd.conferenceNote('2027-01-14', 'Didactics PM'), undefined, 'her repeating item already says it');
+  assert.equal(nd.conferenceNote('2027-01-06', 'Pre-op 0700'), 'Pre-op 0700. Pre-Op: lists Birch; article Cedar');
+  store.delete('chief-conferences-v1');
+  assert.equal(nd.draftNight(onc, '2026-12-24', master, []), null, 'didactics alone do not make an email');
+
+  // ── a holiday Monday: the call team covers, so the next email is Tuesday's ──
+  const holiday = { ...master, call: [{ friday: '2027-01-08', fromCalendar: ['R4', 'R2-R3', 'R1'], lines: [
+    'R4 Friday/Sunday: Dogwood', 'R4 Saturday/Monday: Alder', 'R2-R3 Home Friday to Monday: Elm', 'R2-R3 UUMC Monday: Birch', 'R1 Sunday: Cedar',
+  ] }] } as unknown as Master;
+  const { holidayCall } = await import('../master-schedule');
+  assert.deepEqual(holidayCall(holiday, '2027-01-11'), ['R4: Alder', 'R2-R3 Home: Elm', 'R2-R3 UUMC: Birch']);
+  assert.deepEqual(holidayCall(holiday, '2027-01-12'), []);
+  assert.deepEqual(holidayCall(master, '2027-01-11'), [], 'the sheet alone does not say');
+  assert.equal(nd.nextEmailDay(holiday, '2027-01-11'), '2027-01-12');
+  assert.equal(nd.nextEmailDay(holiday, '2027-01-08'), '2027-01-08');
+  const off = { ...master, people: master.people.map((p) => ({ ...p, rotations: ['Holiday', 'Onc'] })) } as unknown as Master;
+  assert.equal(nd.serviceForNight(services, '2027-01-05', off, 'Alder', [], onc.name), null, 'nothing to write in a holiday week');
+
   console.log('nightly-draft ok');
 }
 main().catch((e) => { console.error(e); process.exit(1); });

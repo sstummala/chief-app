@@ -527,6 +527,29 @@ export function dayRoster(master: MasterSchedule, dateIso: string): DayRoster {
   return { date: dateIso, outside: w < 0, people, callNotes: [...new Set(callNotes)] };
 }
 
+/**
+ * Who covers a weekday holiday, e.g. ["R4: Tummala", "R2-R3 UUMC: Hinsen"].
+ * Only the call calendar lists holiday shifts, and a holiday has an R4 on call
+ * on a Monday to Thursday. Empty on any other day.
+ */
+export function holidayCall(master: MasterSchedule | null, dateIso: string): string[] {
+  const weekday = new Date(dateIso + 'T00:00:00Z').getUTCDay();
+  if (!master || weekday < 1 || weekday > 4) return [];
+  const out: string[] = [];
+  for (const c of master.call) {
+    const offset = Math.round((Date.parse(dateIso + 'T00:00:00Z') - Date.parse(c.friday + 'T00:00:00Z')) / 86_400_000);
+    if (offset < -2 || offset > 4) continue;
+    for (const line of c.lines) {
+      const i = line.indexOf(': ');
+      const shift = line.slice(0, i);
+      if (i < 0 || !isExact(c, shift) || !callDayOffsets(shift, true).includes(offset)) continue;
+      const series = shift.replace(/\s+(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b.*$/, '');
+      out.push(`${series}: ${line.slice(i + 2)}`);
+    }
+  }
+  return out.some((l) => l.startsWith('R4: ')) ? out : [];
+}
+
 /** Rotation names in the master schedule a service maps to, by nightly preset. */
 export const DEFAULT_MASTER_ROTATIONS: Record<string, string[]> = {
   'uu-onc': ['Onc'],

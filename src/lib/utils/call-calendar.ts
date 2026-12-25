@@ -293,6 +293,8 @@ export function saveCalendar(s: CalendarSnapshot | null): void {
 
 export interface CalendarStatus {
   linked: boolean;
+  /** Not linked, but a copy of the calendars is in use: when it was read. */
+  copyFrom?: string;
   /** What went wrong this time, in words for her. */
   problem?: string;
 }
@@ -305,8 +307,14 @@ export async function refreshCalendar(force = false): Promise<CalendarStatus> {
   if (!force && prev && Date.now() - Date.parse(prev.fetchedAt) < FRESH_MS) return { linked: true };
   try {
     const res = await fetch('/api/calendar', { cache: 'no-store' });
-    const json = await res.json() as { linked?: boolean; error?: string };
-    if (json.linked === false) return { linked: false };
+    const json = await res.json() as { linked?: boolean; error?: string; copy?: { fetchedAt: string } | null };
+    if (json.linked === false) {
+      const copy = json.copy ? readCalendars(json.copy) : null;
+      if (!copy || !json.copy || Number.isNaN(Date.parse(json.copy.fetchedAt))) return { linked: false };
+      // Never over a later reading she had from the link.
+      if (!prev || prev.fetchedAt < json.copy.fetchedAt) saveCalendar({ fetchedAt: json.copy.fetchedAt, calendars: copy });
+      return { linked: false, copyFrom: loadCalendar()!.fetchedAt };
+    }
     const calendars = res.ok ? readCalendars(json) : null;
     if (!calendars) return { linked: true, problem: json.error ?? 'The calendars could not be read.' };
     if (!calendars.some((c) => c.events.length)) return { linked: true, problem: 'The link works, but no "UT ObGyn" call calendars came back. Check that this Google account still has them.' };

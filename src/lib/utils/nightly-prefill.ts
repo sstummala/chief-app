@@ -33,6 +33,8 @@ export interface PrefillInput {
   outIds: Set<string>;
   /** Who may be carried over: this week's team plus students and PAs. Omit to keep everyone. */
   allowedIds?: Set<string>;
+  /** That day's conferences (conferenceNote in nightly-draft.ts). Never starts a plan by itself. */
+  conference?: string;
 }
 
 export interface Prefill {
@@ -44,7 +46,7 @@ export interface Prefill {
 const keep = (ids: string[] | undefined, allowed: (id: string) => boolean) => (ids ?? []).filter(allowed);
 
 export function prefillDay(input: PrefillInput): Prefill {
-  const { prev, services, defaults, weekdayAttending, teamIds, outIds, allowedIds } = input;
+  const { prev, services, defaults, weekdayAttending, teamIds, outIds, allowedIds, conference } = input;
   const filled: string[] = [];
   const allowed = (id: string) => !outIds.has(id);
 
@@ -91,6 +93,11 @@ export function prefillDay(input: PrefillInput): Prefill {
     filled.push("this weekday's rounding attending");
   }
   if (services.some((svc) => defaults[svc]?.time || defaults[svc]?.location)) filled.push('usual rounding time and place');
+
+  if (conference && !isEmptyPlan(plan)) {
+    plan.conference = conference;
+    filled.push('the conference');
+  }
 
   return { plan, filled: isEmptyPlan(plan) ? [] : filled };
 }

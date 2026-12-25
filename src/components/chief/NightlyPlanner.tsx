@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
   weekDaysFrom, loadDayPlan, setDayPlan, saveWeekSchedule, unavailableResidentIdsOn, personTag,
-  emptyDayPlan, loadWeekSchedule, shiftWeek, nextWorkday, mondayOf,
+  emptyDayPlan, loadWeekSchedule, shiftWeek, mondayOf,
   type DayPlan, type ScheduleResident, type UnavailabilityStore, type WeekSchedule, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
@@ -23,7 +23,7 @@ import {
 import {
   prefillDay, prefillHeader, learnDefault, loadServiceDefaults, saveServiceDefaults, namesOf, serviceSummary,
 } from '@/lib/utils/nightly-prefill';
-import { lastPlannedDay, postCallOn, withWeekChanges } from '@/lib/utils/nightly-draft';
+import { conferenceNote, lastPlannedDay, postCallOn, withWeekChanges } from '@/lib/utils/nightly-draft';
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
@@ -108,7 +108,7 @@ const lineInput = 'h-7 border-0 bg-transparent px-1 text-sm shadow-none focus-vi
  */
 export function NightlyPlanner({
   rotationName, config, dateIso, onDateChange, week, onWeekChange, residents, unavailability, onMarkOut, onClearOut,
-  teamIds, allowedIds, onVacation, weekendCallText, standing, postCallIds = [],
+  teamIds, allowedIds, onVacation, weekendCallText, standing, tonight, postCallIds = [],
 }: {
   rotationName: string;
   config: RotationScheduleConfig;
@@ -130,6 +130,8 @@ export function NightlyPlanner({
   weekendCallText: string;
   /** The rotation team's repeating week (weekday → item). */
   standing?: Record<number, string>;
+  /** The day tonight's email is for (holidays skipped). */
+  tonight: string;
   /** Up overnight before this day (yesterday's overnight PRN is added here). */
   postCallIds?: string[];
 }) {
@@ -237,6 +239,7 @@ export function NightlyPlanner({
         teamIds,
         outIds,
         allowedIds,
+        conference: conferenceNote(dateIso, standing?.[weekday]),
       });
       if (r.filled.length > 0) {
         w = { ...w, dayPlans: { ...(w.dayPlans ?? {}), [dateIso]: r.plan } };
@@ -337,6 +340,7 @@ export function NightlyPlanner({
         days={days}
         week={week}
         dateIso={dateIso}
+        tonight={tonight}
         onDateChange={onDateChange}
         services={services}
         config={config}
@@ -768,7 +772,7 @@ export function NightlyPlanner({
 
 /** Mon–Fri across, each service down: the whole week at a glance. Tap a day to open it. */
 function WeekGrid({
-  days, week, dateIso, onDateChange, services, config, byId, header,
+  days, week, dateIso, onDateChange, services, config, byId, header, tonight,
 }: {
   days: { label: string; dateIso: string }[];
   week: WeekSchedule;
@@ -778,6 +782,7 @@ function WeekGrid({
   config: RotationScheduleConfig;
   byId: Map<string, ScheduleResident>;
   header: WeekHeader;
+  tonight: string;
 }) {
   const plans = days.map((d) => loadDayPlan(week, d.dateIso));
   const pagers = pagerServicesOf(config);
@@ -826,8 +831,8 @@ function WeekGrid({
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2.5">
         <h2 className="text-base font-semibold">Week of {mmdd(week.weekMonday)}</h2>
         <div className="ml-auto flex items-center gap-1">
-          {dateIso !== nextWorkday() && (
-            <Button variant="ghost" size="sm" onClick={() => onDateChange(nextWorkday())}>Tonight&apos;s plan</Button>
+          {dateIso !== tonight && (
+            <Button variant="ghost" size="sm" onClick={() => onDateChange(tonight)}>Tonight&apos;s plan</Button>
           )}
           <Button variant="outline" size="sm" onClick={() => shift(-7)} aria-label="Previous week"><ChevronLeft className="h-4 w-4" /></Button>
           <Button variant="outline" size="sm" onClick={() => shift(7)} aria-label="Next week"><ChevronRight className="h-4 w-4" /></Button>
