@@ -1,6 +1,6 @@
 # How the chief app works
 
-_Last updated: 2026-12-24_
+_Last updated: 2026-12-25_
 
 Shilpa's plain-language description of the app. No patient information goes in this file.
 
@@ -49,6 +49,13 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Fewer clicks (2026-12-25, her pick: the fixes plus one paste box):**
+  - *The team fills itself in.* On every service, the residents come from the schedule for that date, so there is no "Set the team" step and a change in the middle of a block shows by itself. She only adds what the schedule doesn't have: students and PAs, clinic half days, days off and the repeating week. If she takes a resident off with the ×, they stay off for that team's dates.
+  - *Only her emails.* This week lists weekly and start-of-rotation emails only for the service she is on. Weeks on OB Days, OB Nights, Gyn Nights and Clinics have none. Each one is addressed to the whole team except her, and says who has no email address yet.
+  - *One box for typing or pasting.* The box on This week still takes a to-do on one line. Paste something longer and the app says what it is: the coordinator's conference email, a service's weekly email, an OR schedule from Epic, or names with email addresses. It shows what it read, she can change the service or day, and nothing is saved until she presses Add. It warns before replacing a day already planned. If it can't tell what the text is, it says so and saves nothing. It is read on her Mac only, with no AI.
+  - *Epic cases* pasted on a day with no plan yet also fill the rest of that day the way "Ready for you" does, drop yesterday's rooms that have no case, and suggest people for new rooms. On a day she already planned, only the cases are added. Patient names and MRNs are taken out; the box to include initials and MRN is off unless she ticks it.
+  - *A to-do that looks like it has patient details* (a record number, birth date or phone number) is not saved. A bare patient name can't be recognised, so never type one.
+  - *Until the calendars are linked,* one line on This week says vacation and call come from the master schedule, which may be out of date, with a button to link them.
 - **Opens as its own app (2026-12-24):** Chief can be installed from Chrome into the Dock, and an open window offers a Reload after an update. Steps are in section 2.
 - **Call and vacation from Google Calendar (2026-12-24, her ask):** once linked, the app reads the four "UT ObGyn" calendars when This week or Nightly email opens and whenever she comes back to This week (at most every ten minutes). It only reads; it never changes a calendar.
   - *Linking it, once:* This week, ⋯ menu, "Call and vacation calendars". It gives her a small script to paste into Google Apps Script in the Google account that has the calendars, and she pastes back the link Google makes. Anyone who has that link could see the names and dates on those calendars, so it stays on her Mac and she should not share it. "Unlink" goes back to the master schedule; to switch the link itself off, archive the deployment in Google Apps Script.
@@ -66,7 +73,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 - **"Ready for you" on This week (2026-12-24, her pick):** the first version of an agent inside the app, using built-in rules: no AI, nothing sent anywhere. A card at the top of This week has tonight's email already written when the page opens. It starts from the last planned day and that week's team, and suggests people for empty rooms, pagers and overnight, the same way "Suggest the day" does.
   - *It says what it did:* which day it started from, who it picked, and under "Still needed" only what it could not fill (OR cases to paste from Epic, the rounding attending, a blank attending call row, an empty pager, conflicts).
   - *She stays in charge:* read it on the card, then "Review and edit" (opens the nightly page with the draft in it), "Open in Outlook" or "Copy", and tick it once sent. The draft is saved as that day's plan only when she does one of those. A day she already planned is shown exactly as she left it.
-  - *Which service:* the rotation team she set for that date, else her own rotation on the master schedule, else the service she last opened on Nightly email. On a rotation without a nightly email, or on vacation, there is no draft.
+  - *Which service:* her own rotation on the schedule, else a team she set up for that date, else the service she last opened on Nightly email. On a rotation without a nightly email, or on vacation, there is no draft.
   - *Emails and reminders due today or overdue* are in this card too, instead of under Today.
   - The page now reads everything again when she comes back to it, so a tab left open overnight shows the right day. It still works only while the app is open.
 - **Photo button removed (2026-12-24, her pick):** the OR line on Nightly email no longer has a "Photo" button. It sent the picture of the OR board to Anthropic, and Paste from Epic does the same job on her Mac. (The request box added later the same day does use Claude; see above.)
@@ -83,7 +90,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 - **Conflict flags (2026-12-07, her pick):** the checks above the email now flag, in amber, anyone double-booked (two rooms, or OR and clinic, without an "AM only" type note), anyone in the OR on their continuity clinic day, and anyone post-call (yesterday's overnight PRN, or Sunday's weekend call on a Monday) who has an OR, clinic or pager.
 - **Changes only (2026-12-07, her pick):** when the whole-week email is copied or opened in Outlook, the app remembers each day as it went out. Tonight's email then starts with "Changes from the weekly plan:" and just the lines that are different (or "No changes from the weekly plan.").
 
-- **Set the team once per rotation (2026-12-07, her ask):** at the top of Nightly email, each service has a team card. "Set the team" starts it with the dates and residents of that master schedule block (or four weeks from Monday when there is none); add students and PAs from the roster or by typing a new name. Tap a name to set their clinic half day and regular day off. While the team covers a date, each day offers just them and fills itself from them.
+- **Set the team once per rotation (2026-12-07, her ask):** at the top of Nightly email, each service has a team card. It has the residents from the schedule (since 2026-12-25 with nothing to set); add students and PAs from the roster or by typing a new name. Tap a name to set their clinic half day and regular day off. While the team covers a date, each day offers just them and fills itself from them.
   - *A repeating week:* "Every Mon … Every Fri" lines on the card (for example Wed "Pre-op 0700", Thu "Didactics PM") become that day's conference line whenever none is typed. Each person's clinic half day ("Ross PM continuity clinic") and day off ("Heath off") go into that day's email by themselves, and the whole-week email starts with the team list ("R1: Ross, Wednesday PM clinic"), as in her examples. The old reminder to add continuity clinic by hand is gone.
   - *Tap a name, pick where:* above the day, each team member is a chip showing where they are ("OR, Pager", or amber "not placed"). Tap it for a list of today's places (rounding, pager, each OR room, each clinic, overnight, out today); pick one to put them there, or pick a ticked one to take them off. A pager or overnight moves to the person picked.
 

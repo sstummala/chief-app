@@ -118,9 +118,12 @@ export function caseLine(c: PastedCase): string {
   return [c.time, c.procedure].filter(Boolean).join(' ');
 }
 
-/** The day's rooms with these cases added: to the same room, else to the surgeon's room-less one, else a new one. A case already there is not repeated. */
+/** The day's rooms with these cases added: to the same room, else to the surgeon's room-less one, else a new one. A case already there is not repeated; one already in that room at that time ("0730: TLH" from a weekly email) becomes Epic's line. */
 export function addCases(or: AssignmentBlock[], cases: PastedCase[]): AssignmentBlock[] {
-  const key = (room: string | undefined) => (room ?? '').toLowerCase().replace(/\s+/g, ' ');
+  // "KFK OR 2" and "KFK OR 02" are one room.
+  const key = (room: string | undefined) => (room ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/\b0+(?=\d)/g, '');
+  const timeOf = (line: string) => line.match(/^\s*(\d{1,2}):?(\d{2})\b/)?.slice(1).join('').padStart(4, '0');
+  const earlier = new Set(or.flatMap((b) => b.cases ?? []));
   const out = or.map((b) => ({ ...b, cases: [...(b.cases ?? [])] }));
   for (const c of cases) {
     let b: (typeof out)[number] | undefined = out.find((x) => key(x.room) === key(c.room))
@@ -131,7 +134,10 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[]): Assignment
     }
     b.room = b.room ?? c.room;
     const line = caseLine(c);
-    if (!b.cases.includes(line)) b.cases.push(line);
+    if (b.cases.includes(line)) continue;
+    const same = /\d/.test(c.room) && timeOf(line) ? b.cases.findIndex((x) => earlier.has(x) && timeOf(x) === timeOf(line)) : -1;
+    if (same >= 0) b.cases[same] = line;
+    else b.cases.push(line);
   }
   return out;
 }
