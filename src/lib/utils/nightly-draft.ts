@@ -20,6 +20,7 @@ import {
   changedLines, checkDay, formatNightEmail, isEmptyPlan, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight,
   sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
 } from './nightly-plan';
+import { addCases, type PastedCase } from './or-paste';
 import { loadServiceDefaults, prefillDay, prefillHeader } from './nightly-prefill';
 import { liveTeam, membersOn, teamFor, type RotationTeam } from './rotation-team';
 import { plannerPeople, type ChiefService } from './team-sync';
@@ -156,6 +157,8 @@ export interface WhatIf { plan: DayPlan; unavailability: UnavailabilityStore }
 
 export function draftNight(
   service: ChiefService, dateIso: string, master: MasterSchedule | null, rotationTeams: RotationTeam[], whatIf?: WhatIf,
+  /** Epic's cases to put on the day (paste-box.ts). */
+  cases?: PastedCase[],
 ): NightDraft | null {
   const name = service.name;
   const roster = loadResidents();
@@ -183,7 +186,9 @@ export function draftNight(
       outIds: unavailableResidentIdsOn(unavailability, dateIso), allowedIds,
     }).plan;
     // Nothing known about this day: no draft rather than an empty one.
-    if (!last && !teamIds.length) return null;
+    if (!last && !teamIds.length && !cases) return null;
+    // Epic says which rooms run today, so a carried-over room with no case goes.
+    if (cases) plan = { ...plan, or: addCases(plan.or, cases).filter((b) => b.cases?.length) };
     if (last) startedFrom = `${weekdayName(last.date)} ${mmdd(last.date)}`;
     const tally = tallyRecent(name, dateIso, people);
     const s = suggestDay(plan, config, dateIso, people, unavailability, tally, postCall);
@@ -193,7 +198,7 @@ export function draftNight(
       const r = suggestOvernight(name, dateIso, people, unavailability, tally);
       if (r) { plan = { ...plan, overnightId: r.id }; picked.push(`Overnight onc PRN: ${r.name}`); }
     }
-  }
+  } else if (cases) plan = { ...plan, or: addCases(plan.or, cases) };
 
   const standing = rotTeam?.standing;
   const emailHeader = { ...header, standing };

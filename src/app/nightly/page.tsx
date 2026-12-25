@@ -4,9 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardPaste, Download, FileSpreadsheet, FolderInput, Mail, Users } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
-import { parseServiceEmail } from '@/lib/utils/service-email';
-import { loadAddressBook, saveAddressBook } from '@/lib/utils/outlook';
-import { isEmptyPlan, servicesOf } from '@/lib/utils/nightly-plan';
+import { applyServiceWeek, daysReplaced, readServiceWeek } from '@/lib/utils/paste-box';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
@@ -189,27 +187,21 @@ export default function NightlyPlanPage() {
 
   // The weekly email the team sends (e.g. "IHC Gyn 11/4-12/30"): fills the week for this service.
   const parsedWeek = useMemo(() => {
-    if (!pasted.trim() || !config) return null;
+    if (!pasted.trim() || !config || !service) return null;
     const today = new Date();
     const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    return parseServiceEmail(pasted, roster, servicesOf(config), todayIso);
-  }, [pasted, roster, config]);
+    return readServiceWeek(pasted, service, { today: todayIso, roster, master });
+  }, [pasted, roster, config, service, master]);
 
   function applyServiceEmail() {
     if (!parsedWeek || !service) return;
-    const target = loadWeekSchedule(service.name, parsedWeek.monday);
-    const replacing = Object.keys(parsedWeek.days).filter((d) => target.dayPlans?.[d] && !isEmptyPlan(target.dayPlans[d]));
+    const replacing = daysReplaced({ service, week: parsedWeek });
     if (replacing.length && !window.confirm(`Replace the plans already saved for ${replacing.length} day${replacing.length === 1 ? '' : 's'} that week?`)) return;
-    const updated = {
-      ...target,
-      header: { ...(target.header ?? {}), ...parsedWeek.header },
-      dayPlans: { ...(target.dayPlans ?? {}), ...parsedWeek.days },
-    };
-    saveWeekSchedule(updated);
-    saveAddressBook({ ...loadAddressBook(), ...parsedWeek.addresses });
+    applyServiceWeek(service.name, parsedWeek);
+    setRoster(loadResidents());
     const first = Object.keys(parsedWeek.days).sort()[0];
-    if (mondayOf(dateIso) === parsedWeek.monday) setWeek(updated);
-    setDateIso(first);
+    if (mondayOf(dateIso) === parsedWeek.monday) setWeek(loadWeekSchedule(service.name, parsedWeek.monday));
+    if (first) setDateIso(first);
     setPasting(false);
     setPasted('');
     toast.success(`Filled ${Object.keys(parsedWeek.days).length} days for ${service.name}.`, {

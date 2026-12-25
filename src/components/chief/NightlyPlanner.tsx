@@ -27,7 +27,7 @@ import { lastPlannedDay, postCallOn, withWeekChanges } from '@/lib/utils/nightly
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
-import { caseLine, loadOrPhi, parseOrPaste, saveOrPhi, withPhi, type OrPhiStore } from '@/lib/utils/or-paste';
+import { addCases, loadOrPhi, parseOrPaste, saveOrPhi, tagCases, withPhi, type OrPhiStore } from '@/lib/utils/or-paste';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
@@ -181,24 +181,9 @@ export function NightlyPlanner({
   const phiCount = Object.keys(phi.tags[dateIso] ?? {}).length;
 
   function addPastedCases() {
-    const or = plan.or.map((b) => ({ ...b, cases: [...(b.cases ?? [])] }));
-    const tags: Record<string, string> = { ...(phi.tags[dateIso] ?? {}) };
-    for (const c of pastedCases) {
-      const roomKey = c.room.toLowerCase().replace(/\s+/g, ' ');
-      let b = or.find((x) => (x.room ?? '').toLowerCase().replace(/\s+/g, ' ') === roomKey)
-        ?? (c.surgeon ? or.find((x) => !x.room && x.label.toLowerCase().includes(c.surgeon!.toLowerCase())) : undefined);
-      if (!b) {
-        b = { id: crypto.randomUUID(), label: c.surgeon ? `${c.surgeon} OR` : 'OR', room: c.room, residentIds: [], cases: [] };
-        or.push(b);
-      }
-      b.room = b.room ?? c.room;
-      const line = caseLine(c);
-      if (!b.cases!.includes(line)) b.cases!.push(line);
-      if (orPhiOn && (c.initials || c.mrn)) tags[line] = [c.initials, c.mrn].filter(Boolean).join(' ');
-    }
-    patch({ or });
+    patch({ or: addCases(plan.or, pastedCases) });
     if (orPhiOn) {
-      const next = { tags: { ...phi.tags, [dateIso]: tags }, include: { ...phi.include, [dateIso]: true } };
+      const next = tagCases(phi, dateIso, pastedCases);
       saveOrPhi(next);
       setPhi(next);
     }

@@ -291,6 +291,8 @@ export function parseDayListEmail(text: string, roster: ScheduleResident[], serv
       continue;
     }
 
+    // "KFK OR 2 (Dood): A, B" says it is an OR line even with no "OR Coverage" above it.
+    if (/\bOR\s*\d+\s*\([^)]+\)\s*:/.test(line)) mode = 'or';
     if (mode === 'or') {
       const roomAtt = line.match(/^(.*?\bOR\s*\d+)\s*\(([^)]+)\)\s*:\s*(.*)$/i);
       const attOr = line.match(/^([A-Z][\w'-]*)\s+OR\s*:\s*(.*)$/);

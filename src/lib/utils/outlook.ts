@@ -39,13 +39,17 @@ export function outlookHref(d: Draft, mode: OutlookMode, bodyOverride?: string):
 /** Is the body too long to send inside the link? */
 export const tooLong = (d: Draft) => encodeURIComponent(d.body).length > LONG;
 
-/** "Zoe Stukenberg <Zoe.Stukenberg@x.edu>" pairs anywhere in pasted text → book keyed by last name. */
+/** "Zoe Stukenberg <Zoe.Stukenberg@x.edu>" or "Stukenberg, Zoe <…>" pairs anywhere in pasted text → book keyed by last name. */
 export function addressesIn(text: string): AddressBook {
   const out: AddressBook = {};
   const re = /([A-Z][A-Za-z'’-]+(?: [A-Z][A-Za-z'’.-]+)+)\s*<([^<>@\s]+@[^<>\s]+)>/g;
   for (const m of text.matchAll(re)) {
     const last = m[1].trim().split(/\s+/).pop()!;
     out[last] = m[2];
+  }
+  // "Last, First M. <…>" at the start of an entry.
+  for (const m of text.matchAll(/(?:^|[;:\n])\s*"?([A-Z][A-Za-z'’-]+(?: [A-Z][A-Za-z'’-]+)?),\s*[A-Z][A-Za-z'’-]+(?: [A-Z][A-Za-z'’-]*\.?)?"?\s*<([^<>@\s]+@[^<>\s]+)>/g)) {
+    out[m[1].trim().split(/\s+/).pop()!] = m[2];
   }
   return out;
 }

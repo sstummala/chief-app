@@ -17,6 +17,8 @@
  * from that line or the last room heading above it ("KFK OR 02", "Area E OR 5");
  * the surgeon from "Dr. X", a cell ending in MD/DO, or a "Surgeon: X" cell.
  */
+import { sameName } from './master-schedule';
+import type { AssignmentBlock } from './schedule-builder';
 import { STORAGE_KEYS } from './storage-keys';
 
 export interface PastedCase {
@@ -36,9 +38,30 @@ const PATIENT = /\b([A-Z][a-z'’-]+(?:[A-Z][a-z'’-]+)?),\s*([A-Z][a-z'’-]+)
 const SURGEON = /(?:\bDr\.?\s+([A-Z][A-Za-z'’-]+))|(?:\b([A-Z][A-Za-z'’-]+),\s*[A-Z][A-Za-z'’-]+(?:\s+[A-Z]\.?(?![A-Za-z]))?,?\s+(?:MD|DO)\b)|(?:surgeon:?\s*([A-Z][A-Za-z'’-]+))/;
 const PROCEDURE_HINT = /\b(lsc|laparoscop|hyst|tlh|tah|tvh|bso|uso|bs\b|d&c|ectomy|otomy|plasty|scopy|ablation|biopsy|debulk|staging|repair|tvt|sling|iud|leep|cone|excision|resection|cyst|myom|exam under|eua|robotic|ra-|xl\b|ex lap|cerclage|cesarean|c-section|removal|placement|insertion)/i;
 
+// Epic often prints names in capitals: "DOE,JANE A".
+const PATIENT_CAPS = /\b([A-Z][A-Z'’-]+),\s*([A-Z][A-Z'’-]+)(?:\s+[A-Z]\.?(?![A-Za-z]))?(?![A-Za-z])/;
+const NOT_A_NAME = /^(OR|AM|PM|MD|DO|LOA|HIPEC|PALND|PPALND|USLS|EUA|ERAS|TOTAL|BILATERAL|LEFT|RIGHT|WITH|POSSIBLE)$/;
+/** Capitals that could be a name: not a procedure word, and it has a vowel (SLND and PLND do not). */
+const capsName = (w: string) => !PROCEDURE_HINT.test(w) && !NOT_A_NAME.test(w) && /[AEIOUY]/.test(w);
+
 /** "Doe, Jane" matches that are really procedure words ("Cystoscopy, Hysteroscopy") are not patients. */
 function patientMatches(text: string): RegExpMatchArray[] {
-  return [...text.matchAll(new RegExp(PATIENT, 'g'))].filter((m) => !PROCEDURE_HINT.test(m[1]) && !PROCEDURE_HINT.test(m[2]));
+  return [
+    ...[...text.matchAll(new RegExp(PATIENT, 'g'))].filter((m) => !PROCEDURE_HINT.test(m[1]) && !PROCEDURE_HINT.test(m[2])),
+    ...[...text.matchAll(new RegExp(PATIENT_CAPS, 'g'))].filter((m) => capsName(m[1]) && capsName(m[2])),
+  ].sort((x, y) => (x.index ?? 0) - (y.index ?? 0));
+}
+
+const AGE = /\b\d{1,3}\s*(?:y\/?o|yo|years? old)\b/i;
+
+/** Does any case line name a patient: a record number, an age, or a "Last, First" who is not one of `staff`? */
+export function mentionsPatient(text: string, staff: string[]): boolean {
+  const isStaff = (w: string) => staff.some((n) => n.toLowerCase() === w.toLowerCase() || sameName(n.split(/\s+/).pop() ?? n, w));
+  return text.split(/\r?\n/).some((line) =>
+    AGE.test(line)
+    || /\bMRN\b/i.test(line)
+    || (PROCEDURE_HINT.test(line) && !/@/.test(line)
+      && (/(?<![\d-])\d{7,9}(?![\d-])/.test(line) || patientMatches(line).some((m) => !(isStaff(m[1]) && isStaff(m[2]))))));
 }
 
 function clean(s: string): string {
@@ -95,6 +118,24 @@ export function caseLine(c: PastedCase): string {
   return [c.time, c.procedure].filter(Boolean).join(' ');
 }
 
+/** The day's rooms with these cases added: to the same room, else to the surgeon's room-less one, else a new one. A case already there is not repeated. */
+export function addCases(or: AssignmentBlock[], cases: PastedCase[]): AssignmentBlock[] {
+  const key = (room: string | undefined) => (room ?? '').toLowerCase().replace(/\s+/g, ' ');
+  const out = or.map((b) => ({ ...b, cases: [...(b.cases ?? [])] }));
+  for (const c of cases) {
+    let b: (typeof out)[number] | undefined = out.find((x) => key(x.room) === key(c.room))
+      ?? (c.surgeon ? out.find((x) => !x.room && x.label.toLowerCase().includes(c.surgeon!.toLowerCase())) : undefined);
+    if (!b) {
+      b = { id: crypto.randomUUID(), label: c.surgeon ? `${c.surgeon} OR` : 'OR', room: c.room, residentIds: [], cases: [] };
+      out.push(b);
+    }
+    b.room = b.room ?? c.room;
+    const line = caseLine(c);
+    if (!b.cases.includes(line)) b.cases.push(line);
+  }
+  return out;
+}
+
 // ── Initials + MRN, this browser only ───────────────────────────────────────
 
 export interface OrPhiStore {
@@ -129,6 +170,13 @@ export function loadOrPhi(todayIso: string): OrPhiStore {
 export function saveOrPhi(store: OrPhiStore): void {
   if (!Object.keys(store.tags).length && !Object.keys(store.include).length) localStorage.removeItem(STORAGE_KEYS.OR_PHI);
   else localStorage.setItem(STORAGE_KEYS.OR_PHI, JSON.stringify(store));
+}
+
+/** Remember these cases' initials and MRNs for the day and switch them on in its email. */
+export function tagCases(store: OrPhiStore, dateIso: string, cases: PastedCase[]): OrPhiStore {
+  const tags = { ...(store.tags[dateIso] ?? {}) };
+  for (const c of cases) if (c.initials || c.mrn) tags[caseLine(c)] = [c.initials, c.mrn].filter(Boolean).join(' ');
+  return { tags: { ...store.tags, [dateIso]: tags }, include: { ...store.include, [dateIso]: true } };
 }
 
 /** Add "— JD 1234567" after each tagged case line, when that day is set to include them. */
