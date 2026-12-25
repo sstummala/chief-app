@@ -1,6 +1,6 @@
 # Fewer clicks: fix the gaps, plus one paste box
 
-_2026-12-24. Status: waiting for Shilpa's approval. Nothing is built._
+_2026-12-24. Approved by Shilpa the same day ("Let's build it and see")._
 
 ## Why
 She starts as chief January 4, 2027, and wants the app to do more before she starts: fewer clicks, less typing. She likes the look, so it stays. "Can't you see the overlapping schedules and see who is on my team for different rotations already?" It can, and the app should act on it.
