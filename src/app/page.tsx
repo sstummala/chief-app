@@ -14,13 +14,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { cn } from '@/lib/utils';
 import { addResident, loadAllConfigs, loadAllWeeks, loadResidents, nextWorkday } from '@/lib/utils/schedule-builder';
 import {
-  loadCallSwaps, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, saveCallSwaps, saveMasterSchedule, teamOn, type CallSwap,
+  holidayCall, loadCallSwaps, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, saveCallSwaps, saveMasterSchedule, sameName, teamOn, type CallSwap,
 } from '@/lib/utils/master-schedule';
 import { loadConferences, loadSeedConferencesIfEmpty, mergeEvents, parseAssignmentEmail, saveConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
 import { loadEmailSettings, mondayOfIso, myServices, teachingTopic } from '@/lib/utils/chief-emails';
 import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
-import { draftNight, saveNightDraft, serviceForNight } from '@/lib/utils/nightly-draft';
+import { draftNight, nextEmailDay, saveNightDraft, serviceForNight } from '@/lib/utils/nightly-draft';
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import { ReadyNight } from '@/components/chief/ReadyNight';
 import { PastePreview, usualService } from '@/components/chief/PastePreview';
@@ -93,7 +93,6 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
 function Row({ item, today, onToggle, onDelete, listHref }: { item: TodoItem; today: string; onToggle: () => void; onDelete?: () => void; listHref?: string | null }) {
   const overdue = !item.done && item.due < today;
   const soon = !item.done && !overdue && item.due <= addDaysIso(today, 1);
-  const noAddress = item.email && !item.done ? missingAddresses(item.to ?? [], loadAddressBook()) : [];
   async function copy() {
     if (!item.email) return;
     await navigator.clipboard.writeText(item.email.body);
@@ -133,9 +132,6 @@ function Row({ item, today, onToggle, onDelete, listHref }: { item: TodoItem; to
             <Button size="sm" variant="outline" onClick={copy}><Copy className="h-3.5 w-3.5" />Copy email</Button>
             <OutlookButton draft={item.email} names={item.to ?? []} variant="ghost" />
           </div>
-        )}
-        {noAddress.length > 0 && (
-          <p className="mt-1.5 text-[12.5px] text-muted-foreground">No address yet: {noAddress.join(', ')}. Paste an email they&apos;re on into the box above.</p>
         )}
       </div>
       {onDelete && (
@@ -214,14 +210,14 @@ function readInput(): WeekInput {
 
 /** The service whose email she writes tonight. */
 function tonightsService(i: Pick<WeekInput, 'services' | 'master' | 'myName'>) {
-  return serviceForNight(i.services, nextWorkday(), i.master, i.myName, loadRotationTeams(), localStorage.getItem(STORAGE_KEYS.SELECTED_SERVICE));
+  return serviceForNight(i.services, nextEmailDay(i.master, nextWorkday()), i.master, i.myName, loadRotationTeams(), localStorage.getItem(STORAGE_KEYS.SELECTED_SERVICE));
 }
 
 /** New names on that team join the roster with their class, as on the nightly page, so the draft can name them. */
 function addTeamToRoster() {
   const i = readInput();
   const service = tonightsService(i);
-  const team = service && i.master ? teamOn(i.master, nextWorkday(), service.masterRotations) : null;
+  const team = service && i.master ? teamOn(i.master, nextEmailDay(i.master, nextWorkday()), service.masterRotations) : null;
   if (team) for (const m of missingFromRoster(team.team, i.roster)) addResident(m.name, m.pgy);
 }
 
@@ -290,7 +286,7 @@ export default function ThisWeekPage() {
   // Tonight's email, drafted from what is saved. Nothing is written until she acts on it.
   const night = useMemo(() => {
     const service = input && tonightsService(input);
-    return service ? draftNight(service, nextWorkday(), input.master, loadRotationTeams()) : null;
+    return service ? draftNight(service, nextEmailDay(input.master, nextWorkday()), input.master, loadRotationTeams()) : null;
   }, [input]);
   const bal = useMemo(() => (input ? balance(input.master, input.conferences) : { rows: [], flags: [] }), [input]);
   const preview = useMemo(() => (pasted.trim() ? parseAssignmentEmail(pasted, todayIso()) : []), [pasted]);
@@ -304,6 +300,10 @@ export default function ThisWeekPage() {
   const nightOpen = nightCounts && !nightDone ? 1 : 0;
   // Emails due now sit in "Ready for you"; everything else due now is under Today.
   const readyItems = todayItems.filter((i) => i.email && !i.done);
+  const noAddress = missingAddresses(
+    [...new Set([...(night && !nightDone ? night.names.filter((n) => !sameName(n, input.myName)) : []), ...readyItems.flatMap((i) => i.to ?? [])])],
+    loadAddressBook(),
+  );
   const restToday = todayItems.filter((i) => !readyItems.includes(i));
   const allNow = [...todayItems, ...thisWeek];
   const doneCount = allNow.filter((i) => i.done).length + (nightCounts && nightDone ? 1 : 0);
@@ -311,11 +311,14 @@ export default function ThisWeekPage() {
   const openWeek = allNow.filter((i) => !i.done).length + nightOpen;
 
   const soonConflicts = conflicts.filter((c) => c.date <= addDaysIso(input.today, 28));
-  const teaching = input.services
-    .filter((s) => !input.master || (teamOn(input.master, mondayOfIso(input.today), s.masterRotations)?.team.length ?? 0) > 0)
-    .map((s) => ({ service: s.name, topic: teachingTopic(input.emailSettings, s.name, input.today) }))
+  const holidays = Array.from({ length: 14 }, (_, i) => addDaysIso(input.today, i))
+    .map((d) => ({ date: d, cover: holidayCall(input.master, d) })).filter((h) => h.cover.length > 0);
+  // On a weekend, the topic to prepare is the coming week's.
+  const teachMonday = mondayOfIso(addDaysIso(input.today, 2));
+  const teaching = myServices(input.master, input.services, input.myName, teachMonday)
+    .map((s) => ({ service: s.name, topic: teachingTopic(input.emailSettings, s.name, teachMonday) }))
     .filter((t): t is { service: string; topic: string } => !!t.topic);
-  const headsUp = teaching.length + soonConflicts.length + bal.flags.length + swaps.length;
+  const headsUp = teaching.length + soonConflicts.length + holidays.length + swaps.length;
 
   const steps = [!!input.myName, !!input.master, input.conferences.length > 0];
   const showSetup = !setupHidden && steps.some((s) => !s);
@@ -488,7 +491,7 @@ export default function ThisWeekPage() {
           <p className="mt-1.5 text-[16px] opacity-85">{summary}</p>
           <div className="mt-5 flex flex-wrap items-center gap-2">
             <Link href="/nightly" className={cn(buttonVariants({ size: 'lg' }), 'rounded-full px-5 shadow-sm')}>
-              <Mail className="h-4 w-4" />Tonight&apos;s email · {dayLabel(nextWorkday(), '')}
+              <Mail className="h-4 w-4" />Tonight&apos;s email · {dayLabel(nextEmailDay(input.master, nextWorkday()), '')}
             </Link>
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="outline" size="icon-lg" className="rounded-full border-current/40 bg-transparent text-current hover:bg-white/20" aria-label="More actions" title="More actions" />}>
@@ -550,7 +553,9 @@ export default function ThisWeekPage() {
 
       {calendar && !calendar.linked && !calendar.problem && !showCalendar && input.master && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[18px] border border-border bg-card px-4 py-3 text-[14px]">
-          <span className="min-w-0 flex-1">Vacation and call come from the master schedule, which may be out of date.</span>
+          <span className="min-w-0 flex-1">{calendar.copyFrom
+            ? `Call and vacation are a copy of the calendars from ${new Date(calendar.copyFrom).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Later changes need the link.`
+            : 'Vacation and call come from the master schedule, which may be out of date.'}</span>
           <Button size="sm" variant="outline" onClick={() => setShowCalendar(true)}><CalendarSync className="h-3.5 w-3.5" />Link the calendars</Button>
         </p>
       )}
@@ -607,7 +612,7 @@ export default function ThisWeekPage() {
         <PastePreview
           key={boxPaste} text={boxPaste} today={input.today} roster={input.roster} master={input.master} services={input.services}
           service={usualService(tonightsService(input), input.services, (monday) => (input.master ? myServices(input.master, input.services, input.myName, monday) : []), input.today)}
-          dateIso={nextWorkday()}
+          dateIso={nextEmailDay(input.master, nextWorkday())}
           onAdded={() => { setBoxPaste(null); setInput(readInput()); }} onCancel={() => setBoxPaste(null)}
         />
       )}
@@ -620,7 +625,12 @@ export default function ThisWeekPage() {
           {night && (
             <ReadyNight draft={night} done={nightDone} today={input.today} onToggle={toggleNight} onUse={saveNight} />
           )}
-          {readyItems.length > 0 && <div className={cn(night && 'border-t border-border')}>{rows(readyItems)}</div>}
+          {noAddress.length > 0 && (
+            <p className={cn('py-3 text-[13px] text-muted-foreground', night && 'border-t border-border')}>
+              No address yet for {noAddress.join(', ')}. Paste one email sent to the residents into the box above, and Outlook opens with them filled in.
+            </p>
+          )}
+          {readyItems.length > 0 && <div className={cn((night || noAddress.length > 0) && 'border-t border-border')}>{rows(readyItems)}</div>}
           {night && (
             <RequestBox
               service={input.services.find((s) => s.name === night.service)!} today={input.today} master={input.master}
@@ -643,6 +653,9 @@ export default function ThisWeekPage() {
           <ul className="space-y-2.5 py-3 text-sm">
             {teaching.map((t) => (
               <li key={t.service} className="flex gap-2.5"><span aria-hidden>📚</span><span><span className="font-semibold">Teach on {t.service}:</span> {t.topic}</span></li>
+            ))}
+            {holidays.map((h) => (
+              <li key={h.date} className="flex gap-2.5"><span aria-hidden>🎉</span><span><span className="font-semibold">Holiday {dayLabel(h.date, '')}:</span> no nightly email, the call team covers. {h.cover.join('; ')}</span></li>
             ))}
             {soonConflicts.map((c, i) => (
               <li key={`c${i}`} className="flex gap-2.5">
@@ -667,9 +680,6 @@ export default function ThisWeekPage() {
                 <Button size="sm" variant="ghost" onClick={() => setSwapList(swaps.filter((_, j) => j !== i))}><Undo2 className="h-3.5 w-3.5" />Undo</Button>
               </li>
             ))}
-            {bal.flags.map((f, i) => (
-              <li key={`b${i}`} className="flex gap-2.5"><span aria-hidden>⚖️</span>{f.text}</li>
-            ))}
           </ul>
         </Section>
       )}
@@ -685,7 +695,12 @@ export default function ThisWeekPage() {
       </Section>
 
       {bal.rows.length > 0 && (
-        <Section emoji="⚖️" title="Balance" note="Weekend calls and presentations per resident." defaultOpen={false} delay={280}>
+        <Section emoji="⚖️" title="Balance" count={bal.flags.length || undefined} note="Weekend calls and presentations per resident." defaultOpen={false} delay={280}>
+          {bal.flags.length > 0 && (
+            <ul className="list-disc space-y-1 py-3 pl-5 text-sm">
+              {bal.flags.map((f, i) => <li key={i}>{f.text}</li>)}
+            </ul>
+          )}
           <div className="overflow-x-auto">
             <table className="mt-2 w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">

@@ -143,6 +143,12 @@ export function eventLine(e: ConferenceEvent): string {
   return `${day} ${what}${e.people.length ? `: ${names(e.people)}` : ''}${e.notes ? ` · ${e.notes}` : ''}`;
 }
 
+/** That day's conferences without the date, for the nightly email's conference line. */
+export function conferencesOn(events: ConferenceEvent[], dateIso: string): string {
+  return events.filter((e) => e.date === dateIso && !e.replacedBy)
+    .map((e) => eventLine(e).slice(shortDay(e.date).length + 1)).join('. ');
+}
+
 // ── Storage ───────────────────────────────────────────────────────────────────
 
 export function loadConferences(): ConferenceEvent[] {

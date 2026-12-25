@@ -49,6 +49,15 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Tried on the real January schedule and corrected (2026-12-25, her ask to score it and fix it):**
+  - *The conference line fills itself.* A new day's nightly email used to say "Conference: None" even on a Pre-Op or M&M day. It now names that day's conference and who is on it, and adds didactics on Thursdays. Change it on the line if it is wrong.
+  - *Holidays.* On a weekday when the call calendar has a holiday team (Jan 18, Feb 15, May 31, Jun 17), the app no longer writes a normal nightly email; it goes on to the next working day. Heads-up says who covers, and so does that week's email. If the team does round that day, open it on Nightly email and write it there.
+  - *Only her half of a Pre-Op.* If someone else has the article, she no longer gets the step to pick it, and the other way round.
+  - *No doubled reminders.* Once the final nudge for a conference is due, an early reminder that was never sent drops off.
+  - *No evaluations for a holiday week,* and the teaching topic shown is only for the service she is on (on a weekend, the coming week's).
+  - *Nightly email opens in the right place:* on the service she is on that day, and on the next working day, whatever tab she used last.
+  - *Quieter.* Missing email addresses are said once instead of under every email, and the fairness notes moved from Heads-up into the Balance card.
+  - *Call and vacation before the link:* if a copy of the call and coverage calendars has been put on her Mac, the app uses it until she links them, and says which day the copy is from. A link always wins, and later changes to the calendars only arrive through the link.
 - **Fewer clicks (2026-12-25, her pick: the fixes plus one paste box):**
   - *The team fills itself in.* On every service, the residents come from the schedule for that date, so there is no "Set the team" step and a change in the middle of a block shows by itself. She only adds what the schedule doesn't have: students and PAs, clinic half days, days off and the repeating week. If she takes a resident off with the ×, they stay off for that team's dates.
   - *Only her emails.* This week lists weekly and start-of-rotation emails only for the service she is on. Weeks on OB Days, OB Nights, Gyn Nights and Clinics have none. Each one is addressed to the whole team except her, and says who has no email address yet.

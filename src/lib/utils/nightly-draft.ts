@@ -15,9 +15,10 @@ import {
   type DayPlan, type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
 } from './schedule-builder';
 import { callFriday } from './call-calendar';
-import { dayRoster, isExact, rotationMatches, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
+import { conferencesOn, loadConferences } from './conferences';
+import { dayRoster, holidayCall, isExact, rotationMatches, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
 import {
-  changedLines, checkDay, formatNightEmail, isEmptyPlan, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight,
+  changedLines, checkDay, DIDACTICS_LINE, formatNightEmail, isEmptyPlan, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight,
   sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
 } from './nightly-plan';
 import { addCases, type PastedCase } from './or-paste';
@@ -113,6 +114,27 @@ export function withWeekChanges(
     : `No changes from the weekly plan.\n\n${text}`;
 }
 
+/**
+ * The conference line for a new day: the conference calendar, didactics on a
+ * Thursday, and the rotation's repeating item. Undefined when there is nothing
+ * beyond the repeating item, which prints by itself.
+ */
+export function conferenceNote(dateIso: string, standing?: string): string | undefined {
+  const known = [conferencesOn(loadConferences(), dateIso)];
+  if (weekdayOf(dateIso) === 4 && !/didactic/i.test(standing ?? '')) known.push(DIDACTICS_LINE);
+  const parts = known.filter(Boolean);
+  return parts.length ? [standing?.trim(), ...parts].filter(Boolean).join('. ') : undefined;
+}
+
+/** The next day she writes a nightly email for: weekdays the holiday call team covers are skipped. */
+export function nextEmailDay(master: MasterSchedule | null, firstWorkday: string): string {
+  let d = firstWorkday;
+  while (holidayCall(master, d).length) {
+    do d = new Date(Date.parse(d + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10); while ([0, 6].includes(weekdayOf(d)));
+  }
+  return d;
+}
+
 // ── The draft ────────────────────────────────────────────────────────────────
 
 /** Which service's email she writes for this date, or null when there is none to write. */
@@ -128,7 +150,8 @@ export function serviceForNight(
   if (mine) return mine;
   const set = services.filter((s) => teamFor(rotationTeams, s.name, dateIso));
   if (set.length) return used && set.includes(used) ? used : set[0];
-  if (rotation) return null;
+  // On another rotation, or a holiday week: nothing to write.
+  if (me?.rotation) return null;
   return used;
 }
 
@@ -184,6 +207,7 @@ export function draftNight(
       prev: last?.plan ?? null, services, defaults: loadServiceDefaults()[name] ?? {},
       weekdayAttending: header.roundingByWeekday?.[weekday], teamIds,
       outIds: unavailableResidentIdsOn(unavailability, dateIso), allowedIds,
+      conference: conferenceNote(dateIso, rotTeam?.standing?.[weekday]),
     }).plan;
     // Nothing known about this day: no draft rather than an empty one.
     if (!last && !teamIds.length && !cases) return null;

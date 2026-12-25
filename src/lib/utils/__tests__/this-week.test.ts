@@ -120,3 +120,21 @@ assert.equal(emailsFrom({ myName: 'Nobody' }).filter((i) => i.key.startsWith('em
 
 // Who has no address yet.
 assert.deepEqual(missingAddresses(['Midway', 'Juniorly'], { Juniorly: 'j@example.edu' }), ['Midway']);
+
+// ── The early reminder drops once the final nudge is due; a Pre-Op shows her only her half (2026-12-25) ──
+const preop = { id: 'po', date: '2027-01-06', kind: 'Pre-Op' as const, people: [{ name: 'Chiefson' }, { name: 'Midway' }], article: 'Juniorly' };
+const preopItems = (today: string, over = {}) =>
+  buildWeek({ ...input, master: busy, weeks: [], conferences: [{ ...preop, ...over }], today }).now.filter((i) => i.source === 'conference').map((i) => i.text);
+assert.ok(preopItems('2027-01-02').some((t) => t.startsWith('Remind ')), 'a missed early reminder is still useful before the nudge');
+assert.ok(!preopItems('2027-01-04').some((t) => t.startsWith('Remind ')));
+assert.ok(preopItems('2027-01-04').some((t) => t.startsWith('Final nudge')));
+assert.ok(!preopItems('2027-01-02').some((t) => /Article: pick/.test(t)), 'the article is Juniorly\'s');
+assert.ok(preopItems('2027-01-02').some((t) => /Send the list/.test(t)));
+const mineIsArticle = preopItems('2027-01-02', { people: [{ name: 'Midway' }], article: 'Chiefson' });
+assert.ok(mineIsArticle.some((t) => /Article: pick/.test(t)) && !mineIsArticle.some((t) => /Send the list/.test(t)));
+
+// ── A holiday week is not a rotation to evaluate ──
+const withHoliday = { ...busy, people: busy.people.map((p) => (p.name === 'Chiefson' ? { ...p, rotations: ['Holiday', 'Onc', 'Onc', 'Onc'] } : p)) };
+assert.ok(!upcoming({ ...input, master: withHoliday, today: '2026-12-28', weeks: [] }, 60).some((i) => /Holiday/.test(i.text)));
+
+console.log('this-week reminders ok');

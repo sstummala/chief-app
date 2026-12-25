@@ -12,7 +12,7 @@ import { NightlyPlanner } from '@/components/chief/NightlyPlanner';
 import { ScheduleRosterPanel } from '@/components/chief/ScheduleRosterPanel';
 import { RotationTeamCard } from '@/components/chief/RotationTeamCard';
 import { loadRotationTeams, saveRotationTeams, startTeam, teamBlock, upsertTeam, type RotationTeam } from '@/lib/utils/rotation-team';
-import { nightTeam, sundayPostCall } from '@/lib/utils/nightly-draft';
+import { nextEmailDay, nightTeam, serviceForNight, sundayPostCall } from '@/lib/utils/nightly-draft';
 import { loadMyName } from '@/lib/utils/conference-prep';
 import {
   addResident, clearUnavailable, loadAllConfigs, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule,
@@ -66,10 +66,15 @@ export default function NightlyPlanPage() {
     setMaster(loadMasterSchedule());
     setRotationTeams(loadRotationTeams());
     loadSeedMasterIfNeeded().then((m) => { if (m) setMaster(m); })
-      .then(() => refreshCalendar()).then((s) => { if (s.linked) setMaster(loadMasterSchedule()); });
+      .then(() => refreshCalendar()).then((s) => { if (s.linked || s.copyFrom) setMaster(loadMasterSchedule()); });
     setSavedNames(Object.keys(loadAllConfigs()));
     setServiceName(localStorage.getItem(STORAGE_KEYS.SELECTED_SERVICE) ?? '');
-    setDateIso(nextWorkday());
+    // Open on tonight's email: the next working day, on the service she is on.
+    const saved = loadMasterSchedule();
+    const day = nextEmailDay(saved, nextWorkday());
+    const mine = serviceForNight(chiefServices(Object.keys(loadAllConfigs())), day, saved, loadMyName(), loadRotationTeams(), localStorage.getItem(STORAGE_KEYS.SELECTED_SERVICE));
+    if (mine) setServiceName(mine.name);
+    setDateIso(day);
     setMounted(true);
   }, []);
 
@@ -358,6 +363,7 @@ export default function NightlyPlanPage() {
         onVacation={onVacation}
         weekendCallText={weekendText}
         standing={rotTeam?.standing}
+        tonight={nextEmailDay(master, nextWorkday())}
         postCallIds={postCallIds}
       />
     </div>

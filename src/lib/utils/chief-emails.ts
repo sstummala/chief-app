@@ -11,7 +11,7 @@
  * lines from her "Gyn Onc Rotation Expectations" note, shortened.
  */
 
-import { teamOn, weekIndexOf, weekendCallFor, sameName, type MasterSchedule } from './master-schedule';
+import { holidayCall, teamOn, weekIndexOf, weekendCallFor, sameName, type MasterSchedule } from './master-schedule';
 import { eventLine, eventsBetween, type ConferenceEvent } from './conferences';
 import { STORAGE_KEYS } from './storage-keys';
 import type { ChiefService } from './team-sync';
@@ -215,6 +215,12 @@ export function weeklyEmail(
   const confs = eventsBetween(conferences, monday, addDays(monday, 6)).map(eventLine);
   confs.push('Thu: didactics from 1230, forward pagers');
   sections.push(`Conferences\n${bullets(confs)}`);
+
+  for (let i = 0; i < 4; i++) {
+    const day = addDays(monday, i);
+    const cover = holidayCall(master, day);
+    if (cover.length) sections.push(`Holiday ${['Mon', 'Tue', 'Wed', 'Thu'][i]} ${md(day)}: the call team covers\n${bullets(cover)}`);
+  }
 
   if (master && weekIndexOf(master, monday) >= 0) {
     const teamLines = services.map((s) => {

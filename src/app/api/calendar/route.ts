@@ -17,6 +17,18 @@ const savedLink = async () => {
   try { return cleanLink(await readFile(file(), 'utf8')); } catch { return null; }
 };
 
+/**
+ * A copy of the same calendars someone read for her, in
+ * data/calendar-copy.json ({ fetchedAt, calendars }, git-ignored). Used until
+ * she links them, so call and vacation are right as of that day.
+ */
+const savedCopy = async () => {
+  try {
+    const c = JSON.parse(await readFile(path.join(process.cwd(), 'data', 'calendar-copy.json'), 'utf8')) as { fetchedAt?: unknown; calendars?: unknown };
+    return typeof c.fetchedAt === 'string' && Array.isArray(c.calendars) ? { fetchedAt: c.fetchedAt, calendars: c.calendars } : null;
+  } catch { return null; }
+};
+
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 async function read(link: string): Promise<{ calendars: unknown[] } | { error: string }> {
@@ -35,7 +47,7 @@ async function read(link: string): Promise<{ calendars: unknown[] } | { error: s
 
 export async function GET() {
   const link = await savedLink();
-  if (!link) return Response.json({ linked: false });
+  if (!link) return Response.json({ linked: false, copy: await savedCopy() });
   const result = await read(link);
   return 'error' in result ? fail(result.error, 502) : Response.json({ linked: true, ...result });
 }

@@ -109,6 +109,7 @@ export function evalsDue(
   }
 
   for (const b of myBlocks(master, myName)) {
+    if (/holiday|vacation/i.test(b.rotation)) continue; // nobody evaluates a week off
     const due = workdayOnOrBefore(b.end);
     if (due < from || due > to) continue;
     out.push({ key: `eval-rot::${b.start}::${b.rotation}`, due, kind: 'rotation', text: `MedHub rotation eval: ${b.rotation}` });

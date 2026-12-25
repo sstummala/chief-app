@@ -113,6 +113,18 @@ export function involves(event: ConferenceEvent, myName: string): boolean {
   return event.people.some((p) => sameName(p.name, myName)) || (!!event.article && sameName(event.article, myName));
 }
 
+/**
+ * Her own steps on a conference. A Pre-Op's article and its lists belong to
+ * different people, so each sees only their half.
+ */
+export function myTasksFor(event: ConferenceEvent, templates: PrepTemplates, done: PrepDone, myName: string): PrepTask[] {
+  const tasks = tasksFor(event, templates, done);
+  if (!myName.trim() || event.kind !== 'Pre-Op' || !event.article) return tasks;
+  const article = sameName(event.article, myName);
+  const lists = event.people.some((p) => sameName(p.name, myName));
+  return tasks.filter((t) => (/^article\b/i.test(t.text) ? article : lists));
+}
+
 export interface DueItem extends PrepTask { event: ConferenceEvent }
 
 /** Unticked steps due by `today + days`, overdue ones included, for conferences not yet past. */
@@ -122,7 +134,7 @@ export function dueSoon(
   const until = addDays(today, days);
   return events
     .filter((e) => e.date >= today && involves(e, myName))
-    .flatMap((e) => tasksFor(e, templates, done).map((t) => ({ ...t, event: e })))
+    .flatMap((e) => myTasksFor(e, templates, done, myName).map((t) => ({ ...t, event: e })))
     .filter((t) => !t.done && t.due <= until)
     .sort((a, b) => a.due.localeCompare(b.due) || a.event.date.localeCompare(b.event.date));
 }

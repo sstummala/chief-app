@@ -45,8 +45,9 @@ export function CalendarLink({ status, today, open, onOpen, onClose, onChange }:
       if (!res.ok) { setError(json.error ?? 'That did not work. Try again.'); return; }
       if (!value) {
         saveCalendar(null);
-        onChange({ linked: false });
-        toast.success('Unlinked. Call and vacation come from the master schedule again.');
+        const s = await refreshCalendar(true);
+        onChange(s);
+        toast.success(s.copyFrom ? `Unlinked. Call and vacation come from the copy of ${when(s.copyFrom)}.` : 'Unlinked. Call and vacation come from the master schedule again.');
         return;
       }
       const calendars = readCalendars(json);
@@ -107,6 +108,7 @@ export function CalendarLink({ status, today, open, onOpen, onClose, onChange }:
         </>
       ) : (
         <>
+          {status.copyFrom && <p>Right now the app uses a copy of the calendars from {when(status.copyFrom)}. It does not see later changes.</p>}
           <p>Link them once and call and vacation stay up to date by themselves. It takes about five minutes.</p>
           <ol className="list-decimal space-y-3 pl-5">
             <li>
