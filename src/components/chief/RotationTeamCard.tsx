@@ -13,19 +13,20 @@ function shortDate(iso: string): string {
 }
 
 /**
- * "Team for this rotation" (2026-12-07): enter the R4/R3/R2/R1, students and PAs
- * once, with their clinic half day and days off; every day of the rotation then
- * offers just them. Starts from the master schedule block when there is one.
+ * Who is on the team that day. Residents come from the master schedule by
+ * themselves; she adds students and PAs, takes someone off, or sets clinic half
+ * days and the repeating week. `team` carries only those changes.
  */
 export function RotationTeamCard({
-  service, team, roster, suggestion, onStart, onChange, onRoster,
+  service, team, memberIds, scheduleIds, roster, onChange, onRoster,
 }: {
   service: string;
-  team: RotationTeam | undefined;
+  team: RotationTeam;
+  /** Everyone on it that day. */
+  memberIds: string[];
+  /** Those who are there because the schedule says so. */
+  scheduleIds: string[];
   roster: ScheduleResident[];
-  /** What starting now would give (master schedule block, or empty four weeks). */
-  suggestion: RotationTeam;
-  onStart: () => void;
   onChange: (team: RotationTeam) => void;
   onRoster: (roster: ScheduleResident[]) => void;
 }) {
@@ -33,27 +34,18 @@ export function RotationTeamCard({
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Kind>('MS');
 
-  if (!team) {
-    const names = suggestion.memberIds.map((id) => roster.find((r) => r.id === id)).filter((r): r is ScheduleResident => !!r);
-    return (
-      <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-border bg-card/60 p-4 text-sm">
-        <Users className="h-4 w-4 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">Set the {service} team once for the rotation</p>
-          <p className="text-xs text-muted-foreground">
-            {names.length
-              ? `${shortDate(suggestion.start)}–${shortDate(suggestion.end)} from the master schedule: ${names.map((r) => `${r.name} (${personTag(r)})`).join(', ')}. Add students and PAs after.`
-              : `${shortDate(suggestion.start)}–${shortDate(suggestion.end)}. Add the residents, students and PAs; each day then offers just them.`}
-          </p>
-        </div>
-        <Button size="sm" onClick={onStart}>Set the team</Button>
-      </section>
-    );
-  }
-
-  const members = orderedMembers(team, roster);
-  const addable = roster.filter((r) => !team.memberIds.includes(r.id));
-  const add = (id: string) => onChange({ ...team, memberIds: [...team.memberIds, id] });
+  const members = orderedMembers(memberIds, roster);
+  const addable = roster.filter((r) => !memberIds.includes(r.id));
+  const add = (id: string) => onChange({
+    ...team,
+    removedIds: (team.removedIds ?? []).filter((x) => x !== id),
+    memberIds: scheduleIds.includes(id) ? team.memberIds : [...new Set([...team.memberIds, id])],
+  });
+  const takeOff = (id: string) => onChange({
+    ...team,
+    memberIds: team.memberIds.filter((x) => x !== id),
+    removedIds: scheduleIds.includes(id) ? [...new Set([...(team.removedIds ?? []), id])] : team.removedIds,
+  });
 
   function addNew(e: React.FormEvent) {
     e.preventDefault();
@@ -83,12 +75,12 @@ export function RotationTeamCard({
             <button type="button" onClick={() => setEditing(editing === r.id ? null : r.id)} className="py-0.5 pl-2 pr-1 hover:underline" title="Clinic half day and days off">
               {r.name} ({personTag(r)}){scheduleNote(r) ? ` · ${scheduleNote(r)}` : ''}
             </button>
-            <button type="button" aria-label={`Take ${r.name} off the team`} onClick={() => onChange({ ...team, memberIds: team.memberIds.filter((x) => x !== r.id) })} className="rounded-full p-0.5 pr-1.5 hover:bg-primary/15">
+            <button type="button" aria-label={`Take ${r.name} off the team`} onClick={() => takeOff(r.id)} className="rounded-full p-0.5 pr-1.5 hover:bg-primary/15">
               <X className="h-3 w-3" />
             </button>
           </span>
         ))}
-        {members.length === 0 && <span className="text-xs text-muted-foreground">Nobody yet.</span>}
+        {members.length === 0 && <span className="text-xs text-muted-foreground">Nobody on the schedule for this day.</span>}
       </div>
       {editing && roster.find((r) => r.id === editing) && (
         <RegularDays r={roster.find((r) => r.id === editing)!} onChange={(p) => onRoster(updateResident(editing, p))} />
@@ -121,7 +113,7 @@ export function RotationTeamCard({
           </label>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">Every day from {shortDate(team.start)} to {shortDate(team.end)} offers just these people. Tap a name for their clinic half day and days off; those and the Every lines go into each day&apos;s email by themselves.</p>
+      <p className="text-xs text-muted-foreground">Residents come from the master schedule and change with it. Students and PAs you add stay from {shortDate(team.start)} to {shortDate(team.end)}. Tap a name for their clinic half day and days off; those and the Every lines go into each day&apos;s email by themselves.</p>
     </section>
   );
 }

@@ -1,6 +1,6 @@
 // Made-up patients, MRNs and surgeons only.
 import assert from 'node:assert/strict';
-import { caseLine, parseOrPaste, purgeOldPhi, scrubProcedure, withPhi } from '../or-paste';
+import { addCases, caseLine, parseOrPaste, purgeOldPhi, scrubProcedure, withPhi } from '../or-paste';
 import { keepKey } from '../backup';
 import { STORAGE_KEYS } from '../storage-keys';
 
@@ -42,4 +42,15 @@ assert.deepEqual(purgeOldPhi(store, '2027-01-08').tags, store.tags);
 assert.equal(keepKey(STORAGE_KEYS.OR_PHI), false);
 assert.equal(keepKey('chief-or-phi-v2'), false);
 assert.equal(keepKey('chief-todos-v1'), true);
+// Names in capitals, as Epic often prints them; procedures in capitals are kept.
+assert.equal(scrubProcedure('DOE,JANE A TLH, BSO'), 'TLH, BSO');
+for (const keep of ['TLH, BSO, SLND, PALND', 'HYSTERECTOMY, TOTAL LAPAROSCOPIC', 'BS, LOA, HIPEC', 'SLND, OMENTECTOMY']) assert.equal(scrubProcedure(keep), keep);
+assert.equal(parseOrPaste('KFK OR 2\n0730 DOE,JANE 1234567 TLH, BS')[0].initials, 'JD');
+
+// The same room written two ways, and the same case written two ways, are one.
+const merged = addCases(
+  [{ id: 'z', label: 'Zinnia OR', room: 'KFK OR 2', residentIds: ['f'], cases: ['0730: TLH, BS'] }],
+  [{ room: 'KFK OR 02', time: '07:30', procedure: 'TLH, BS, cystoscopy' }, { room: 'KFK OR 02', time: '11:00', procedure: 'Dx lsc' }],
+);
+assert.deepEqual(merged.map((b) => [b.room, b.residentIds, b.cases]), [['KFK OR 2', ['f'], ['07:30 TLH, BS, cystoscopy', '11:00 Dx lsc']]]);
 console.log('or-paste ok');

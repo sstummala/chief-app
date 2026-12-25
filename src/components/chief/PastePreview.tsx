@@ -1,0 +1,178 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import { AlertTriangle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { mondayOfIso } from '@/lib/utils/chief-emails';
+import { nextWorkday, type ScheduleResident } from '@/lib/utils/schedule-builder';
+import type { MasterSchedule } from '@/lib/utils/master-schedule';
+import { caseLine } from '@/lib/utils/or-paste';
+import {
+  applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, readPaste, type Paste,
+} from '@/lib/utils/paste-box';
+import { loadRotationTeams } from '@/lib/utils/rotation-team';
+import type { ChiefService } from '@/lib/utils/team-sync';
+
+const KIND: Record<Paste['kind'], string> = {
+  conferences: "The coordinator's conference email",
+  service: "A service's weekly email",
+  or: 'An OR schedule from Epic',
+  addresses: 'Names with email addresses',
+};
+
+const day = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** The next ten workdays, with `first` and `extra` among them. */
+function dayChoices(first: string, extra: string | null): string[] {
+  const out = new Set(extra ? [first, extra] : [first]);
+  let d = first;
+  while (out.size < 10) { d = nextWorkday(new Date(d + 'T12:00:00')); out.add(d); }
+  return [...out].sort();
+}
+
+const selectClass = 'h-9 rounded-lg border border-border bg-card px-2 text-[14px]';
+
+/**
+ * What a paste into the box on This week holds (paste-box.ts), before anything
+ * is saved. The text stays in memory only and goes when this closes.
+ */
+export function PastePreview({ text, today, roster, master, services, service: usual, dateIso: tonight, onAdded, onCancel }: {
+  text: string; today: string; roster: ScheduleResident[]; master: MasterSchedule | null; services: ChiefService[];
+  /** Used when the text does not say. */
+  service: ChiefService; dateIso: string;
+  onAdded: () => void; onCancel: () => void;
+}) {
+  const [pickedKind, setPickedKind] = useState<Paste['kind'] | null>(null);
+  const [pickedService, setPickedService] = useState<string | null>(null);
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const [withPatients, setWithPatients] = useState(false);
+
+  const forced = services.find((s) => s.name === pickedService);
+  const found = useMemo(
+    () => readPaste(text, { today, roster, master, services, service: usual }, forced),
+    [text, today, roster, master, services, usual, forced],
+  );
+  const paste = found.find((p) => p.kind === pickedKind) ?? found[0];
+  const service = forced ?? (paste?.kind === 'service' ? paste.service : usual);
+  const date = pickedDay ?? (paste?.kind === 'or' ? paste.date : null) ?? tonight;
+
+  if (!paste) {
+    return (
+      <section role="status" className="space-y-3 rounded-[22px] border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+        <p className="font-semibold">I can&apos;t tell what that is, so nothing was saved.</p>
+        <p className="text-[14px] text-muted-foreground">
+          This box reads the coordinator&apos;s conference email, a service&apos;s weekly email, an OR schedule from Epic, and names with email addresses. For a to-do, type it on one line.
+        </p>
+        <Button size="sm" variant="outline" onClick={onCancel}>Close</Button>
+      </section>
+    );
+  }
+
+  const replaced = paste.kind === 'service' ? daysReplaced(paste) : [];
+
+  function add() {
+    if (paste.kind === 'conferences') {
+      applyConferences(paste.events);
+      toast.success(`Added ${many(paste.events.length, 'conference')}.`);
+    } else if (paste.kind === 'service') {
+      applyServiceWeek(paste.service.name, paste.week);
+      toast.success(`Filled ${many(Object.keys(paste.week.days).length, 'day')} for ${paste.service.name}.`);
+    } else if (paste.kind === 'or') {
+      applyOrCases(service, date, paste.cases, { master, teams: loadRotationTeams(), today, withPatients });
+      toast.success(`Added ${many(paste.cases.length, 'case')} to ${day(date)}.`, { description: 'Check them against Epic.' });
+    } else {
+      applyAddresses(paste.addresses);
+      toast.success('Email addresses saved.');
+    }
+    onAdded();
+  }
+
+  const servicePicker = (
+    <label className="flex items-center gap-2">For
+      <select className={selectClass} value={service.name} onChange={(e) => setPickedService(e.target.value)}>
+        {services.map((s) => <option key={s.name}>{s.name}</option>)}
+      </select>
+    </label>
+  );
+
+  return (
+    <section aria-label="What you pasted" className="space-y-3 rounded-[22px] border border-primary/30 bg-card p-5 text-[14px] shadow-[var(--shadow-card)]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {found.length > 1 ? (
+          <label className="flex items-center gap-2 font-semibold">This is
+            <select className={selectClass} value={paste.kind} onChange={(e) => setPickedKind(e.target.value as Paste['kind'])}>
+              {found.map((p) => <option key={p.kind} value={p.kind}>{KIND[p.kind]}</option>)}
+            </select>
+          </label>
+        ) : <h2 className="text-[16px] font-bold">{KIND[paste.kind]}</h2>}
+        <span className="text-muted-foreground">Not saved yet</span>
+      </div>
+
+      {paste.kind === 'conferences' && (
+        <List items={paste.events.map((e) => `${day(e.date)} · ${e.kind}${e.title ? ` ${e.title}` : ''}${e.people.length ? `: ${e.people.map((p) => p.name).join(', ')}` : ''}`)} />
+      )}
+
+      {paste.kind === 'service' && (
+        <>
+          <div className="flex flex-wrap items-center gap-3">{servicePicker}<span>Week of {day(paste.week.monday)}</span></div>
+          <List items={Object.entries(paste.week.days).sort().map(([d, p]) => [
+            day(d),
+            p.roundingAttending && `rounding ${p.roundingAttending}`,
+            p.or.length && many(p.or.length, 'OR room'),
+            p.clinic.length && many(p.clinic.length, 'clinic'),
+          ].filter(Boolean).join(' · '))} />
+          {Object.keys(paste.week.addresses).length > 0 && <p>Also saves {Object.keys(paste.week.addresses).length} of the email addresses in it.</p>}
+          {paste.week.unmatched.length > 0 && <p>Not a resident I know, so left out: {paste.week.unmatched.join(', ')}.</p>}
+          {replaced.length > 0 && (
+            <p className="flex items-start gap-1.5 font-semibold" style={{ color: 'var(--soon)' }}>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />This replaces what is already planned for {replaced.map(day).join(', ')}.
+            </p>
+          )}
+        </>
+      )}
+
+      {paste.kind === 'or' && (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            {servicePicker}
+            <label className="flex items-center gap-2">on
+              <select className={selectClass} value={date} onChange={(e) => setPickedDay(e.target.value)}>
+                {dayChoices(tonight, paste.date).map((d) => <option key={d} value={d}>{day(d)}</option>)}
+              </select>
+            </label>
+          </div>
+          <List items={paste.cases.map((c) => [c.room, c.surgeon, caseLine(c)].filter(Boolean).join(' · '))} />
+          <label className="flex items-start gap-2 text-[13px]">
+            <input type="checkbox" checked={withPatients} onChange={(e) => setWithPatients(e.target.checked)} className="mt-0.5" />
+            <span>Include initials and MRN in this day&apos;s email (for the encrypted team email). Kept in this browser only, never in a backup, and erased after that week.</span>
+          </label>
+          <p className="text-[13px] text-muted-foreground">Read on this Mac only. Check the lines above: patient names should not be in them.</p>
+        </>
+      )}
+
+      {paste.kind === 'addresses' && <List items={Object.entries(paste.addresses).map(([n, a]) => `${n} · ${a}`)} />}
+
+      <div className="flex gap-2">
+        <Button size="sm" onClick={add}>{replaced.length ? 'Replace and add' : 'Add'}</Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+    </section>
+  );
+}
+
+function List({ items }: { items: string[] }) {
+  return <ul className="max-h-64 list-disc space-y-0.5 overflow-auto pl-5">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>;
+}
+
+/** The service a paste is for when it does not say: tonight's, else the next one of hers, else the first. */
+export function usualService(tonight: ChiefService | null, services: ChiefService[], mine: (monday: string) => ChiefService[], today: string): ChiefService {
+  if (tonight) return tonight;
+  for (let w = 0; w < 26; w++) {
+    const monday = mondayOfIso(new Date(Date.parse(today + 'T12:00:00Z') + w * 7 * 86_400_000).toISOString().slice(0, 10));
+    const m = mine(monday);
+    if (m.length) return m[0];
+  }
+  return services[0];
+}

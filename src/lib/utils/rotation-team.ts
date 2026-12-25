@@ -1,20 +1,20 @@
 /**
- * The team for a rotation, entered once at its start (2026-12-07, her ask:
- * "enter the names of the respective R1, R2 or R3(s) at the start of the
- * rotation … and be moved around within each week's schedule").
- *
- * A team is a service, a date range and the roster ids on it (residents,
- * students, PAs). It starts from the master schedule block that holds the date;
- * she adds students and PAs and edits from there. While a team covers a date,
- * the nightly planner offers only those people and prefills from them.
+ * The team for a rotation. Residents come from the master schedule for each
+ * day (2026-12-25, her ask: "can't you see … who is on my team already"), so a
+ * change of intern mid-block needs nothing from her. A saved team holds only
+ * what she changed on top: students, PAs or anyone else she added, anyone she
+ * took off, and the repeating week. It lasts for her whole block.
  *
  * `placesFor` / `togglePlace` are the "tap a name, pick where" moves: rounding,
  * pager, an OR room, a clinic, overnight.
  */
 import { STORAGE_KEYS } from './storage-keys';
-import { sameName } from './master-schedule';
+import { blocksFor } from './chief-emails';
+import { myBlocks } from './evaluations';
+import { rotationMatches, sameName, type MasterSchedule } from './master-schedule';
 import { serviceDay } from './nightly-plan';
 import type { DayPlan, ScheduleResident } from './schedule-builder';
+import type { ChiefService } from './team-sync';
 
 export interface RotationTeam {
   id: string;
@@ -22,7 +22,12 @@ export interface RotationTeam {
   start: string;
   /** Last day, inclusive. */
   end: string;
+  /** Who she added. In a team saved before `live`, everyone: see `liveTeam`. */
   memberIds: string[];
+  /** On the schedule, but she took them off. */
+  removedIds?: string[];
+  /** Residents are read from the schedule, not copied in. */
+  live?: true;
   /** The repeating week: weekday (1 = Monday) → e.g. "Pre-op conference 0700", "Didactics PM". */
   standing?: Record<number, string>;
 }
@@ -59,28 +64,42 @@ export function upsertTeam(teams: RotationTeam[], team: RotationTeam): RotationT
   return teams.some((t) => t.id === team.id) ? teams.map((t) => (t.id === team.id ? team : t)) : [...teams, team];
 }
 
-/**
- * A new team for the date: the master schedule block's dates and residents when
- * there is one, else four weeks from that Monday and nobody yet.
- */
-export function startTeam(
-  service: string,
-  dateIso: string,
-  roster: ScheduleResident[],
-  block?: { start: string; end: string; team: { name: string }[] } | null,
-): RotationTeam {
-  const start = block?.start ?? mondayOf(dateIso);
-  const end = block?.end ?? addDays(start, 27);
-  const memberIds = (block?.team ?? [])
-    .map((t) => roster.find((r) => sameName(r.name, t.name))?.id)
-    .filter((id): id is string => !!id);
-  return { id: `${service}|${start}`, service, start, end, memberIds: [...new Set(memberIds)] };
+/** The dates a team lasts: her own block when she is on this service, else the service's block. */
+export function teamBlock(
+  service: ChiefService, dateIso: string, master: MasterSchedule | null, myName: string,
+): { start: string; end: string } | null {
+  if (!master) return null;
+  const on = (b: { start: string; end: string }) => b.start <= dateIso && dateIso <= b.end;
+  const b = myBlocks(master, myName).find((x) => on(x) && rotationMatches(x.rotation, service.masterRotations))
+    ?? blocksFor(master, service).find(on);
+  return b ? { start: b.start, end: b.end } : null;
 }
 
-/** Members in the order a team list reads: R4, R3, R2, R1, students, PAs. */
-export function orderedMembers(team: RotationTeam, roster: ScheduleResident[]): ScheduleResident[] {
+/** A team with nothing changed yet: the block's dates, else four weeks from that Monday. */
+export function startTeam(service: string, dateIso: string, block?: { start: string; end: string } | null): RotationTeam {
+  const start = block?.start ?? mondayOf(dateIso);
+  return { id: `${service}|${start}`, service, start, end: block?.end ?? addDays(start, 27), memberIds: [], live: true };
+}
+
+/** A team saved when residents were copied in: those on the schedule now come from it, the rest are her additions. */
+export function liveTeam(team: RotationTeam, roster: ScheduleResident[], master: MasterSchedule | null): RotationTeam {
+  if (team.live) return team;
+  const fromSchedule = (id: string) => {
+    const r = roster.find((x) => x.id === id);
+    return !!r && (!r.role || r.role === 'resident') && !!master?.people.some((p) => sameName(p.name, r.name));
+  };
+  return { ...team, memberIds: team.memberIds.filter((id) => !fromSchedule(id)), live: true };
+}
+
+/** Roster ids on the team that day: the schedule's, plus who she added, less who she took off. */
+export function membersOn(team: RotationTeam | undefined, scheduleIds: string[]): string[] {
+  return [...new Set([...scheduleIds, ...(team?.memberIds ?? [])])].filter((id) => !team?.removedIds?.includes(id));
+}
+
+/** In the order a team list reads: R4, R3, R2, R1, students, PAs. */
+export function orderedMembers(ids: string[], roster: ScheduleResident[]): ScheduleResident[] {
   const rank = (r: ScheduleResident) => (r.role === 'student' ? 5 : r.role === 'pa' ? 6 : 4 - r.pgyLevel);
-  return team.memberIds
+  return ids
     .map((id) => roster.find((r) => r.id === id))
     .filter((r): r is ScheduleResident => !!r)
     .sort((a, b) => rank(a) - rank(b));

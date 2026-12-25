@@ -9,11 +9,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
 import { loadAllConfigs } from '@/lib/utils/schedule-builder';
-import { loadMasterSchedule, type MasterSchedule } from '@/lib/utils/master-schedule';
+import { loadMasterSchedule, sameName, type MasterSchedule } from '@/lib/utils/master-schedule';
+import { loadMyName } from '@/lib/utils/conference-prep';
 import { loadConferences, type ConferenceEvent } from '@/lib/utils/conferences';
 import { chiefServices } from '@/lib/utils/team-sync';
 import {
-  blocksFor, loadEmailSettings, mondayOfIso, saveEmailSettings, startOfRotationEmail, weeklyEmail,
+  blocksFor, loadEmailSettings, mondayOfIso, myServices, rotationMates, saveEmailSettings, startOfRotationEmail, weeklyEmail,
   type ChiefEmailSettings,
 } from '@/lib/utils/chief-emails';
 
@@ -34,7 +35,7 @@ const longDay = (iso: string) =>
   new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 /** The email as text, with Copy and Mail, and an edit box that does not change what is saved. */
-function EmailPreview({ subject, body }: { subject: string; body: string }) {
+function EmailPreview({ subject, body, to }: { subject: string; body: string; to: string[] }) {
   const [text, setText] = useState(body);
   useEffect(() => setText(body), [body]);
   async function copy() {
@@ -47,7 +48,7 @@ function EmailPreview({ subject, body }: { subject: string; body: string }) {
         <h2 className="text-sm font-semibold">Subject: {subject}</h2>
         <div className="flex gap-2">
           <Button size="sm" onClick={copy}><Copy className="h-4 w-4" />Copy</Button>
-          <OutlookButton draft={{ subject, body: text }} />
+          <OutlookButton draft={{ subject, body: text }} names={to} />
         </div>
       </div>
       <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(40, text.split('\n').length + 2)} className="font-mono text-xs leading-relaxed" />
@@ -92,8 +93,12 @@ export default function EmailsPage() {
 
   if (!mounted || !settings) return null;
 
-  const weekly = weeklyEmail(weekDay, master, services, conferences, settings);
-  const welcome = block && service ? startOfRotationEmail(block, service, master, conferences, settings) : null;
+  const myName = loadMyName();
+  const notMe = (names: string[]) => names.filter((n) => !sameName(n, myName));
+  // The same email as This week: her service that week, or all of them on a week she is on none.
+  const mine = myServices(master, services, myName, mondayOfIso(weekDay));
+  const weekly = weeklyEmail(weekDay, master, mine.length ? mine : services, conferences, settings);
+  const welcome = block && service ? startOfRotationEmail(block, service, master, conferences, settings, myName) : null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -214,9 +219,9 @@ export default function EmailsPage() {
         </div>
 
         <div>
-          {tab === 'weekly' && <EmailPreview subject={weekly.subject} body={weekly.body} />}
+          {tab === 'weekly' && <EmailPreview subject={weekly.subject} body={weekly.body} to={notMe(mine.flatMap((s) => (master?.people.some((p) => sameName(p.name, myName)) ? rotationMates(master, s, mondayOfIso(weekDay)) : [])))} />}
           {tab === 'rotation' && (welcome
-            ? <EmailPreview subject={welcome.subject} body={welcome.body} />
+            ? <EmailPreview subject={welcome.subject} body={welcome.body} to={notMe(block?.team.map((p) => p.name) ?? [])} />
             : <p className="text-sm text-muted-foreground">Load the master schedule to see each block&apos;s team.</p>)}
         </div>
       </div>

@@ -18,11 +18,12 @@ import {
 } from '@/lib/utils/master-schedule';
 import { loadConferences, loadSeedConferencesIfEmpty, mergeEvents, parseAssignmentEmail, saveConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
-import { loadEmailSettings, mondayOfIso, teachingTopic } from '@/lib/utils/chief-emails';
+import { loadEmailSettings, mondayOfIso, myServices, teachingTopic } from '@/lib/utils/chief-emails';
 import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
 import { draftNight, saveNightDraft, serviceForNight } from '@/lib/utils/nightly-draft';
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import { ReadyNight } from '@/components/chief/ReadyNight';
+import { PastePreview, usualService } from '@/components/chief/PastePreview';
 import { RequestBox } from '@/components/chief/RequestBox';
 import { CalendarLink } from '@/components/chief/CalendarLink';
 import { refreshCalendar, type CalendarStatus } from '@/lib/utils/call-calendar';
@@ -31,6 +32,10 @@ import { balance, scheduleConflicts, type ConflictFix } from '@/lib/utils/schedu
 import { loadPeopleNotes, type PeopleNotes } from '@/lib/utils/people-notes';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { PeopleSection } from '@/components/chief/PeopleSection';
+import { mentionsPatient } from '@/lib/utils/or-paste';
+import { loadAddressBook, missingAddresses } from '@/lib/utils/outlook';
+import { looksPasted } from '@/lib/utils/paste-box';
+import { requestProblem } from '@/lib/utils/request-schema';
 import { calendarFile } from '@/lib/utils/ics';
 import { loadTodos, parseQuickAdd, saveTodos } from '@/lib/utils/todos';
 import { buildWeek, loadTodoDone, saveTodoDone, upcoming, weekAhead, type TodoDone, type TodoItem, type WeekInput } from '@/lib/utils/this-week';
@@ -88,6 +93,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
 function Row({ item, today, onToggle, onDelete, listHref }: { item: TodoItem; today: string; onToggle: () => void; onDelete?: () => void; listHref?: string | null }) {
   const overdue = !item.done && item.due < today;
   const soon = !item.done && !overdue && item.due <= addDaysIso(today, 1);
+  const noAddress = item.email && !item.done ? missingAddresses(item.to ?? [], loadAddressBook()) : [];
   async function copy() {
     if (!item.email) return;
     await navigator.clipboard.writeText(item.email.body);
@@ -127,6 +133,9 @@ function Row({ item, today, onToggle, onDelete, listHref }: { item: TodoItem; to
             <Button size="sm" variant="outline" onClick={copy}><Copy className="h-3.5 w-3.5" />Copy email</Button>
             <OutlookButton draft={item.email} names={item.to ?? []} variant="ghost" />
           </div>
+        )}
+        {noAddress.length > 0 && (
+          <p className="mt-1.5 text-[12.5px] text-muted-foreground">No address yet: {noAddress.join(', ')}. Paste an email they&apos;re on into the box above.</p>
         )}
       </div>
       {onDelete && (
@@ -223,6 +232,8 @@ export default function ThisWeekPage() {
   const [nameDraft, setNameDraft] = useState('');
   const [pasted, setPasted] = useState('');
   const [quick, setQuick] = useState('');
+  /** Text pasted into the box, held only while its preview is open. */
+  const [boxPaste, setBoxPaste] = useState<string | null>(null);
   const [setupHidden, setSetupHidden] = useState(true);
   const [hour, setHour] = useState(12);
   const xlsx = useRef<HTMLInputElement>(null);
@@ -351,6 +362,11 @@ export default function ThisWeekPage() {
 
   function addQuick() {
     if (!input) return;
+    const staff = [...input.roster, ...(input.master?.people ?? [])].map((p) => p.name);
+    if (requestProblem(quick) || mentionsPatient(quick, staff)) {
+      toast.error('Not saved: that looks like it has patient details. Take them out and try again.');
+      return;
+    }
     const people = [...new Set([...input.roster.map((r) => r.name), ...(input.master?.people.map((p) => p.name) ?? [])])];
     const parsed = parseQuickAdd(quick, input.today, people);
     if (!parsed) return;
@@ -532,6 +548,13 @@ export default function ThisWeekPage() {
         />
       )}
 
+      {calendar && !calendar.linked && !calendar.problem && !showCalendar && input.master && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[18px] border border-border bg-card px-4 py-3 text-[14px]">
+          <span className="min-w-0 flex-1">Vacation and call come from the master schedule, which may be out of date.</span>
+          <Button size="sm" variant="outline" onClick={() => setShowCalendar(true)}><CalendarSync className="h-3.5 w-3.5" />Link the calendars</Button>
+        </p>
+      )}
+
       {/* First run */}
       {showSetup && (
         <section className="space-y-4 rounded-2xl border border-primary/25 bg-primary/5 p-5">
@@ -563,17 +586,31 @@ export default function ThisWeekPage() {
         </section>
       )}
 
-      {/* Quick add */}
+      {/* Quick add: a typed line is a to-do; anything longer that is pasted is read and shown first. */}
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); addQuick(); }}>
         <Input
           value={quick}
           onChange={(e) => setQuick(e.target.value)}
-          placeholder="What's on your mind? e.g. Check in with Alder about feedback fri"
-          aria-label="Add a to-do"
+          onPaste={(e) => {
+            const t = e.clipboardData.getData('text/plain');
+            if (!looksPasted(t)) return;
+            e.preventDefault();
+            setBoxPaste(t);
+          }}
+          placeholder="What's on your mind? Type a to-do, or paste an email or OR schedule"
+          aria-label="Type a to-do or paste an email or schedule"
           className="h-12 rounded-full bg-card px-5 text-[15px] shadow-[var(--shadow-card)]"
         />
         <Button type="submit" className="h-12 rounded-full px-5" disabled={!quick.trim()}><Plus className="h-4 w-4" /><span className="hidden sm:inline">Add</span></Button>
       </form>
+      {boxPaste !== null && (
+        <PastePreview
+          key={boxPaste} text={boxPaste} today={input.today} roster={input.roster} master={input.master} services={input.services}
+          service={usualService(tonightsService(input), input.services, (monday) => (input.master ? myServices(input.master, input.services, input.myName, monday) : []), input.today)}
+          dateIso={nextWorkday()}
+          onAdded={() => { setBoxPaste(null); setInput(readInput()); }} onCancel={() => setBoxPaste(null)}
+        />
+      )}
 
       {(night || readyItems.length > 0) && (
         <Section

@@ -4,18 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardPaste, Download, FileSpreadsheet, FolderInput, Mail, Users } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
-import { parseServiceEmail } from '@/lib/utils/service-email';
-import { loadAddressBook, saveAddressBook } from '@/lib/utils/outlook';
-import { isEmptyPlan, servicesOf } from '@/lib/utils/nightly-plan';
+import { applyServiceWeek, daysReplaced, readServiceWeek } from '@/lib/utils/paste-box';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
 import { NightlyPlanner } from '@/components/chief/NightlyPlanner';
 import { ScheduleRosterPanel } from '@/components/chief/ScheduleRosterPanel';
 import { RotationTeamCard } from '@/components/chief/RotationTeamCard';
-import { loadRotationTeams, saveRotationTeams, startTeam, upsertTeam, type RotationTeam } from '@/lib/utils/rotation-team';
+import { loadRotationTeams, saveRotationTeams, startTeam, teamBlock, upsertTeam, type RotationTeam } from '@/lib/utils/rotation-team';
 import { nightTeam, sundayPostCall } from '@/lib/utils/nightly-draft';
-import { blocksFor } from '@/lib/utils/chief-emails';
+import { loadMyName } from '@/lib/utils/conference-prep';
 import {
   addResident, clearUnavailable, loadAllConfigs, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule,
   mondayOf, nextWorkday, saveWeekSchedule, setUnavailable, personTag,
@@ -82,12 +80,12 @@ export default function NightlyPlanPage() {
   }, [mounted, service, dateIso]);
 
   const savedPlanJson = week && dateIso ? JSON.stringify(week.dayPlans?.[dateIso] ?? {}) : '';
-  // Who is on this service that day: the team she set for the rotation, else the master schedule's
+  // Who is on this service that day: the master schedule's residents, plus what she changed
   // (shared with the "Ready for you" draft on This week).
-  const { team, rotTeam, people, teamIds, allowedIds } = useMemo(
+  const { team, rotTeam, memberIds, people, teamIds, allowedIds } = useMemo(
     () => (service && dateIso
       ? nightTeam(service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone)
-      : { team: null, rotTeam: undefined, people: roster, teamIds: [], allowedIds: undefined }),
+      : { team: null, rotTeam: undefined, memberIds: [], people: roster, teamIds: [], allowedIds: undefined }),
     [service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone],
   );
 
@@ -102,11 +100,12 @@ export default function NightlyPlanPage() {
     toast.success(`Added to roster: ${missing.map((m) => `${m.name} (R${m.pgy})`).join(', ')}`);
   }, [team, roster]);
 
-  const suggestion = useMemo(() => {
-    if (!service || !dateIso) return null;
-    const block = master ? blocksFor(master, service).find((b) => b.start <= dateIso && dateIso <= b.end) : null;
-    return startTeam(service.name, dateIso, roster, block);
-  }, [master, service, dateIso, roster]);
+  // Her changes to the team, or a fresh sheet for the block; saved once she changes something.
+  const teamEdits = useMemo(
+    () => (service && dateIso ? rotTeam ?? startTeam(service.name, dateIso, teamBlock(service, dateIso, master, loadMyName())) : null),
+    [service, dateIso, master, rotTeam],
+  );
+  const scheduleIds = team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : [];
 
   function saveRotTeam(t: RotationTeam) {
     const next = upsertTeam(rotationTeams, t);
@@ -188,27 +187,21 @@ export default function NightlyPlanPage() {
 
   // The weekly email the team sends (e.g. "IHC Gyn 11/4-12/30"): fills the week for this service.
   const parsedWeek = useMemo(() => {
-    if (!pasted.trim() || !config) return null;
+    if (!pasted.trim() || !config || !service) return null;
     const today = new Date();
     const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    return parseServiceEmail(pasted, roster, servicesOf(config), todayIso);
-  }, [pasted, roster, config]);
+    return readServiceWeek(pasted, service, { today: todayIso, roster, master });
+  }, [pasted, roster, config, service, master]);
 
   function applyServiceEmail() {
     if (!parsedWeek || !service) return;
-    const target = loadWeekSchedule(service.name, parsedWeek.monday);
-    const replacing = Object.keys(parsedWeek.days).filter((d) => target.dayPlans?.[d] && !isEmptyPlan(target.dayPlans[d]));
+    const replacing = daysReplaced({ service, week: parsedWeek });
     if (replacing.length && !window.confirm(`Replace the plans already saved for ${replacing.length} day${replacing.length === 1 ? '' : 's'} that week?`)) return;
-    const updated = {
-      ...target,
-      header: { ...(target.header ?? {}), ...parsedWeek.header },
-      dayPlans: { ...(target.dayPlans ?? {}), ...parsedWeek.days },
-    };
-    saveWeekSchedule(updated);
-    saveAddressBook({ ...loadAddressBook(), ...parsedWeek.addresses });
+    applyServiceWeek(service.name, parsedWeek);
+    setRoster(loadResidents());
     const first = Object.keys(parsedWeek.days).sort()[0];
-    if (mondayOf(dateIso) === parsedWeek.monday) setWeek(updated);
-    setDateIso(first);
+    if (mondayOf(dateIso) === parsedWeek.monday) setWeek(loadWeekSchedule(service.name, parsedWeek.monday));
+    if (first) setDateIso(first);
     setPasting(false);
     setPasted('');
     toast.success(`Filled ${Object.keys(parsedWeek.days).length} days for ${service.name}.`, {
@@ -252,13 +245,13 @@ export default function NightlyPlanPage() {
       <input ref={xlsxInput} type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => { onMasterFile(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={backupInput} type="file" accept=".json,application/json" className="hidden" onChange={(e) => { onBackupFile(e.target.files?.[0]); e.target.value = ''; }} />
 
-      {suggestion && (
+      {teamEdits && (
         <RotationTeamCard
           service={service.name}
-          team={rotTeam}
+          team={teamEdits}
+          memberIds={memberIds}
+          scheduleIds={scheduleIds}
           roster={roster}
-          suggestion={suggestion}
-          onStart={() => saveRotTeam(suggestion)}
           onChange={saveRotTeam}
           onRoster={setRoster}
         />

@@ -1,7 +1,8 @@
 // Made-up names.
 import assert from 'node:assert/strict';
 import { attendingsIn, evalsDue, myBlocks, studentsIn } from '../evaluations';
-import { buildWeek, type WeekInput } from '../this-week';
+import { buildWeek, upcoming, type WeekInput } from '../this-week';
+import { missingAddresses } from '../outlook';
 import { DEFAULT_TEMPLATES } from '../conference-prep';
 import { defaultSettings } from '../chief-emails';
 import { chiefServices } from '../team-sync';
@@ -89,3 +90,33 @@ assert.ok(!later.now.some((i) => i.key === key));
 assert.ok(later.now.some((i) => i.due < '2027-01-16' && !i.done));
 
 console.log('this-week ok');
+
+// Only her emails, addressed to her team (2026-12-25). A second service runs alongside; she is on OB Days in week 3.
+const busy: MasterSchedule = {
+  ...master,
+  people: [
+    { name: 'Chiefson', pgy: 4, rotations: ['Onc', 'Onc', 'OB Days', 'IHC Gyn'] },
+    { name: 'Juniorly', pgy: 2, rotations: ['Onc', 'Onc', 'Onc', 'UU Gyn'] },
+    { name: 'Midway', pgy: 3, rotations: ['UU Gyn', 'Onc', 'UU Gyn', 'IHC Gyn'] },
+    { name: 'Otherly', pgy: 4, rotations: ['UU Gyn', 'UU Gyn', 'IHC Gyn', 'Onc'] },
+  ],
+  vacations: { '2027-01-11': ['Midway'] },
+};
+const emailsFrom = (over: Partial<WeekInput>) => upcoming({ ...input, master: busy, today: '2026-12-28', weeks: [], ...over }, 40).filter((i) => i.source === 'email');
+const mail = emailsFrom({});
+assert.deepEqual(mail.filter((i) => i.key.startsWith('email-start')).map((i) => i.key), [
+  'email-start::UUMC GynOnc::2027-01-04', 'email-start::UUMC GynOnc::2027-01-11', 'email-start::IHC / IMED Gyn::2027-01-25',
+]);
+assert.deepEqual(mail.filter((i) => i.key.startsWith('email-weekly')).map((i) => i.key.slice(-10)), ['2027-01-04', '2027-01-11', '2027-01-25'], 'none for her OB Days week');
+const second = mail.find((i) => i.key === 'email-weekly::2027-01-11')!;
+assert.deepEqual([...second.to!].sort(), ['Juniorly', 'Midway'], 'her team without her; someone away that week is still included');
+assert.ok(second.email!.body.includes('UUMC GynOnc: ') && !second.email!.body.includes('Beeper'), 'her service only');
+const welcome = mail.find((i) => i.key === 'email-start::UUMC GynOnc::2027-01-11')!;
+assert.deepEqual([...welcome.to!].sort(), ['Juniorly', 'Midway']);
+assert.ok(welcome.email!.body.startsWith('Hi Midway, Juniorly,'), welcome.email!.body.slice(0, 40));
+// Not on the schedule: the app cannot tell, so every service is listed as before.
+assert.ok(emailsFrom({ myName: 'Nobody' }).filter((i) => i.key.startsWith('email-start')).length > 3);
+assert.equal(emailsFrom({ myName: 'Nobody' }).filter((i) => i.key.startsWith('email-weekly')).length, 4);
+
+// Who has no address yet.
+assert.deepEqual(missingAddresses(['Midway', 'Juniorly'], { Juniorly: 'j@example.edu' }), ['Midway']);

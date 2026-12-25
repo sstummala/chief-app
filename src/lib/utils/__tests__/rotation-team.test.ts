@@ -1,6 +1,7 @@
 // Made-up names.
 import assert from 'node:assert/strict';
-import { orderedMembers, placesFor, placesOf, startTeam, teamFor, togglePlace, upsertTeam } from '../rotation-team';
+import { liveTeam, membersOn, orderedMembers, placesFor, placesOf, startTeam, teamBlock, teamFor, togglePlace, upsertTeam } from '../rotation-team';
+import type { MasterSchedule } from '../master-schedule';
 import type { DayPlan, ScheduleResident } from '../schedule-builder';
 
 const roster: ScheduleResident[] = [
@@ -10,22 +11,48 @@ const roster: ScheduleResident[] = [
   { id: 't', name: 'Tess Third', pgyLevel: 3 },
 ];
 
-// From a master block: its dates and residents (typo tolerated).
-const t = startTeam('UUMC GynOnc', '2027-01-06', roster, { start: '2027-01-04', end: '2027-01-31', team: [{ name: 'Cora Chief' }, { name: 'Ivy Intern' }] });
-assert.deepEqual(t, { id: 'UUMC GynOnc|2027-01-04', service: 'UUMC GynOnc', start: '2027-01-04', end: '2027-01-31', memberIds: ['c', 'i'] });
-// Without one: four weeks from that Monday, empty.
-const blank = startTeam('Beeper', '2027-02-10', roster, null);
+// Residents come from the schedule every day; a team holds only what she changed on top of it (2026-12-25).
+const beep = { name: 'Beeper', masterRotations: ['UU Gyn'] };
+const master = {
+  weeks: ['2027-01-04', '2027-01-11', '2027-01-18'], lastDay: '2027-01-24',
+  people: [
+    { name: 'Cora Chief', pgy: 4, rotations: ['UU Gyn', 'UU Gyn', 'Onc'] },
+    { name: 'Ivy Intern', pgy: 1, rotations: ['UU Gyn', 'Onc', 'Onc'] },
+    { name: 'Tess Third', pgy: 3, rotations: ['Onc', 'UU Gyn', 'UU Gyn'] },
+  ],
+  vacations: {}, call: [],
+} as unknown as MasterSchedule;
+
+// Her block runs on when an intern changes; without her, the block is the service's own.
+assert.deepEqual(teamBlock(beep, '2027-01-12', master, 'Cora Chief'), { start: '2027-01-04', end: '2027-01-17' });
+assert.deepEqual(teamBlock(beep, '2027-01-12', master, 'Nobody'), { start: '2027-01-11', end: '2027-01-17' });
+assert.equal(teamBlock(beep, '2027-03-01', master, 'Cora Chief'), null);
+assert.equal(teamBlock(beep, '2027-01-12', null, 'Cora Chief'), null);
+
+const t = startTeam('Beeper', '2027-01-06', { start: '2027-01-04', end: '2027-01-17' });
+assert.deepEqual(t, { id: 'Beeper|2027-01-04', service: 'Beeper', start: '2027-01-04', end: '2027-01-17', memberIds: [], live: true });
+// Off the schedule: four weeks from that Monday.
+const blank = startTeam('Beeper', '2027-02-10');
 assert.equal(blank.start, '2027-02-08');
 assert.equal(blank.end, '2027-03-07');
-assert.deepEqual(blank.memberIds, []);
+
+assert.deepEqual(membersOn(undefined, ['c', 'i']), ['c', 'i']);
+assert.deepEqual(membersOn({ ...t, memberIds: ['s', 'c'], removedIds: ['i'] }, ['c', 'i']), ['c', 's']);
+
+// A team saved before: residents were copied in, so they go; students and her other additions stay.
+const old = { id: 'x', service: 'Beeper', start: '2027-01-04', end: '2027-01-17', memberIds: ['c', 'i', 's'], standing: { 3: 'Pre-op' } };
+assert.deepEqual(liveTeam(old, roster, master), { ...old, memberIds: ['s'], live: true });
+assert.deepEqual(liveTeam(old, roster, null).memberIds, ['c', 'i', 's'], 'no schedule to take them from');
+const mine = { ...t, memberIds: ['i'] };
+assert.deepEqual(liveTeam(mine, roster, master), mine, 'a resident she added herself stays');
 
 let teams = upsertTeam([], t);
-teams = upsertTeam(teams, { ...t, memberIds: [...t.memberIds, 's', 't'] });
+teams = upsertTeam(teams, { ...t, memberIds: ['s'] });
 assert.equal(teams.length, 1);
-assert.equal(teamFor(teams, 'UUMC GynOnc', '2027-01-31')?.id, t.id);
-assert.equal(teamFor(teams, 'UUMC GynOnc', '2027-02-01'), undefined);
-assert.equal(teamFor(teams, 'Beeper', '2027-01-10'), undefined);
-assert.deepEqual(orderedMembers(teams[0], roster).map((r) => r.id), ['c', 't', 'i', 's']);
+assert.equal(teamFor(teams, 'Beeper', '2027-01-17')?.id, t.id);
+assert.equal(teamFor(teams, 'Beeper', '2027-01-18'), undefined);
+assert.equal(teamFor(teams, 'UUMC GynOnc', '2027-01-10'), undefined);
+assert.deepEqual(orderedMembers(['i', 's', 't', 'c'], roster).map((r) => r.id), ['c', 't', 'i', 's']);
 
 // Tap a name, pick where.
 const plan: DayPlan = { clinic: [{ id: 'k', label: 'Reed KFK', residentIds: [] }], or: [{ id: 'o', label: 'Quill OR', room: 'KFK OR 2', residentIds: ['c'] }] };
