@@ -20,7 +20,7 @@ function nextDay(iso: string): string {
 
 /** RFC 5545 text escaping, and lines folded at 75 octets. */
 function esc(s: string): string {
-  return s.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  return s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 }
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 function fold(line: string): string {

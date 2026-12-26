@@ -13,7 +13,7 @@
  * filled from the "To/Cc" lines of emails she pastes (names → addresses only;
  * phone numbers are never kept).
  */
-import { sameName } from './master-schedule';
+import { bestMatch, hasInitial } from './master-schedule';
 import { STORAGE_KEYS } from './storage-keys';
 
 export type OutlookMode = 'desktop' | 'web';
@@ -27,7 +27,7 @@ export type AddressBook = Record<string, string>;
 
 export function outlookHref(d: Draft, mode: OutlookMode, bodyOverride?: string): string {
   const body = bodyOverride ?? d.body;
-  const to = (d.to ?? []).filter(Boolean).join(mode === 'web' ? ',' : ',');
+  const to = (d.to ?? []).filter(Boolean).join(',');
   if (mode === 'web') {
     const q = new URLSearchParams({ ...(to ? { to } : {}), subject: d.subject, body });
     // Outlook on the web reads '+' literally; spaces must be %20.
@@ -42,15 +42,21 @@ export const tooLong = (d: Draft) => encodeURIComponent(d.body).length > LONG;
 /** "Zoe Stukenberg <Zoe.Stukenberg@x.edu>" or "Stukenberg, Zoe <…>" pairs anywhere in pasted text → book keyed by last name. */
 export function addressesIn(text: string): AddressBook {
   const out: AddressBook = {};
+  // Two people with one last name: keeping either could send her email to the wrong one.
+  const twoPeople = new Set<string>();
+  const add = (last: string, email: string) => {
+    if (out[last] && out[last].toLowerCase() !== email.toLowerCase()) twoPeople.add(last);
+    out[last] = email;
+  };
   const re = /([A-Z][A-Za-z'’-]+(?: [A-Z][A-Za-z'’.-]+)+)\s*<([^<>@\s]+@[^<>\s]+)>/g;
   for (const m of text.matchAll(re)) {
-    const last = m[1].trim().split(/\s+/).pop()!;
-    out[last] = m[2];
+    add(m[1].trim().split(/\s+/).pop()!, m[2]);
   }
   // "Last, First M. <…>" at the start of an entry.
   for (const m of text.matchAll(/(?:^|[;:\n])\s*"?([A-Z][A-Za-z'’-]+(?: [A-Z][A-Za-z'’-]+)?),\s*[A-Z][A-Za-z'’-]+(?: [A-Z][A-Za-z'’-]*\.?)?"?\s*<([^<>@\s]+@[^<>\s]+)>/g)) {
-    out[m[1].trim().split(/\s+/).pop()!] = m[2];
+    add(m[1].trim().split(/\s+/).pop()!, m[2]);
   }
+  for (const k of twoPeople) delete out[k];
   return out;
 }
 
@@ -58,8 +64,9 @@ export function addressesIn(text: string): AddressBook {
 export function addressesFor(names: string[], book: AddressBook): string[] {
   const out: string[] = [];
   for (const n of names) {
-    const last = n.trim().split(/\s+/).pop() ?? n;
-    const hit = Object.entries(book).find(([k]) => sameName(k, last));
+    // "T. Alder" is not the Alder in the book.
+    const name = hasInitial(n) ? n : n.trim().split(/\s+/).pop() ?? n;
+    const hit = bestMatch(Object.entries(book), name, ([k]) => k);
     if (hit && !out.includes(hit[1])) out.push(hit[1]);
   }
   return out;

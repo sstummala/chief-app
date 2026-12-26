@@ -4,7 +4,7 @@
  * the page warns when a note looks like it holds patient details.
  */
 
-import { sameName } from './master-schedule';
+import { bestMatch } from './master-schedule';
 import { STORAGE_KEYS } from './storage-keys';
 
 export type NoteKind = 'Feedback' | 'Wellness' | 'Follow-up' | 'Note';
@@ -15,24 +15,29 @@ export interface PersonNote { id: string; date: string; kind: NoteKind; text: st
 /** Person name → notes, newest first. */
 export type PeopleNotes = Record<string, PersonNote[]>;
 
+/** The card a name's notes are on. */
+const keyFor = (all: PeopleNotes, name: string) => bestMatch(Object.keys(all), name, (k) => k);
+
 export function addNote(all: PeopleNotes, name: string, note: PersonNote): PeopleNotes {
-  const key = Object.keys(all).find((k) => sameName(k, name)) ?? name;
+  const key = keyFor(all, name) ?? name;
   return { ...all, [key]: [note, ...(all[key] ?? [])] };
 }
 
 export function removeNote(all: PeopleNotes, name: string, id: string): PeopleNotes {
-  const list = (all[name] ?? []).filter((n) => n.id !== id);
+  const key = keyFor(all, name);
+  if (!key) return all;
+  const list = all[key].filter((n) => n.id !== id);
   const next = { ...all };
-  if (list.length) next[name] = list; else delete next[name];
+  if (list.length) next[key] = list; else delete next[key];
   return next;
 }
 
 export function notesFor(all: PeopleNotes, name: string): PersonNote[] {
-  const key = Object.keys(all).find((k) => sameName(k, name));
+  const key = keyFor(all, name);
   return key ? all[key] : [];
 }
 
-/** Date of the last wellness check-in (or any note when there is none). */
+/** Date of the last wellness check-in, or null when there is none. */
 export function lastCheckIn(notes: PersonNote[]): string | null {
   return notes.find((n) => n.kind === 'Wellness')?.date ?? null;
 }

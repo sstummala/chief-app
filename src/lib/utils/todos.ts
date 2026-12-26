@@ -25,14 +25,19 @@ function addDays(dateIso: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+/** Sunday first. Whole words only: "month", "friend" and "wedding" are not days. */
+const DAYS = [
+  /^sun(day)?$/, /^mon(day)?$/, /^tue(s|sday)?$/, /^wed(s|nesday)?$/, /^thu(r|rs|rsday)?$/, /^fri(day)?$/, /^sat(urday)?$/,
+];
+
+const isDate = (iso: string) => !Number.isNaN(Date.parse(iso)) && new Date(iso + 'T12:00:00Z').toISOString().slice(0, 10) === iso;
 
 /** The due date a trailing word names, or null. */
 function dueFrom(word: string, today: string): string | null {
   const w = word.toLowerCase().replace(/[.,]$/, '');
   if (w === 'today') return today;
   if (w === 'tomorrow' || w === 'tmrw') return addDays(today, 1);
-  const di = DAYS.findIndex((d) => w.startsWith(d) && /^[a-z]+$/.test(w) && w.length <= 9);
+  const di = DAYS.findIndex((d) => d.test(w));
   if (di >= 0) {
     const now = new Date(today + 'T12:00:00Z').getUTCDay();
     return addDays(today, (di - now + 7) % 7);
@@ -42,7 +47,8 @@ function dueFrom(word: string, today: string): string | null {
     const year = Number(today.slice(0, 4));
     const pick = (y: number) => `${y}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
     const thisYear = pick(year);
-    return thisYear < addDays(today, -31) ? pick(year + 1) : thisYear;
+    const due = thisYear < addDays(today, -31) ? pick(year + 1) : thisYear;
+    return isDate(due) ? due : null; // "13/45" is not a day: leave it in the text
   }
   return null;
 }

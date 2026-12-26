@@ -18,7 +18,7 @@ import { callFriday } from './call-calendar';
 import { conferencesOn, loadConferences } from './conferences';
 import { dayRoster, holidayCall, isExact, rotationMatches, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
 import {
-  changedLines, checkDay, DIDACTICS_LINE, formatNightEmail, isEmptyPlan, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight,
+  changedLines, checkDay, DIDACTICS_LINE, formatNightEmail, hasTypedText, isEmptyPlan, keepTyped, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight, unavailableReason,
   sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
 } from './nightly-plan';
 import { addCases, type PastedCase } from './or-paste';
@@ -89,6 +89,11 @@ export function sundayPostCall(master: MasterSchedule | null, dateIso: string, r
 export function postCallOn(rotationName: string, dateIso: string, sundayIds: string[]): string[] {
   const last = weekdayOf(dateIso) !== 1 ? planFor(rotationName, previousWorkdays(dateIso, 1)[0]).overnightId : null;
   return [...sundayIds, ...(last ? [last] : [])];
+}
+
+/** Not in that day: marked out, or their regular day off. */
+export function notInOn(roster: ScheduleResident[], unavailability: UnavailabilityStore, dateIso: string): Set<string> {
+  return new Set(roster.filter((r) => unavailableReason(r, dateIso, unavailability)).map((r) => r.id));
 }
 
 /** The most recent planned workday in the last seven. */
@@ -206,11 +211,12 @@ export function draftNight(
     plan = prefillDay({
       prev: last?.plan ?? null, services, defaults: loadServiceDefaults()[name] ?? {},
       weekdayAttending: header.roundingByWeekday?.[weekday], teamIds,
-      outIds: unavailableResidentIdsOn(unavailability, dateIso), allowedIds,
+      outIds: notInOn(roster, unavailability, dateIso), allowedIds,
       conference: conferenceNote(dateIso, rotTeam?.standing?.[weekday]),
     }).plan;
     // Nothing known about this day: no draft rather than an empty one.
-    if (!last && !teamIds.length && !cases) return null;
+    if (!last && !teamIds.length && !cases && !hasTypedText(saved)) return null;
+    plan = keepTyped(plan, saved);
     // Epic says which rooms run today, so a carried-over room with no case goes.
     if (cases) plan = { ...plan, or: addCases(plan.or, cases).filter((b) => b.cases?.length) };
     if (last) startedFrom = `${weekdayName(last.date)} ${mmdd(last.date)}`;
@@ -246,6 +252,7 @@ export function draftNight(
 /** Save the draft as that day's plan. A day planned in the meantime is left alone. */
 export function saveNightDraft(d: NightDraft): void {
   const week = loadWeekSchedule(d.service, mondayOf(d.dateIso));
-  if (!isEmptyPlan(loadDayPlan(week, d.dateIso))) return;
-  saveWeekSchedule({ ...week, header: d.header, dayPlans: { ...(week.dayPlans ?? {}), [d.dateIso]: d.plan } });
+  const saved = loadDayPlan(week, d.dateIso);
+  if (!isEmptyPlan(saved)) return;
+  saveWeekSchedule({ ...week, header: d.header, dayPlans: { ...(week.dayPlans ?? {}), [d.dateIso]: keepTyped(d.plan, saved) } });
 }

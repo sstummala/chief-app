@@ -1,9 +1,12 @@
 'use client';
 
 import { toast } from 'sonner';
+import { copyText } from '@/lib/copy';
+import { loadMyName } from '@/lib/utils/conference-prep';
+import { sameName } from '@/lib/utils/master-schedule';
 import { Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { addressesFor, loadAddressBook, loadOutlookMode, outlookHref, PASTE_NOTE, tooLong, type Draft } from '@/lib/utils/outlook';
+import { addressesFor, missingAddresses, loadAddressBook, loadOutlookMode, outlookHref, PASTE_NOTE, tooLong, type Draft } from '@/lib/utils/outlook';
 
 /**
  * Opens the message in Outlook with recipients (when their work emails are
@@ -25,17 +28,22 @@ export function OutlookButton({
 }) {
   async function open() {
     onOpen?.();
-    const to = [...(draft.to ?? []), ...addressesFor(names, loadAddressBook())];
+    // It is her email: she is not one of the people it goes to.
+    const me = loadMyName();
+    const people = names.filter((n) => !sameName(n, me));
+    const book = loadAddressBook();
+    const to = [...(draft.to ?? []), ...addressesFor(people, book)];
     const d = { ...draft, to };
     const mode = loadOutlookMode();
     let href = outlookHref(d, mode);
     if (sensitive || tooLong(d)) {
-      await navigator.clipboard.writeText(d.body);
+      if (!await copyText(d.body, sensitive
+        ? 'It has patient initials and MRNs, so it is on your clipboard. Press ⌘V in Outlook, and send it encrypted.'
+        : 'It is too long for a link, so it is on your clipboard. Press ⌘V in Outlook.')) return;
       href = outlookHref(d, mode, PASTE_NOTE);
-      toast.message(`${sensitive ? 'It has patient initials and MRNs, so it' : 'Long message: it'} is on your clipboard. Press ⌘V in Outlook, and send it encrypted.`);
     }
-    const missing = names.length - addressesFor(names, loadAddressBook()).length;
-    if (names.length && missing > 0) toast.message(`${missing === names.length ? 'No' : 'Some'} email addresses known yet: add them in Outlook's To line.`);
+    const missing = missingAddresses(people, book);
+    if (missing.length) toast.message(`No email address yet for ${missing.join(', ')}. Add ${missing.length === 1 ? 'it' : 'them'} in Outlook's To line.`);
     if (mode === 'web') window.open(href, '_blank', 'noopener');
     else window.location.href = href;
   }

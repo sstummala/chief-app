@@ -26,7 +26,7 @@ export function PeoplePicker({
             type="button"
             onClick={() => onChange(ids.filter((x) => x !== id))}
             title="Remove"
-            className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs text-primary hover:bg-primary/15"
+            className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-1 text-xs text-primary hover:bg-primary/15"
           >
             {r ? `${r.name} (${personTag(r)})` : 'Unknown'}
             <X className="h-3 w-3" />
@@ -38,7 +38,7 @@ export function PeoplePicker({
           aria-label="Add a person"
           value=""
           onChange={(e) => e.target.value && onChange([...ids, e.target.value])}
-          className="h-6 rounded-md border border-dashed border-input bg-transparent px-1 text-xs text-muted-foreground"
+          className="h-7 rounded-md border border-dashed border-input bg-transparent px-1 text-xs text-muted-foreground"
         >
           <option value="">{placeholder}</option>
           {addable.map((r) => <option key={r.id} value={r.id}>{r.name} ({personTag(r)})</option>)}
@@ -77,7 +77,7 @@ export function ScheduleBlockList({
             <Input
               value={b.label}
               onChange={(e) => update(b.id, { label: e.target.value })}
-              placeholder={isOr ? 'Attending OR, e.g. Straubhar OR' : 'Attending site, e.g. Bedell SoJo'}
+              placeholder={isOr ? 'Attending OR, e.g. Zinnia OR' : 'Attending site, e.g. Zinnia SoJo'}
               className="h-8 flex-1 text-sm font-medium"
             />
             {isOr && (
@@ -135,7 +135,7 @@ export function ScheduleBlockList({
             <Textarea
               value={(b.cases ?? []).join('\n')}
               onChange={(e) => update(b.id, { cases: e.target.value.split('\n') })}
-              placeholder={'One case per line, procedures only (no patient names), e.g.\n2.1 EUA, vulvar biopsies\n2.2 TLH, BS > Tummala'}
+              placeholder={'One case per line, procedures only (no patient names), e.g.\n2.1 EUA, vulvar biopsies\n2.2 TLH, BS > Elm'}
               rows={Math.max(2, (b.cases?.length ?? 0) + 1)}
               className="min-h-0 resize-none text-xs"
             />
@@ -143,7 +143,7 @@ export function ScheduleBlockList({
           <Input
             value={b.note ?? ''}
             onChange={(e) => update(b.id, { note: e.target.value || undefined })}
-            placeholder={isOr ? 'Note, e.g. Tummala 3.1–3.2, Stukenberg 3.3–3.4' : 'Note, e.g. first patient at 0800'}
+            placeholder={isOr ? 'Note, e.g. Elm 3.1–3.2, Birch 3.3–3.4' : 'Note, e.g. first patient at 0800'}
             className="h-7 text-xs"
           />
         </div>

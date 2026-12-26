@@ -121,7 +121,7 @@ export function runForward(dates: Date[]): Date[] {
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
 
 /** "T. Alder" */
-const hasInitial = (s: string) => /^[A-Za-z]\.?\s+\S/.test(s.trim());
+export const hasInitial = (s: string) => /^[A-Za-z]\.?\s+\S/.test(s.trim());
 
 function editDistance(a: string, b: string): number {
   const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
@@ -149,10 +149,22 @@ export function sameName(a: string, b: string): boolean {
   return editDistance(x, y) <= 2;
 }
 
+/**
+ * The one person a name means: the exact spelling first, so "Hawthorne" is
+ * never read as a colleague called "Hawthorn"; a typo only when it fits one
+ * person. Undefined when it could be either.
+ */
+export function bestMatch<T>(people: T[], name: string, nameOf: (p: T) => string): T | undefined {
+  const exact = people.filter((p) => norm(nameOf(p)) === norm(name) && sameName(nameOf(p), name));
+  if (exact.length) return exact[0];
+  const close = people.filter((p) => sameName(nameOf(p), name));
+  return close.length === 1 ? close[0] : undefined;
+}
+
 /** The spelling used in the rotation grid for a name written elsewhere. */
 export function canonicalName(name: string, people: { name: string }[]): string {
   const clean = name.trim();
-  return people.find((p) => sameName(p.name, clean))?.name ?? clean;
+  return bestMatch(people, clean, (p) => p.name)?.name ?? clean;
 }
 
 // ── Rotations sheet ───────────────────────────────────────────────────────────
@@ -326,7 +338,7 @@ export function parseMasterGrids(sheets: { name: string; grid: Grid }[], fileNam
 }
 
 /** Bump when the reader changes, so a copy saved by an older reader is read again. */
-export const PARSER_VERSION = 2;
+export const PARSER_VERSION = 3;
 
 /**
  * The export spells some names and rotations two ways ("Passarellii" in the
@@ -344,15 +356,17 @@ export function tidySpelling(m: MasterSchedule): MasterSchedule {
   for (const names of Object.values(m.vacations)) names.forEach(bump);
   for (const c of m.call) for (const l of c.lines) if (!isNote(l)) splitNames(l).map(bare).forEach(bump);
 
+  // Two people in the grid can have names two letters apart: never rename one to the other.
+  const inGrid = new Set(m.people.map((p) => p.name));
   const finalName = new Map<string, string>();
   for (const p of m.people) {
     let pick = p.name;
-    for (const [s, n] of counts) if (sameName(s, p.name) && n > (counts.get(pick) ?? 0)) pick = s;
+    for (const [s, n] of counts) if (sameName(s, p.name) && !(s !== p.name && inGrid.has(s)) && n > (counts.get(pick) ?? 0)) pick = s;
     finalName.set(p.name, pick);
   }
   const people = m.people.map((p) => ({ ...p, name: finalName.get(p.name)! }));
   /** A name as written anywhere → the person's chosen spelling (unchanged if nobody matches). */
-  const fix = (n: string) => people.find((p) => sameName(p.name, n))?.name ?? n;
+  const fix = (n: string) => bestMatch(people, n, (p) => p.name)?.name ?? n;
 
   // A rotation with a stray capital inside a word ("Gyn NIghts") takes the
   // usual spelling written elsewhere ("Gyn Nights"). "ONC" and "Onc" are left as written.
@@ -512,7 +526,7 @@ export function dayRoster(master: MasterSchedule, dateIso: string): DayRoster {
       if (!callDayOffsets(shift, exact).includes(offset)) continue;
       for (const raw of line.slice(i + 2).split(/\s*\/\s*|\s*,\s*/)) {
         const n = raw.replace(/\s*\(.*\)\s*$/, '').trim();
-        const who = master.people.find((p) => sameName(p.name, n))?.name ?? n;
+        const who = bestMatch(master.people, n, (p) => p.name)?.name ?? n;
         if (who) callFor.set(who, [...(callFor.get(who) ?? []), shift]);
       }
     }

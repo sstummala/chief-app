@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { OutlookButton } from '@/components/chief/OutlookButton';
-import { toast } from 'sonner';
+import { copyText } from '@/lib/copy';
 import { Copy, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
-import { loadAllConfigs } from '@/lib/utils/schedule-builder';
+import { loadAllConfigs, localToday } from '@/lib/utils/schedule-builder';
 import { loadMasterSchedule, sameName, type MasterSchedule } from '@/lib/utils/master-schedule';
 import { loadMyName } from '@/lib/utils/conference-prep';
 import { loadConferences, type ConferenceEvent } from '@/lib/utils/conferences';
@@ -19,11 +19,6 @@ import {
 } from '@/lib/utils/chief-emails';
 
 type Tab = 'weekly' | 'rotation';
-
-function todayIso(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 function shiftDays(dateIso: string, n: number): string {
   const d = new Date(dateIso + 'T12:00:00Z');
@@ -39,8 +34,7 @@ function EmailPreview({ subject, body, to }: { subject: string; body: string; to
   const [text, setText] = useState(body);
   useEffect(() => setText(body), [body]);
   async function copy() {
-    await navigator.clipboard.writeText(text);
-    toast.success('Copied. Paste it into Outlook.');
+    await copyText(text);
   }
   return (
     <section className="space-y-2">
@@ -52,7 +46,7 @@ function EmailPreview({ subject, body, to }: { subject: string; body: string; to
         </div>
       </div>
       <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(40, text.split('\n').length + 2)} className="font-mono text-xs leading-relaxed" />
-      <p className="text-xs text-muted-foreground">Edits here are for this email only. To change it every time, edit the boxes on the left.</p>
+      <p className="text-xs text-muted-foreground">Edits here are for this email only. To change it every time, edit the other boxes.</p>
     </section>
   );
 }
@@ -73,7 +67,7 @@ export default function EmailsPage() {
     setConferences(loadConferences());
     setSettings(loadEmailSettings());
     setSavedNames(Object.keys(loadAllConfigs()));
-    setWeekDay(shiftDays(mondayOfIso(todayIso()), 7)); // the weekly email goes out for next week
+    setWeekDay(shiftDays(mondayOfIso(localToday()), 7)); // the weekly email goes out for next week
     setMounted(true);
   }, []);
 
@@ -81,7 +75,7 @@ export default function EmailsPage() {
   const service = services.find((s) => s.name === serviceName) ?? services[0];
   const blocks = useMemo(() => (master && service ? blocksFor(master, service) : []), [master, service]);
   const block = blocks.find((b) => b.start === blockStart)
-    ?? blocks.find((b) => b.end >= todayIso())
+    ?? blocks.find((b) => b.end >= localToday())
     ?? blocks[0];
 
   function update(patch: Partial<ChiefEmailSettings>) {

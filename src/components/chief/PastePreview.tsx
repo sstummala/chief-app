@@ -117,6 +117,11 @@ export function PastePreview({ text, today, roster, master, services, service: u
       {paste.kind === 'service' && (
         <>
           <div className="flex flex-wrap items-center gap-3">{servicePicker}<span>Week of {day(paste.week.monday)}</span></div>
+          {paste.week.weekAssumed && (
+            <p className="flex items-start gap-1.5 font-semibold" style={{ color: 'var(--soon)' }}>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />The email gives no dates, so I assumed next week. If that is wrong, cancel, write a date after the first day (&ldquo;Monday, {day(paste.week.monday).split(' ').pop()}&rdquo;) and paste it again.
+            </p>
+          )}
           <List items={Object.entries(paste.week.days).sort().map(([d, p]) => [
             day(d),
             p.roundingAttending && `rounding ${p.roundingAttending}`,
