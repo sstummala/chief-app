@@ -154,7 +154,7 @@ export function CalendarLink({ status, today, open, onOpen, onClose, onChange }:
                 Call and vacation come from the program&apos;s Google calendars, rotations from the master schedule.
                 <span className="text-muted-foreground"> Last read {when(status.copyFrom)}.</span>
               </p>
-              <p>Claude reads the calendars and saves them on this Mac, so there is nothing to set up. To pick up later changes, ask Claude to refresh them.</p>
+              <p>Claude reads the calendars every afternoon and saves them on this Mac, so there is nothing to set up. The Mac has to be awake for that.</p>
               {details}
               <details>
                 <summary className="cursor-pointer text-muted-foreground">Optional: have the app read them itself, every few minutes</summary>
