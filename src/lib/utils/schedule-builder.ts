@@ -203,6 +203,9 @@ export function mondayOf(dateIso: string): string {
   return localIsoDate(d);
 }
 
+/** Today on her clock, not in UTC (after 5 PM in Utah those differ). */
+export const localToday = () => localIsoDate(new Date());
+
 /** The weekday a plan is written for tonight: tomorrow, or Monday when tomorrow is the weekend. */
 export function nextWorkday(from: Date = new Date()): string {
   const d = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 12);

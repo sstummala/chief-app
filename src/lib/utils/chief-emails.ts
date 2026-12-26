@@ -213,8 +213,9 @@ export function weeklyEmail(
   const sections: string[] = [`Hi all,\n\nHere's the week of ${longDay(monday)}.`];
 
   const confs = eventsBetween(conferences, monday, addDays(monday, 6)).map(eventLine);
-  confs.push('Thu: didactics from 1230, forward pagers');
-  sections.push(`Conferences\n${bullets(confs)}`);
+  // No didactics on a holiday: the call team covers.
+  if (!holidayCall(master, addDays(monday, 3)).length) confs.push('Thu: didactics from 1230, forward pagers');
+  if (confs.length) sections.push(`Conferences\n${bullets(confs)}`);
 
   for (let i = 0; i < 4; i++) {
     const day = addDays(monday, i);
@@ -323,7 +324,9 @@ export function startOfRotationEmail(
   if (byLevel.length) sections.push(`Team\n${bullets(byLevel)}`);
 
   const logistics = lines(settings.logistics[service.name]);
-  const general = ['Thursday didactics from 1230: forward pagers (PA can cover)', 'Nightly assignments come by email the night before'];
+  // Only where that service's own lines say a PA covers Thursday afternoons.
+  const paCovers = [...logistics, ...allExp].some((x) => /\bPAs?\b/.test(x) && /thursday/i.test(x));
+  const general = [`Thursday didactics from 1230: forward pagers${paCovers ? ' (PA can cover)' : ''}`, 'Nightly assignments come by email the night before'];
   sections.push(`Logistics\n${sectioned(logistics.some((x) => x.endsWith(':')) ? [...general, ...logistics] : [...logistics, ...general])}`);
 
   const exp = allExp.filter((x) => !/^R[1-4]:/.test(x));

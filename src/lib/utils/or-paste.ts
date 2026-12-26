@@ -40,19 +40,41 @@ const PROCEDURE_HINT = /\b(lsc|laparoscop|hyst|tlh|tah|tvh|bso|uso|bs\b|d&c|ecto
 
 // Epic often prints names in capitals: "DOE,JANE A".
 const PATIENT_CAPS = /\b([A-Z][A-Z'’-]+),\s*([A-Z][A-Z'’-]+)(?:\s+[A-Z]\.?(?![A-Za-z]))?(?![A-Za-z])/;
-const NOT_A_NAME = /^(OR|AM|PM|MD|DO|LOA|HIPEC|PALND|PPALND|USLS|EUA|ERAS|TOTAL|BILATERAL|LEFT|RIGHT|WITH|POSSIBLE)$/;
+const NOT_A_NAME = /^(OR|AM|PM|MD|DO|LOA|HIPEC|PALND|PPALND|USLS|EUA|ERAS)$/;
+/** Ordinary words of a procedure line that a name must not be mistaken for. */
+const PLAIN_WORD = /^(total|bilateral|unilateral|left|right|with|without|and|or|the|of|for|to|via|possible|poss|planned|diagnostic|operative|exploratory|vaginal|abdominal|pelvic|radical|simple|modified|open|partial|complete|anterior|posterior|endometrial|endometriosis|cervical|uterine|ovarian|fallopian|tubal|vulvar|vulva|lymph|node|nodes|sentinel|mapping|washings|frozen|lysis|adhesions|assisted|supracervical|minimally|invasive|general|mac|spinal|room|surgeon|attending|patient|procedure|stage|level|sterilization|omentum|peritoneal|bowel|bladder|ureteral|ureter|stent|stents|suction|sharp|dilation|curettage|dilatation|evacuation|mesh|colpopexy|prolapse|incision|drainage|abscess|bartholin|mirena|nexplanon|foley)$/i;
+const PARTICLE = /^(de|del|la|las|los|van|von|der|den|di|da|dos|du|el|al|st\.?|san|santa|le|mac|bin|ibn|abu)$/i;
+/** A word that could be a name in mixed case: not a procedure word or a plain one. */
+const mixedName = (w: string) => !PROCEDURE_HINT.test(w) && !PLAIN_WORD.test(w);
 /** Capitals that could be a name: not a procedure word, and it has a vowel (SLND and PLND do not). */
-const capsName = (w: string) => !PROCEDURE_HINT.test(w) && !NOT_A_NAME.test(w) && /[AEIOUY]/.test(w);
+const capsName = (w: string) => mixedName(w) && !NOT_A_NAME.test(w) && /[AEIOUY]/.test(w);
 
 /** "Doe, Jane" matches that are really procedure words ("Cystoscopy, Hysteroscopy") are not patients. */
 function patientMatches(text: string): RegExpMatchArray[] {
   return [
-    ...[...text.matchAll(new RegExp(PATIENT, 'g'))].filter((m) => !PROCEDURE_HINT.test(m[1]) && !PROCEDURE_HINT.test(m[2])),
+    ...[...text.matchAll(new RegExp(PATIENT, 'g'))].filter((m) => mixedName(m[1]) && mixedName(m[2])),
     ...[...text.matchAll(new RegExp(PATIENT_CAPS, 'g'))].filter((m) => capsName(m[1]) && capsName(m[2])),
   ].sort((x, y) => (x.index ?? 0) - (y.index ?? 0));
 }
 
-const AGE = /\b\d{1,3}\s*(?:y\/?o|yo|years? old)\b/i;
+/**
+ * The whole of a "Last, First" match: also the words before it in a surname of
+ * several ("De La Cruz, Maria", "Garcia Lopez, Maria") and a second first name
+ * ("Doe, Mary Ann"). Removing a word too many is safer than leaving a name.
+ */
+function wholeName(text: string, m: RegExpMatchArray): string {
+  const caps = m[1] === m[1].toUpperCase();
+  const isName = (w: string) => PARTICLE.test(w) || (caps ? /^[A-Z][A-Z'’-]+$/.test(w) && capsName(w) : /^[A-Z][a-z'’-]+$/.test(w) && mixedName(w));
+  let start = m.index ?? 0;
+  let end = start + m[0].length;
+  for (let before; (before = text.slice(0, start).match(/([A-Za-z.'’-]+)[ ]+$/)) && isName(before[1]);) start -= before[0].length;
+  const after = text.slice(end).match(/^[ ]+([A-Za-z'’-]+)(?![A-Za-z])/);
+  if (after && !PARTICLE.test(after[1]) && isName(after[1])) end += after[0].length;
+  return text.slice(start, end);
+}
+
+/** "45 yo", "45 y.o. F", "45-year-old", "45 yrs". */
+const AGE = /\b\d{1,3}[\s-]*(?:y\.?\s?\/?\s?o\b\.?|yrs?\b\.?(?:[\s-]*old\b)?|years?[\s-]*old\b)/i;
 
 /** Does any case line name a patient: a record number, an age, or a "Last, First" who is not one of `staff`? */
 export function mentionsPatient(text: string, staff: string[]): boolean {
@@ -70,12 +92,15 @@ function clean(s: string): string {
 
 /** Strip anything that could identify a patient from a procedure line. */
 export function scrubProcedure(text: string): string {
-  for (const m of patientMatches(text)) text = text.replace(m[0], '');
+  for (const name of patientMatches(text).map((m) => wholeName(text, m))) text = text.replace(name, '');
   return clean(text
-    .replace(/\b\d{7,10}\b/g, '')
-    .replace(/\bMRN[:#\s]*/gi, '')
-    .replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, '')
-    .replace(/\b\d{1,3}\s*(?:y\/?o|yo|years? old|y)\b\s*(?:[MF]\b)?/gi, ''));
+    // Record, visit and case numbers. A procedure code has five digits.
+    .replace(/\b[A-Z]{0,2}\d{6,}\b/g, '')
+    .replace(/\b(?:MRN|CSN|DOB)\b[:#\s]*/gi, '')
+    .replace(/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g, '')
+    .replace(new RegExp(`${AGE.source}\\s*(?:(?:[MF]|male|female)\\b)?`, 'gi'), '')
+    .replace(/\b\d{1,3}\s*y\b\s*(?:[MF]\b)?/gi, '')
+    .replace(/\(\s*\)/g, ''));
 }
 
 export function parseOrPaste(text: string): PastedCase[] {
@@ -181,7 +206,10 @@ export function saveOrPhi(store: OrPhiStore): void {
 /** Remember these cases' initials and MRNs for the day and switch them on in its email. */
 export function tagCases(store: OrPhiStore, dateIso: string, cases: PastedCase[]): OrPhiStore {
   const tags = { ...(store.tags[dateIso] ?? {}) };
-  for (const c of cases) if (c.initials || c.mrn) tags[caseLine(c)] = [c.initials, c.mrn].filter(Boolean).join(' ');
+  const seen = new Map<string, Set<string>>();
+  for (const c of cases) if (c.initials || c.mrn) seen.set(caseLine(c), (seen.get(caseLine(c)) ?? new Set()).add([c.initials, c.mrn].filter(Boolean).join(' ')));
+  // Two rooms can run the same procedure at the same time: say both rather than put one patient on both lines.
+  for (const [line, who] of seen) tags[line] = who.size > 1 ? `${[...who].join(' or ')}, check the room` : [...who][0];
   return { tags: { ...store.tags, [dateIso]: tags }, include: { ...store.include, [dateIso]: true } };
 }
 
@@ -192,5 +220,20 @@ export function withPhi(email: string, dateIso: string, store: OrPhiStore): stri
   return email.split('\n').map((l) => {
     const t = l.trim().replace(/^[-*•]\s*/, '');
     return tags[t] ? `${l} — ${tags[t]}` : l;
+  }).join('\n');
+}
+
+/**
+ * The same for the whole-week email: each day's initials and MRNs go only under
+ * that day's heading ("Tuesday, 1/5"). Two days often have the same case line.
+ */
+export function withPhiWeek(email: string, dates: string[], store: OrPhiStore): string {
+  const headings = new Map(dates.map((d) => [
+    `${new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })}, ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`, d,
+  ]));
+  let day: string | null = null;
+  return email.split('\n').map((l) => {
+    day = headings.get(l) ?? day;
+    return day ? withPhi(l, day, store) : l;
   }).join('\n');
 }

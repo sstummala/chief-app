@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { copyText } from '@/lib/copy';
 import {
   AlertTriangle, Info, Copy, ClipboardPaste, Wand2, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, Plus, X, Sparkles, Undo2,
 } from 'lucide-react';
@@ -12,30 +13,25 @@ import { cn } from '@/lib/utils';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
   weekDaysFrom, loadDayPlan, setDayPlan, saveWeekSchedule, unavailableResidentIdsOn, personTag,
-  emptyDayPlan, loadWeekSchedule, shiftWeek, mondayOf,
+  emptyDayPlan, loadWeekSchedule, localToday, shiftWeek, mondayOf,
   type DayPlan, type ScheduleResident, type UnavailabilityStore, type WeekSchedule, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
 import {
   checkDay, formatNightEmail, formatWeekEmail, suggestDay, rememberWeekSent, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
-  weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, dutiesFor, DIDACTICS_LINE,
+  weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, hasTypedText, keepTyped, dutiesFor, DIDACTICS_LINE,
 } from '@/lib/utils/nightly-plan';
 import {
   prefillDay, prefillHeader, learnDefault, loadServiceDefaults, saveServiceDefaults, namesOf, serviceSummary,
 } from '@/lib/utils/nightly-prefill';
-import { conferenceNote, lastPlannedDay, postCallOn, withWeekChanges } from '@/lib/utils/nightly-draft';
+import { conferenceNote, lastPlannedDay, notInOn, postCallOn, withWeekChanges } from '@/lib/utils/nightly-draft';
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
-import { addCases, loadOrPhi, parseOrPaste, saveOrPhi, tagCases, withPhi, type OrPhiStore } from '@/lib/utils/or-paste';
+import { addCases, caseLine, loadOrPhi, parseOrPaste, saveOrPhi, tagCases, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
-
-function localToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 const mmdd = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
@@ -70,10 +66,10 @@ function Fold({
 }) {
   return (
     <div className={cn('rounded-lg border bg-background/50 transition-colors', open ? 'border-primary/40' : 'border-border/70 hover:border-border')}>
-      <div className="flex items-center gap-2 px-3 py-2">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+      <div className="flex items-center gap-2 px-3 py-1">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left">
           {open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
-          <span className="w-28 shrink-0 truncate text-sm font-medium">{label}</span>
+          <span className="w-24 shrink-0 truncate text-sm font-medium sm:w-28">{label}</span>
           <span className={cn(
             'min-w-0 flex-1 truncate text-sm',
             warn ? 'text-[var(--soon)]' : summary ? 'text-foreground/85' : 'italic text-muted-foreground',
@@ -143,7 +139,7 @@ export function NightlyPlanner({
   const [phi, setPhi] = useState<OrPhiStore>({ tags: {}, include: {} });
   // Initials + MRN live only in this browser and are cleared once the week is over.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setPhi(loadOrPhi(new Date().toISOString().slice(0, 10))); }, []);
+  useEffect(() => { setPhi(loadOrPhi(localToday())); }, []);
   const [filledNote, setFilledNote] = useState<{ key: string; text: string } | null>(null);
   const dismissed = useRef(new Set<string>());
 
@@ -177,7 +173,7 @@ export function NightlyPlanner({
   );
   const checks = checkDay({ ...plan, conference: plan.conference || standing?.[weekday] }, config, dateIso, residents, unavailability, postCall);
   const email = whole
-    ? days.reduce((text, d) => withPhi(text, d.dateIso, phi), formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader))
+    ? withPhiWeek(formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader, unavailability), days.map((d) => d.dateIso), phi)
     : withPhi(withWeekChanges(formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability), rotationName, config, dateIso, residents, emailHeader, unavailability), dateIso, phi);
   const pastedCases = useMemo(() => (orPaste?.trim() ? parseOrPaste(orPaste) : []), [orPaste]);
   const phiCount = Object.keys(phi.tags[dateIso] ?? {}).length;
@@ -216,6 +212,8 @@ export function NightlyPlanner({
   );
 
   const outIds = unavailableResidentIdsOn(unavailability, dateIso);
+  // Someone up all night is not suggested, unless nobody else is there.
+  const rested = residents.filter((r) => !postCall.includes(r.id));
 
   // ── Prefill, in one write so the two never overwrite each other ──
   // Week settings: sign-off and call rows from last week; vacation and weekend
@@ -231,21 +229,32 @@ export function NightlyPlanner({
 
     let note: string | null = null;
     if (isEmptyPlan(loadDayPlan(w, dateIso)) && !dismissed.current.has(dayKey) && dateIso >= localToday()) {
+      const typed = loadDayPlan(w, dateIso);
       const r = prefillDay({
         prev: lastPlanned?.plan ?? null,
         services,
         defaults: loadServiceDefaults()[rotationName] ?? {},
         weekdayAttending: w.header?.roundingByWeekday?.[weekday],
         teamIds,
-        outIds,
+        outIds: notInOn(residents, unavailability, dateIso),
         allowedIds,
         conference: conferenceNote(dateIso, standing?.[weekday]),
       });
       if (r.filled.length > 0) {
-        w = { ...w, dayPlans: { ...(w.dayPlans ?? {}), [dateIso]: r.plan } };
-        note = lastPlanned
+        let filled = keepTyped(r.plan, typed);
+        const picked: string[] = [];
+        // Tonight's plan starts with the same picks as the draft on This week, so the two never differ.
+        if (dateIso === tonight) {
+          const s = suggestDay(filled, config, dateIso, residents, unavailability, tally, postCall);
+          filled = s.plan;
+          picked.push(...s.filled);
+          const night = config.overnight && !filled.overnightId ? suggestOvernight(rotationName, dateIso, residents, unavailability, tally) : null;
+          if (night) { filled = { ...filled, overnightId: night.id }; picked.push(`Overnight onc PRN: ${night.name}`); }
+        }
+        w = { ...w, dayPlans: { ...(w.dayPlans ?? {}), [dateIso]: filled } };
+        note = (lastPlanned
           ? `Started from ${weekdayName(lastPlanned.date)} ${mmdd(lastPlanned.date)}. Change only what's different.`
-          : `Filled in ${r.filled.join(' and ')}.`;
+          : `Filled in ${r.filled.join(' and ')}.`) + (picked.length ? ` Picked for you: ${picked.join('; ')}.` : '');
       }
     }
     if (w === week) return;
@@ -279,13 +288,13 @@ export function NightlyPlanner({
   }
 
   function suggestTeam(blockId: string) {
-    const ids = suggestOrTeam(plan, blockId, config, dateIso, residents, unavailability, tally);
+    const ids = suggestOrTeam(plan, blockId, config, dateIso, rested, unavailability, tally);
     if (ids.length === 0) { toast.message('No one free to suggest for this room.'); return; }
     patch({ or: plan.or.map((b) => (b.id === blockId ? { ...b, residentIds: ids } : b)) });
   }
 
   function fillPager(svc: string) {
-    const r = suggestPager(plan, svc, dateIso, residents, unavailability, tally);
+    const r = suggestPager(plan, svc, dateIso, rested, unavailability, tally) ?? suggestPager(plan, svc, dateIso, residents, unavailability, tally);
     if (!r) { toast.message('No resident free to hold this pager.'); return; }
     patchService(svc, { pagerId: r.id });
   }
@@ -309,10 +318,9 @@ export function NightlyPlanner({
 
   async function copyEmail() {
     rememberIfWeek();
-    await navigator.clipboard.writeText(email);
+    if (!await copyText(email)) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-    toast.success('Copied. Paste it into your email.');
   }
 
   const subject = whole ? `${rotationName} schedule ${mmdd(days[0].dateIso)}-${mmdd(days[days.length - 1].dateIso)} (tentative)` : `${rotationName} ${mmdd(dateIso)}`;
@@ -348,13 +356,13 @@ export function NightlyPlanner({
         header={header}
       />
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
         {/* ── The day, one line per item ── */}
         <div className="space-y-2 rounded-2xl border border-border bg-card p-4 shadow-sm">
           <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1">
             <h2 className="text-lg font-semibold">{weekdayName(dateIso)} {mmdd(dateIso)}</h2>
-            {!isEmptyPlan(plan) && filledNote?.key !== dayKey && (
-              <button type="button" onClick={() => { if (window.confirm('Clear this day and start over?')) undoFill(); }} className="text-xs text-muted-foreground hover:text-foreground">
+            {(!isEmptyPlan(plan) || hasTypedText(plan)) && filledNote?.key !== dayKey && (
+              <button type="button" onClick={() => { if (window.confirm('Clear this day and start over?')) undoFill(); }} className="min-h-7 text-xs text-muted-foreground hover:text-foreground">
                 Clear day
               </button>
             )}
@@ -363,7 +371,7 @@ export function NightlyPlanner({
             <div className="flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-2 text-sm text-foreground">
               <Sparkles className="h-4 w-4 shrink-0 text-primary" />
               <span className="min-w-0 flex-1">{filledNote.text}</span>
-              <button type="button" onClick={undoFill} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+              <button type="button" onClick={undoFill} className="inline-flex min-h-7 shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline">
                 <Undo2 className="h-3 w-3" />Start blank
               </button>
             </div>
@@ -386,7 +394,7 @@ export function NightlyPlanner({
                     const where = out ? 'out' : [...places.filter((p) => at.includes(p.key)).map((p) => p.label), standingDay].filter(Boolean).join(', ');
                     return (
                       <label key={r.id} className={cn(
-                        'relative inline-flex cursor-pointer items-center rounded-full border px-2 py-0.5 text-xs',
+                        'relative inline-flex min-h-8 cursor-pointer items-center rounded-full border px-2.5 py-1 text-xs focus-within:ring-2 focus-within:ring-primary',
                         out ? 'border-border text-muted-foreground line-through' : where ? 'border-primary/25 bg-primary/10 text-primary' : 'border-[var(--soon)]/40 bg-[var(--soon)]/10 text-foreground',
                       )}>
                         {r.name.split(/\s+/).pop()} <span className="ml-1 opacity-70">({personTag(r)})</span>
@@ -440,7 +448,7 @@ export function NightlyPlanner({
                   <div className="grid gap-2 sm:grid-cols-3">
                     <PersonSelect label={`${svc} pager`} value={s.pagerId} residents={residents} onChange={(pagerId) => patchService(svc, { pagerId })} placeholder="Pager: who holds it?" />
                     <PersonSelect label={`${svc} pager backup`} value={s.pagerBackupId} residents={residents.filter((r) => r.id !== s.pagerId)} onChange={(pagerBackupId) => patchService(svc, { pagerBackupId })} placeholder="Backup (optional)" />
-                    <Input value={s.pagerNote ?? ''} onChange={(e) => patchService(svc, { pagerNote: e.target.value || undefined })} placeholder="Handoff, e.g. AM > Tummala PM" className="h-8 text-sm" />
+                    <Input value={s.pagerNote ?? ''} onChange={(e) => patchService(svc, { pagerNote: e.target.value || undefined })} placeholder="Handoff, e.g. AM > Elm PM" className="h-8 text-sm" />
                   </div>
                 )}
                 <p className="text-xs text-muted-foreground">The time and place you type here become the usual ones for {svc}.</p>
@@ -463,12 +471,12 @@ export function NightlyPlanner({
               <Textarea
                 value={plan.preRounding ?? ''}
                 onChange={(e) => patch({ preRounding: e.target.value || undefined })}
-                placeholder={'One per line, room numbers only, e.g.\n2305: Goodman'}
+                placeholder={'One per line, room numbers only, e.g.\n2305: Elm'}
                 rows={3}
                 className="min-h-0 resize-none text-sm"
               />
               {preRoundingPhi && (
-                <p className="text-xs text-amber-700 dark:text-amber-300">This may contain a patient identifier. Use room numbers, not names.</p>
+                <p className="text-xs text-[var(--soon)]">This may contain a patient identifier. Use room numbers, not names.</p>
               )}
             </Fold>
           )}
@@ -508,7 +516,7 @@ export function NightlyPlanner({
             onToggle={() => toggle('or')}
             action={
               <span className="inline-flex items-center gap-3">
-              <button type="button" onClick={() => { setOrPaste(orPaste === null ? '' : null); setOpen((cur) => new Set(cur).add('or')); }} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline" title="Paste the OR schedule copied from Epic">
+              <button type="button" onClick={() => { setOrPaste(orPaste === null ? '' : null); setOpen((cur) => new Set(cur).add('or')); }} className="inline-flex min-h-7 shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline" title="Paste the OR schedule copied from Epic">
                 <ClipboardPaste className="h-3 w-3" />Paste from Epic
               </button>
               </span>
@@ -518,13 +526,18 @@ export function NightlyPlanner({
               <div className="mb-3 space-y-2 rounded-lg border border-border bg-muted/40 p-3">
                 <p className="text-xs text-muted-foreground">
                   In Epic, select the day&apos;s OR schedule, copy it and paste it here. It is read on this Mac only (no AI, nothing sent anywhere).
-                  Rooms, surgeons, times and procedures are added; patient names and MRNs are taken out.
+                  Only rooms, surgeons, times and procedures are added. Check the lines below: no patient name should be left in them.
                 </p>
                 <Textarea value={orPaste} onChange={(e) => setOrPaste(e.target.value)} rows={5} placeholder="Paste the OR schedule here" />
                 <label className="flex items-start gap-2 text-xs">
                   <input type="checkbox" checked={orPhiOn} onChange={(e) => setOrPhiOn(e.target.checked)} className="mt-0.5" />
                   <span>Add patient initials and MRN to this day&apos;s email (for the encrypted team email). Kept in this browser only, never in a backup, and erased after this week.</span>
                 </label>
+                {pastedCases.length > 0 && (
+                  <ul className="max-h-48 list-disc space-y-0.5 overflow-auto rounded-md bg-card py-2 pl-7 pr-2 text-[13px]" aria-label="Cases that will be added">
+                    {pastedCases.map((c, i) => <li key={i}>{[c.room, c.surgeon, caseLine(c)].filter(Boolean).join(' · ')}</li>)}
+                  </ul>
+                )}
                 {orPaste.trim() && (
                   <div className="flex flex-wrap items-center gap-3 text-xs">
                     <span className="text-muted-foreground">
@@ -560,7 +573,7 @@ export function NightlyPlanner({
 
           {!byPerson && (
             <Line label="Floor / consults">
-              <Input value={plan.floorConsults ?? ''} onChange={(e) => patch({ floorConsults: e.target.value || undefined })} placeholder="e.g. Kieffer > Heath" className={lineInput} />
+              <Input value={plan.floorConsults ?? ''} onChange={(e) => patch({ floorConsults: e.target.value || undefined })} placeholder="e.g. Elm > Birch" className={lineInput} />
             </Line>
           )}
 
@@ -579,7 +592,7 @@ export function NightlyPlanner({
                 return (
                   <li key={r.id} className="flex flex-wrap items-center gap-2 px-2.5 py-1.5">
                     <span className="w-32 shrink-0 truncate text-sm font-medium">{r.name} <span className="text-xs font-normal text-muted-foreground">{personTag(r)}</span></span>
-                    <span className={cn('min-w-0 flex-1 truncate text-xs', duties.length ? 'text-foreground/90' : 'text-amber-700 dark:text-amber-300')}>
+                    <span className={cn('min-w-0 flex-1 truncate text-xs', duties.length ? 'text-foreground/90' : 'text-[var(--soon)]')}>
                       {duties.length ? duties.join(', ') : 'Nothing assigned yet'}
                     </span>
                     <Input
@@ -591,7 +604,7 @@ export function NightlyPlanner({
                     <button
                       type="button"
                       onClick={() => (out ? onClearOut(r.id) : onMarkOut(r.id))}
-                      className={cn('shrink-0 rounded border px-1.5 py-0.5 text-[11px]', out ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300' : 'border-border text-muted-foreground hover:text-foreground')}
+                      className={cn('min-h-7 shrink-0 rounded-md border px-2 text-xs', out ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300' : 'border-border text-muted-foreground hover:text-foreground')}
                     >
                       {out ? 'Out' : 'Mark out'}
                     </button>
@@ -602,7 +615,7 @@ export function NightlyPlanner({
           </Fold>
 
           <Line label="Anything else">
-            <Input value={plan.extraNote ?? ''} onChange={(e) => patch({ extraNote: e.target.value || undefined })} placeholder="e.g. RAW time: Goodman AM" className={lineInput} />
+            <Input value={plan.extraNote ?? ''} onChange={(e) => patch({ extraNote: e.target.value || undefined })} placeholder="e.g. RAW time: Elm AM" className={lineInput} />
           </Line>
 
           <div className="pt-2" />
@@ -661,11 +674,11 @@ export function NightlyPlanner({
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-xs text-muted-foreground">
                   Night resident (every night)
-                  <Input value={header.nights ?? ''} onChange={(e) => patchHeader({ nights: e.target.value || undefined })} placeholder="e.g. Gyn Nights: Sherin" className="h-8 text-sm text-foreground" />
+                  <Input value={header.nights ?? ''} onChange={(e) => patchHeader({ nights: e.target.value || undefined })} placeholder="e.g. Elm" className="h-8 text-sm text-foreground" />
                 </label>
                 <label className="space-y-1 text-xs text-muted-foreground">
                   Vacation / coverage (every night)
-                  <Input value={header.vacation ?? ''} onChange={(e) => patchHeader({ vacation: e.target.value })} placeholder="e.g. Sherin on vacation, Tummala covering" className="h-8 text-sm text-foreground" />
+                  <Input value={header.vacation ?? ''} onChange={(e) => patchHeader({ vacation: e.target.value })} placeholder="e.g. Elm on vacation, Birch covering" className="h-8 text-sm text-foreground" />
                 </label>
               </div>
               <label className="block space-y-1 text-xs text-muted-foreground">
@@ -726,13 +739,13 @@ export function NightlyPlanner({
         {/* ── The email, live ── */}
         <div className="lg:sticky lg:top-4">
           <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <div className="min-w-0">
+            <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+              <div>
                 <h3 className="text-base font-semibold">The email</h3>
                 <div className="mt-1 inline-flex rounded-full border border-border p-0.5 text-xs" role="group" aria-label="Which email">
-                  {([['Tonight', false], ['Whole week', true]] as const).map(([label, v]) => (
+                  {([[dateIso === tonight ? 'Tonight' : `${weekdayName(dateIso).slice(0, 3)} ${mmdd(dateIso)}`, false], ['Whole week', true]] as const).map(([label, v]) => (
                     <button key={label} type="button" onClick={() => setWhole(v)} aria-pressed={whole === v}
-                      className={cn('rounded-full px-2.5 py-0.5', whole === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                      className={cn('min-h-7 whitespace-nowrap rounded-full px-3', whole === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
                       {label}
                     </button>
                   ))}
@@ -746,7 +759,7 @@ export function NightlyPlanner({
               </div>
             </div>
             {checks.length === 0 ? (
-              <p className="mb-2 flex items-center gap-1.5 text-xs text-[var(--ok)]"><CheckCircle2 className="h-3.5 w-3.5" />Looks good</p>
+              <p className="mb-2 flex items-center gap-1.5 text-xs text-[var(--ok)]"><CheckCircle2 className="h-3.5 w-3.5" />No conflicts found</p>
             ) : (
               <ul className="mb-2 space-y-1">
                 {checks.map((c) => (

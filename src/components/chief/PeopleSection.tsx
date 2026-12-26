@@ -98,7 +98,7 @@ export function PeopleSection({
                     className="bg-card"
                   />
                   {phi.hasPhi && (
-                    <p className="flex items-center gap-1.5 text-xs text-amber-700">
+                    <p className="flex items-center gap-1.5 text-xs text-[var(--soon)]">
                       <AlertTriangle className="h-3.5 w-3.5" />This looks like it may hold patient details ({phi.warnings.map((w) => w.description).join(', ')}). Take them out before saving.
                     </p>
                   )}
@@ -116,7 +116,7 @@ export function PeopleSection({
                         <li key={n.id} className="group flex items-start gap-2">
                           <span className="w-14 shrink-0 text-xs text-muted-foreground">{short(n.date)}</span>
                           <span className="min-w-0 flex-1"><span className="text-xs font-medium text-primary">{n.kind}</span> {n.text}</span>
-                          <button onClick={() => del(p.name, n.id)} aria-label="Delete note" className="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100">
+                          <button onClick={() => del(p.name, n.id)} aria-label="Delete note" className="flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:text-destructive">
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </li>

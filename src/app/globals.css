@@ -76,8 +76,8 @@
 
   /* Text - Apple's SF typography scale */
   --color-text: #2E2A24;
-  --color-text-muted: #857C6E;
-  --color-text-soft: #A89D8B;
+  --color-text-muted: #6A6154;
+  --color-text-soft: #7A705F;
 
   /* Border Radius Scale - Apple-style soft corners */
   --radius-sm: 8px;
@@ -134,8 +134,8 @@
   --hero-art-2: #E2B696;
   --ring-track: rgba(181, 86, 47, .18);
   --late: #B23B2E;
-  --soon: #B7791F;
-  --ok: #6E9A6B;
+  --soon: #8A5608;
+  --ok: #47763F;
   --tag-conference: #F3E1D3; --tag-conference-ink: #9A4A26;
   --tag-email: #E4EEE2;      --tag-email-ink: #4D7A4A;
   --tag-eval: #EAE4F3;       --tag-eval-ink: #6A55A0;
@@ -349,3 +349,6 @@
 .chief-rise { animation: chief-rise .35s ease-out both; }
 .chief-pop { animation: chief-pop .25s ease-out; }
 @media (prefers-reduced-motion: reduce) { .chief-rise, .chief-pop { animation: none; } }
+
+/* Filled buttons are pale teal in dark mode: white words on them could not be read. */
+.dark .bg-\[var\(--color-primary\)\] { color: var(--primary-foreground); }

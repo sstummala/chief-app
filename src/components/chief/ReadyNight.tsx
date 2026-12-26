@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { copyText } from '@/lib/copy';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { OutlookButton } from '@/components/chief/OutlookButton';
@@ -27,8 +27,7 @@ export function ReadyNight({ draft, done, today, onToggle, onUse }: {
 
   async function copy() {
     onUse();
-    await navigator.clipboard.writeText(body);
-    toast.success('Copied. Paste it into Outlook.');
+    await copyText(body);
   }
 
   function review() {
@@ -43,8 +42,8 @@ export function ReadyNight({ draft, done, today, onToggle, onUse }: {
         onClick={onToggle}
         aria-label={done ? 'Mark not sent' : 'Mark sent'}
         className={cn(
-          'mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 transition-colors',
-          done ? 'chief-pop text-white' : 'border-[var(--color-border-strong)] hover:border-primary',
+          'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
+          done ? 'chief-pop text-background' : 'border-[var(--color-border-strong)] hover:border-primary',
         )}
         style={done ? { background: 'var(--ok)', borderColor: 'var(--ok)' } : undefined}
       >
@@ -70,7 +69,7 @@ export function ReadyNight({ draft, done, today, onToggle, onUse }: {
                 </ul>
               </div>
             )}
-            <button onClick={() => setShow((v) => !v)} aria-expanded={show} className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
+            <button onClick={() => setShow((v) => !v)} aria-expanded={show} className="inline-flex min-h-7 items-center gap-1 text-[13px] font-medium text-primary hover:underline">
               {show ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}{show ? 'Hide the email' : 'Read the email'}
             </button>
             {show && <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-muted p-3 font-sans text-[13px] leading-relaxed">{body}</pre>}

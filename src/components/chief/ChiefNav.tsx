@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { DEFAULT_CASE_CONFERENCE_URL, loadCaseConferenceUrl } from '@/lib/utils/case-conference-link';
@@ -23,15 +23,23 @@ export function ChiefNav() {
   const pathname = usePathname();
   const [learnUrl, setLearnUrl] = useState(DEFAULT_CASE_CONFERENCE_URL);
   useEffect(() => setLearnUrl(loadCaseConferenceUrl()), []);
+  // On a phone the row scrolls sideways: keep the page she is on in view.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const row = nav.current;
+    const here = row?.querySelector<HTMLElement>('[aria-current]');
+    if (row && here) row.scrollLeft = here.offsetLeft - (row.clientWidth - here.offsetWidth) / 2;
+  }, [pathname]);
   return (
-    <nav className="mx-auto mb-6 flex max-w-6xl flex-wrap items-center gap-1 text-sm">
-      <span className="mr-3 font-[family-name:var(--font-heading-chief)] text-lg font-bold text-primary">Chief</span>
+    <nav ref={nav} aria-label="Pages" className="relative mx-auto -mt-2 mb-4 flex max-w-6xl items-center gap-1 overflow-x-auto py-2 text-sm [scrollbar-width:none] sm:mb-5">
+      <span className="mr-2 shrink-0 sm:mr-3 font-[family-name:var(--font-heading-chief)] text-lg font-bold text-primary">Chief</span>
       {LINKS.map((l) => (
         <Link
           key={l.href}
           href={l.href}
+          aria-current={pathname === l.href ? 'page' : undefined}
           className={cn(
-            'rounded-full px-3 py-1.5 transition-colors',
+            'shrink-0 rounded-full px-3 py-1.5 transition-colors',
             pathname === l.href ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
           )}
         >
@@ -42,7 +50,7 @@ export function ChiefNav() {
         href={`${learnUrl.replace(/\/$/, '')}/dashboard`}
         target="_blank"
         rel="noreferrer"
-        className="ml-auto inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+        className="inline-flex shrink-0 items-center sm:ml-auto gap-1 rounded-full px-3 py-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
         title="Your study and boards prep, in the case conference app"
       >
         My learning<ArrowUpRight className="h-3.5 w-3.5" />

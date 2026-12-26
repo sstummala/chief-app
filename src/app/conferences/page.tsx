@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { copyText } from '@/lib/copy';
 import {
   CalendarDays, Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, ExternalLink, History, Link2, ListChecks, Plus, Trash2, BellRing,
 } from 'lucide-react';
@@ -146,8 +147,7 @@ export default function ConferencesPage() {
   }
 
   async function copy(r: Reminder) {
-    await navigator.clipboard.writeText(`Subject: ${r.email.subject}\n\n${r.email.body}`);
-    toast.success('Message copied. Paste it into Outlook, then tick it as sent.');
+    await copyText(`Subject: ${r.email.subject}\n\n${r.email.body}`, 'Message copied. Paste it into Outlook, then tick it as sent.');
   }
 
   function setCaseConferenceAddress() {
@@ -279,7 +279,7 @@ export default function ConferencesPage() {
                 <div className="flex shrink-0 gap-1.5">
                   <Button size="sm" variant="outline" onClick={() => copy(r)}><Copy className="h-3.5 w-3.5" />Copy</Button>
                   <OutlookButton draft={r.email} names={whoToRemind(r.event, myName)} label="Outlook" />
-                  <Button size="sm" onClick={() => setTick(r.key, true)}><Check className="h-3.5 w-3.5" />Sent</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setTick(r.key, true)}><Check className="h-3.5 w-3.5" />Mark sent</Button>
                 </div>
               </li>
             ))}
@@ -341,7 +341,7 @@ export default function ConferencesPage() {
                                   onClick={() => setTick(r.key, !sent)}
                                   title={sent ? 'Mark not sent' : 'Mark sent'}
                                   className={cn(
-                                    'inline-flex items-center gap-1 px-2 py-0.5',
+                                    'inline-flex min-h-7 items-center gap-1 px-2.5',
                                     sent ? 'text-[var(--ok)]' : late ? 'text-[var(--soon)]' : 'text-muted-foreground hover:text-foreground',
                                   )}
                                 >
@@ -349,7 +349,7 @@ export default function ConferencesPage() {
                                   {r.stage === 'early' ? 'Reminder' : 'Final nudge'} {sent ? 'sent' : late ? '· send now' : `· ${dayShort(r.due)}`}
                                 </button>
                                 {!sent && (
-                                  <button type="button" onClick={() => copy(r)} title="Copy the message" className="border-l border-border px-1.5 py-0.5 text-muted-foreground hover:text-foreground">
+                                  <button type="button" onClick={() => copy(r)} title="Copy the message" aria-label="Copy the message" className="flex min-h-7 min-w-7 items-center justify-center border-l border-border text-muted-foreground hover:text-foreground">
                                     <Copy className="h-3 w-3" />
                                   </button>
                                 )}
@@ -362,14 +362,14 @@ export default function ConferencesPage() {
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           {made && <span className="inline-flex items-center gap-1 font-medium text-[var(--ok)]"><Check className="h-3 w-3" />{listMadeText(made)}</span>}
                           {!past && (
-                            <a href={listLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
+                            <a href={listLink} target="_blank" rel="noreferrer" className="inline-flex min-h-7 items-center gap-1 text-muted-foreground hover:text-foreground">
                               <ExternalLink className="h-3 w-3" />{made ? 'Open the list in Case Conference' : 'Build the list in Case Conference'}
                             </a>
                           )}
                         </div>
                       )}
                       {steps.length > 0 && (
-                        <button type="button" onClick={() => setOpen(isOpen ? null : e.id)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+                        <button type="button" onClick={() => setOpen(isOpen ? null : e.id)} aria-expanded={isOpen} className="inline-flex min-h-7 items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
                           {isOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}Their timeline
                         </button>
                       )}
@@ -381,8 +381,8 @@ export default function ConferencesPage() {
                     </div>
                     <button
                       type="button"
-                      aria-label="Delete"
-                      className="self-start text-muted-foreground/60 hover:text-destructive"
+                      aria-label={`Delete ${conferenceName(e)} on ${dayShort(e.date)}`}
+                      className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center self-start text-muted-foreground hover:text-destructive"
                       onClick={() => { if (window.confirm(`Delete ${conferenceName(e)} on ${dayShort(e.date)}?`)) save(events.filter((x) => x.id !== e.id)); }}
                     >
                       <Trash2 className="h-4 w-4" />

@@ -1,6 +1,6 @@
 # How the chief app works
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-26_
 
 Shilpa's plain-language description of the app. No patient information goes in this file.
 
@@ -49,6 +49,16 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Full check of the app (2026-12-26, her ask: fix all bugs, remove anything made up, improve the screens):**
+  - *Patient safety with an Epic paste.* Ages written "45 y.o. F", two-part surnames, second first names, birth dates with dashes and 6-digit record numbers are now all taken out. The lines that will be added are shown before she presses Add. In a whole-week email, initials and MRN go only under their own day; before, two days with the same case at the same time could have shared one patient's tag. If two patients have the same line, it says so instead of choosing. The layout is still untested on a real Epic copy, so read those lines.
+  - *The right person.* Names that look alike (two residents a letter apart, or the same last name with different initials) are never swapped or merged; when the app can't tell, it leaves the name or address out. She is no longer a recipient of her own emails.
+  - *People who are away* are left out of rounding, pager backup, overnight and clinic lines in the draft, and flagged if someone puts them there. With the Coverage calendar, only the days they are really away count.
+  - *Nothing typed is lost.* A day where she typed only a note or a conference keeps it when the rest is filled in, and shows in the whole-week email.
+  - *Nothing guessed without saying so.* When a pasted weekly email has no dates, the app says which week it assumed. Didactics are not listed on a holiday Thursday, and "PA can cover" appears only for a service whose own text says so. "No conflicts found" replaces "Looks good", because the app checks for conflicts, not that the plan is right.
+  - *Evening dates.* After about 5 PM the app sometimes counted the day as tomorrow (backup names, and when initials/MRN are erased). It now uses her own clock.
+  - *This week and Nightly email always match.* Opening tonight's plan directly now makes the same picks as "Ready for you" and lists them.
+  - *Copy* says so if it did not work.
+  - *Screens.* Nightly email fits a phone; the team is one line with "Edit team", and the schedule note shows only when someone is away or on call. Text is darker, buttons are readable in dark mode and bigger to tap, "Mark sent" replaces "Sent" on Conferences, and "Ready for you" comes before "The week ahead". The colors and style she picked are unchanged.
 - **Tried on the real January schedule and corrected (2026-12-25, her ask to score it and fix it):**
   - *The conference line fills itself.* A new day's nightly email used to say "Conference: None" even on a Pre-Op or M&M day. It now names that day's conference and who is on it, and adds didactics on Thursdays. Change it on the line if it is wrong.
   - *Holidays.* On a weekday when the call calendar has a holiday team (Jan 18, Feb 15, May 31, Jun 17), the app no longer writes a normal nightly email; it goes on to the next working day. Heads-up says who covers, and so does that week's email. If the team does round that day, open it on Nightly email and write it there.

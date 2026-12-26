@@ -120,7 +120,7 @@ export function ScheduleRosterPanel({ onChange }: { onChange?: (r: ScheduleResid
       {adding && (
         <form onSubmit={handleAdd} className="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
           <Input
-            placeholder="Name as it should read in the email, e.g. Kieffer"
+            placeholder="Name as it should read in the email, e.g. Elm"
             value={name}
             onChange={(e) => setName(e.target.value)}
             className="h-8 text-sm"
