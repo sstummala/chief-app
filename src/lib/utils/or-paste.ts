@@ -35,8 +35,9 @@ export const TIME = /\b((?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AP]M)?|(?:[01]\d|2[0-3]
 const MRN = /\b(?:MRN[:#\s]*)?(\d{7,10})\b/i;
 // "Doe, Jane" / "Doe, Jane A": both parts in mixed case (procedure shorthand like "TLH, BS" is capitals).
 const PATIENT = /\b([A-Z][a-z'’-]+(?:[A-Z][a-z'’-]+)?),\s*([A-Z][a-z'’-]+)(?:\s+[A-Z]\.?(?![A-Za-z]))?/;
-const SURGEON = /(?:\bDr\.?\s+([A-Z][A-Za-z'’-]+))|(?:\b([A-Z][A-Za-z'’-]+),\s*[A-Z][A-Za-z'’-]+(?:\s+[A-Z]\.?(?![A-Za-z]))?,?\s+(?:MD|DO)\b)|(?:surgeon:?\s*([A-Z][A-Za-z'’-]+))/;
-export const PROCEDURE_HINT = /\b(?:lsc|laparoscop|hyst|tlh|tah|tvh|bso|uso|bs\b|d&c|d&e|ablation|biopsy|debulk|staging|repair|tvt|sling|iud|leep|cone|excision|resection|cyst|myom|exam under|eua|robotic|ra-|xl\b|ex lap|cerclage|cesarean|c-section|removal|placement|insertion|coniz)|\b[a-z-]*(?:ectomy|otomy|ostomy|plasty|scopy|rrhaphy|pexy|cleisis|centesis|suspension)\b/i;
+const SURNAME = String.raw`((?:(?:Van|Von|De|Del|La|Le|Da|Di|Dos|Du|El|Al|St\.?|Mac|San|Santa|Der|Den)\s+)*[A-Z][A-Za-z'’-]+)`;
+const SURGEON = new RegExp(String.raw`(?:\bDr\.?\s+${SURNAME})|(?:\b${SURNAME},\s*[A-Z][A-Za-z'’-]+(?:\s+[A-Z]\.?(?![A-Za-z]))?,?\s+(?:MD|DO)\b)|(?:surgeon:?\s*${SURNAME})`);
+export const PROCEDURE_HINT = /\b(?:lsc|laparoscop|hyst|tlh|tah|tvh|bso|uso|bs\b|d&c|d&e|ablation|biopsy|debulk|staging|repair|tvt|sling|iud|leep|cone|excision|resection|cyst|myom|exam under|eua|robotic|ra-|xl\b|ex lap|cerclage|cesarean|c-section|removal|placement|insertion|coniz|dilat|curettage|evacuation|marsupial|exenterat|reduction|injection|mesh|fistula|septum|lymph node|transection|trachel|brachy|tandem)|\b[a-z-]*(?:ectomy|otomy|ostomy|plasty|scopy|rrhaphy|pexy|cleisis|centesis|suspension)\b/i;
 
 // Epic often prints names in capitals: "DOE,JANE A".
 const PATIENT_CAPS = /\b([A-Z][A-Z'’-]+),\s*([A-Z][A-Z'’-]+)(?:\s+[A-Z]\.?(?![A-Za-z]))?(?![A-Za-z])/;
@@ -103,43 +104,84 @@ export function scrubProcedure(text: string): string {
     .replace(/\(\s*\)/g, ''));
 }
 
-export function parseOrPaste(text: string): PastedCase[] {
-  const out: PastedCase[] = [];
+/** "St. Claire, Mary" → "MS". Without a comma the reader may have taken it for a dot: `sure` is false. */
+export function initialsOf(text: string): { value: string; sure: boolean } {
+  const m = text.match(/^\W*([A-Za-z][A-Za-z'’ .-]*?)\s*,\s*([A-Za-z])/);
+  const n = m ?? text.match(/^\W*([A-Za-z][A-Za-z'’ -]*?)\s*[.;]\s*([A-Za-z])/);
+  return { value: n ? `${n[2]}${n[1][0]}`.toUpperCase() : '', sure: !!m };
+}
+
+const STATUS = /^(?:un)?(?:scheduled|confirmed|sched|cancell?ed|arrived|completed?|in progress|pre-?op|posted|ready)\b/i;
+const CANCELED = /\bcancell?ed\b/i;
+
+export interface OrPaste {
+  cases: PastedCase[];
+  /** Cases Epic lists as canceled: left out. */
+  canceled: PastedCase[];
+  /** Lines that look like a case (a time or a record number) but have no procedure that could be made out. On screen only: they can name a patient. */
+  unread: string[];
+}
+
+/** What is left of a copied row once the time, room, patient and people are taken out. */
+function otherCell(cells: string[]): string | undefined {
+  return cells.filter((c) => /[A-Za-z]{3}/.test(c) && !ROOM.test(c) && !STATUS.test(c) && !new RegExp(`^${TIME.source}$`, 'i').test(c) && !AGE.test(c)
+    && !/\b(MD|DO)\b|^Dr\b/.test(c) && !/^[A-Za-z][A-Za-z'’. -]*,\s*[A-Z][a-z'’-]+( [A-Z]\.?)?$/.test(c) && scrubProcedure(c)).sort((a, b) => b.length - a.length)[0];
+}
+
+export function readOrPaste(text: string): OrPaste {
+  const out: OrPaste = { cases: [], canceled: [], unread: [] };
   let room = '';
+  /** Which copied column is the procedure, from the row of column names. */
+  let column = -1;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
     const roomHere = line.match(ROOM)?.[1]?.replace(/\s+/g, ' ');
-    const cells = line.includes('\t') ? line.split('\t').map((c) => c.trim()).filter(Boolean) : [line];
-    const procCell = cells.filter((c) => PROCEDURE_HINT.test(c)).sort((a, b) => b.length - a.length)[0];
-    if (!procCell) { if (roomHere) room = roomHere; continue; }
-    if (roomHere) room = roomHere;
-
-    const surgeonMatch = line.match(SURGEON);
-    const surgeon = surgeonMatch ? (surgeonMatch[1] ?? surgeonMatch[2] ?? surgeonMatch[3]) : undefined;
+    const all = raw.split('\t').map((c) => c.trim());
+    const cells = all.length > 1 ? all.filter(Boolean) : [line];
+    const named = all.findIndex((c) => /^proc(edures?)?\b.{0,12}$/i.test(c));
+    if (all.length > 1 && named >= 0 && all.some((c) => /^(time|patient|mrn|room|status|surgeon|provider)/i.test(c))) { column = named; continue; }
     const time = line.match(TIME)?.[1];
     const mrn = line.match(MRN)?.[1];
+    const caseLike = !!mrn || (!!time && cells.length > 2);
+    const procCell = (caseLike && column >= 0 && /[A-Za-z]{2}/.test(all[column] ?? '') ? all[column] : undefined)
+      ?? cells.filter((c) => PROCEDURE_HINT.test(c)).sort((a, b) => b.length - a.length)[0]
+      ?? (caseLike && cells.length > 1 ? otherCell(cells) : undefined);
+    if (roomHere) room = roomHere;
+    if (!procCell) { if (caseLike) out.unread.push(line); continue; }
+
+    const surgeonMatch = line.match(SURGEON);
+    // In a cell of its own the surname is all of what comes before the comma: "Garcia Lopez, Ana, MD".
+    const ownCell = cells.length > 1 ? cells.find((c) => /^[^,\d]+,[^,\d]+,?\s+(MD|DO)\b/.test(c)) : undefined;
+    const surgeon = ownCell ? ownCell.split(',')[0].trim() : surgeonMatch ? (surgeonMatch[1] ?? surgeonMatch[2] ?? surgeonMatch[3]) : undefined;
     // The patient: a "Last, First" that is not the surgeon.
     let initials: string | undefined;
     for (const m of patientMatches(line)) {
-      if (surgeon && m[1] === surgeon) continue;
+      if (surgeon && (m[1] === surgeon || surgeon.endsWith(` ${m[1]}`))) continue;
       if (/\b(MD|DO)\b/.test(line.slice(m.index ?? 0, (m.index ?? 0) + m[0].length + 6))) continue;
-      initials = `${m[2][0]}${m[1][0]}`.toUpperCase();
+      const cell = cells.length > 1 ? cells.find((c) => c.includes(m[0])) : undefined;
+      let from = m.index ?? 0;
+      for (let before; (before = line.slice(0, from).match(/([A-Za-z.]+)[ ]+$/)) && PARTICLE.test(before[1]);) from -= before[0].length;
+      const own = cell && !/\d/.test(cell.slice(0, cell.indexOf(m[0]))) ? initialsOf(cell) : null;
+      initials = own?.sure ? own.value : initialsOf(line.slice(from)).value;
       break;
     }
     let procedure = procCell;
     if (cells.length === 1) {
-      procedure = procedure.replace(ROOM, '').replace(TIME, '').replace(SURGEON, '');
+      procedure = procedure.replace(ROOM, '').replace(TIME, '').replace(SURGEON, '').replace(STATUS, '');
     } else {
       // A cell can hold more than the procedure: "KFK OR 02 0730 Doe, Jane TLH".
       procedure = procedure.replace(ROOM, '').replace(new RegExp(`^\\W*${TIME.source}`, 'i'), '');
     }
-    procedure = scrubProcedure(procedure.replace(SURGEON, ''));
-    if (!procedure) continue;
-    out.push({ room: room || 'OR', surgeon, time, procedure, ...(initials ? { initials } : {}), ...(mrn ? { mrn } : {}) });
+    procedure = scrubProcedure(procedure.replace(SURGEON, '')).replace(new RegExp(STATUS.source, 'i'), '').trim();
+    if (!procedure) { if (caseLike) out.unread.push(line); continue; }
+    const found = { room: room || 'OR', surgeon, time, procedure, ...(initials ? { initials } : {}), ...(mrn ? { mrn } : {}) };
+    (CANCELED.test(line) ? out.canceled : out.cases).push(found);
   }
   return out;
 }
+
+export const parseOrPaste = (text: string): PastedCase[] => readOrPaste(text).cases;
 
 /** "KFK OR 2" and "KFK OR 02" are one room, and so are "OR 3" and "03". */
 const roomKey = (room: string | undefined) => (room ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/\b0+(?=\d)/g, '').replace(/^or (?=\d)/, '').trim();
@@ -179,7 +221,7 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
   const out = or.map((b) => ({ ...b, cases: (b.cases ?? []).filter((_, i) => !gone.has(`${b.id}|${i}`)) }));
   /** Had cases, and Epic now has none there. */
   const emptied = new Set(out.filter((b, i) => !b.cases.length && (or[i].cases ?? []).some((l) => l.trim())));
-  const before = new Map(out.map((b) => [b, new Set(b.cases.map((l) => withoutAttending(l, attendingsOf(b))))]));
+  const before = new Map(out.map((b) => [b, { lines: [...b.cases], attendings: attendingsOf(b) }]));
   const changed = new Set<(typeof out)[number]>();
   for (const c of cases) {
     const theirs = (x: (typeof out)[number]) => !!c.surgeon && attendingsOf(x).some((a) => same(a, c.surgeon!));
@@ -207,11 +249,12 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
     const whose = attendingsOf(b);
     const plainLine = caseLine(c);
     const line = whose.length > 1 && c.surgeon ? `${plainLine} (${whose.find((a) => same(a, c.surgeon!)) ?? c.surgeon})` : plainLine;
-    const lines = b.cases.map((l) => withoutAttending(l, whose));
     changed.add(b);
-    if (lines.includes(plainLine)) continue;
-    const at = minutesOf(plainLine);
-    const earlier = /\d/.test(c.room) && at !== null ? lines.findIndex((l) => before.get(b!)?.has(l) && minutesOf(l) === at) : -1;
+    if (b.cases.some((l) => withoutAttending(l, whose) === plainLine && (whose.length < 2 || l === line || l === plainLine))) continue;
+    // The same case written another way before. Another operation at that time stays: she is asked about it (casesNotIn).
+    const old = before.get(b);
+    const was = /\d/.test(c.room) ? old?.lines.find((l) => sameCase(l, old.attendings, c)) : undefined;
+    const earlier = was === undefined ? -1 : b.cases.findIndex((l) => withoutAttending(l, whose) === withoutAttending(was, whose));
     if (earlier >= 0) b.cases[earlier] = line;
     else b.cases.push(line);
   }
@@ -223,11 +266,36 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
   return out.filter((b) => b.cases.length || !emptied.has(b)).sort((a, b) => Number(!a.room) - Number(!b.room) || (a.room ?? '').localeCompare(b.room ?? '', undefined, { numeric: true }));
 }
 
+const SHORT: Record<string, RegExp> = {
+  tlh: /hyst/, rtlh: /hyst/, tah: /hyst/, tvh: /hyst/, lavh: /hyst/, lsh: /hyst/, hyst: /hysterect/, bs: /salping/, bso: /oophor|salping/, uso: /oophor|salping/, lsc: /laparosc/, hsc: /hysterosc/,
+  'd&c': /curettage/, 'd&e': /evacuation/, eua: /exam|eua/, xl: /laparotom/, exlap: /laparotom/, cysto: /cystosc/, ckc: /coniz|cone/, ra: /robot/,
+};
+/** One operation written two ways: the same, cut short, or shorthand from a team email ("TLH" for a laparoscopic hysterectomy). */
+function alike(a: string, b: string): boolean {
+  const flat = (s: string) => s.toLowerCase().replace(/(\.{2,}|…)/g, '').replace(/[^a-z0-9&]/g, '');
+  const [x, y] = [flat(a), flat(b)];
+  if (!x || !y || x.startsWith(y) || y.startsWith(x)) return true;
+  const fits = (short: string, long: string) => {
+    const words = short.toLowerCase().replace(/ex lap/g, 'exlap').split(/[^a-z0-9&]+/).filter((w) => w.length > 1);
+    const full = long.toLowerCase();
+    return words.length > 0 && words.length <= 5 && words.some((w) => w in SHORT) && words.filter((w) => SHORT[w]?.test(full) || full.includes(w.slice(0, 6))).length >= Math.ceil(words.length / 2);
+  };
+  return fits(a, b) || fits(b, a);
+}
+/** Is this saved line that case? Same time, the operation can be the same one, and no other attending. */
+function sameCase(line: string, attendings: string[], c: PastedCase): boolean {
+  const plain = withoutAttending(line.trim(), attendings);
+  const whose = attendings.find((a) => line.trim().endsWith(` (${a})`)) ?? (attendings.length === 1 ? attendings[0] : undefined);
+  if (whose && c.surgeon && whose.toLowerCase() !== c.surgeon.toLowerCase()) return false;
+  if (plain === caseLine(c)) return true;
+  const at = minutesOf(plain);
+  return at !== null && at === minutesOf(caseLine(c)) && alike(plain.replace(/^\s*\d{1,2}:?\d{2}\s*([AP]M)?[\s:-]*/i, ''), c.procedure);
+}
+
 /** The day's cases that are not in this list: canceled, moved to another time or room, or never on it. */
 export function casesNotIn(or: AssignmentBlock[], cases: PastedCase[]): { id: string; room: string; line: string }[] {
-  return or.flatMap((b) => (b.cases ?? []).map((line, i) => ({ id: `${b.id}|${i}`, room: b.room ?? b.label, line: line.trim(), plain: withoutAttending(line.trim(), attendingsOf(b)), b })))
-    .filter(({ line, plain, b }) => line && !cases.some((c) => (!b.room || roomKey(c.room) === roomKey(b.room))
-      && (caseLine(c) === plain || (minutesOf(caseLine(c)) !== null && minutesOf(caseLine(c)) === minutesOf(plain)))))
+  return or.flatMap((b) => (b.cases ?? []).map((line, i) => ({ id: `${b.id}|${i}`, room: b.room ?? b.label, line: line.trim(), b })))
+    .filter(({ line, b }) => line && !cases.some((c) => (!b.room || roomKey(c.room) === roomKey(b.room)) && sameCase(line, attendingsOf(b), c)))
     .map(({ id, room, line }) => ({ id, room, line }));
 }
 

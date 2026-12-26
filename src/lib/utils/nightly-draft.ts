@@ -19,7 +19,7 @@ import { conferencesOn, loadConferences } from './conferences';
 import { dayRoster, holidayCall, isExact, rotationMatches, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
 import {
   changedLines, checkDay, DIDACTICS_LINE, formatNightEmail, hasTypedText, isEmptyPlan, keepTyped, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight, unavailableReason,
-  sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
+  restPostCall, spreadResidents, sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
 } from './nightly-plan';
 import { addCases, type PastedCase } from './or-paste';
 import { loadServiceDefaults, prefillDay, prefillHeader } from './nightly-prefill';
@@ -223,8 +223,8 @@ export function draftNight(
     if (cases) plan = { ...plan, or: addCases(plan.or, cases).filter((b) => b.cases?.length) };
     if (last) startedFrom = `${weekdayName(last.date)} ${mmdd(last.date)}`;
     const tally = tallyRecent(name, dateIso, people);
-    const s = suggestDay(plan, config, dateIso, people, unavailability, tally, postCall);
-    plan = s.plan;
+    const s = suggestDay(restPostCall(plan, config, people, postCall), config, dateIso, people, unavailability, tally, postCall);
+    plan = spreadResidents(s.plan, config, people);
     picked.push(...s.filled);
     if (config.overnight && !plan.overnightId) {
       const r = suggestOvernight(name, dateIso, people, unavailability, tally);

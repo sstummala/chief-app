@@ -92,6 +92,14 @@ BIOPSY, CERVIX
 BIOPSY, ENDOMETRIUM
 CONIZATION, CERVIX, COLD KNIFE
 LEEP
+LEEP, CERVIX
+D&C
+D&C, SUCTION
+D&C, HYSTEROSCOPY
+D&E
+ROBOTIC ASSISTED TOTAL LAPAROSCOPIC HYSTERECTOMY
+ROBOTIC ASSISTED TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGECTOMY
+ROBOTIC ASSISTED TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGO-OOPHORECTOMY
 LOOP ELECTROSURGICAL EXCISION PROCEDURE OF CERVIX
 TRACHELECTOMY
 LYMPHADENECTOMY, PELVIC
@@ -124,7 +132,7 @@ inguinal inguinofemoral insertion interval intraperitoneal intrauterine laparosc
 morcellation myomectomy node nodes occlusion omental omentectomy oophoropexy open operative ovarian paraaortic partial pelvic perineal perineoplasty perineorrhaphy peritoneal peritoneum placement polypectomy port possible
 posterior pregnancy primary procedure prolapse radical removal repair resection retained retropubic revision robotic sacrohysteropexy sacrospinous salpingectomy salpingostomy salpingotomy section sentinel septum simple
 skinning sling specimen staging sterilization supracervical surgical suspension synechiae total transection trachelectomy transobturator transvaginal treatment tubal tumor ultrasound unilateral ureteral ureterolysis urethral
-urethropexy hysterotomy urethrolysis colostomy ileostomy colotomy enterotomy neurectomy dilatation cystostomy nephrostomy gastrostomy vaginotomy trachelorrhaphy vulvoscopy vaginoscopy proctoscopy sigmoidoscopy metroplasty salpingoplasty fimbrioplasty tuboplasty neovagina uterine uterosacral uterus vagina vaginal vesicovaginal vulvar washings wound
+urethropexy reduction injection colpotomy bulking botox botulinum augmentation myolysis ectopic tubo clitoral clitoris hood inner minora majora hysterotomy urethrolysis colostomy ileostomy colotomy enterotomy neurectomy dilatation cystostomy nephrostomy gastrostomy vaginotomy trachelorrhaphy vulvoscopy vaginoscopy proctoscopy sigmoidoscopy metroplasty salpingoplasty fimbrioplasty tuboplasty neovagina uterine uterosacral uterus vagina vaginal vesicovaginal vulvar washings wound
 `.trim().split(/\s+/);
 
 const plain = (s: string) => s.toLowerCase().replace(/(\.{2,}|…)/g, ' ').replace(/[^a-z0-9&?]+/g, ' ').trim();
@@ -170,25 +178,26 @@ export function withThisWeek(used: UsedName[], cases: { procedure: string; surge
 /** The vocabulary word this one was meant to be, when it is not a word itself. */
 const OPERATION = /(ostomy|ectomy|otomy|oscopy|olysis|plasty|rrhaphy|pexy|centesis|desis|cleisis)$/;
 
-function meant(word: string, vocabulary: Set<string>): string[] {
+function meant(word: string, vocabulary: Set<string>, slip = 2): string[] {
   if (word.length < 5 || /\d/.test(word) || vocabulary.has(word) || vocabulary.has(word.replace(/s$/, ''))) return [];
   // "HYSTEROTOMY" is not a misread "HYSTERECTOMY": with its ending whole, a word is only a slip within the same kind of operation.
   const kind = word.match(OPERATION)?.[1];
   const near = [...vocabulary].filter((v) => (!kind || (v.endsWith(kind) && editDistance(v, word) === 1)) && v.length >= 5
     && (Math.abs(v.length - word.length) <= 2 || (word.length >= 7 && v.startsWith(word)))
-    && (editDistance(v, word) === 1 || (word.length >= 7 && v.startsWith(word)) || (word.length >= 9 && editDistance(v, word) === 2)));
+    && (editDistance(v, word) === 1 || (word.length >= 7 && v.startsWith(word)) || (slip > 1 && word.length >= 9 && editDistance(v, word) === 2)));
   const closest = Math.min(...near.map((v) => editDistance(v, word)));
   return near.filter((v) => editDistance(v, word) === closest);
 }
 
 const vocabularyOf = (used: UsedName[]) => new Set([...VOCABULARY, ...used.flatMap((u) => wordsIn(u.name))]);
 
-/** A word on the line looks misread: one letter off a word of the field, or its end is missing. */
+/** Read alike by both readers, a word on the line still looks misread: one letter off a word of the field, or its end is missing. */
 export function looksMisread(text: string, used: UsedName[]): boolean {
   if (/[A-Za-z]{3}[\\)}\]|](?=\s|$)/.test(text) && !/[({[]/.test(text)) return true;
   // Words that only she has used can be misreads she once let through, so they don't count as known here.
   const vocabulary = vocabularyOf(used.filter((u) => !u.now && u.count > 1));
-  return wordsIn(text.replace(CUT, '')).some((w) => meant(w, vocabulary).length > 0);
+  // Two letters off ("TRACHELECTON") counts too, unless the word ends the way an operation does: then it can be one no list has.
+  return wordsIn(text.replace(CUT, '')).some((w) => meant(w, vocabulary, OPERATION.test(w) ? 1 : 2).length > 0);
 }
 
 /** The line with each misread word put right, and a cut last word completed. */

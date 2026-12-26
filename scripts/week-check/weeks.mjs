@@ -9,24 +9,24 @@ function random(seed) {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-const LAST = ['Doe', 'Roe', 'Poe', 'Moe', 'Loe', 'Hartley', 'Quimby', 'Vandermeer', 'De La Cruz', "O'Hara", 'Sandoval', 'Whitlock', 'Nakamura', 'Pemberton', 'Lindqvist', 'Abernathy', 'Castellanos', 'Figg'];
+const LAST = ['Doe', 'Roe', 'Poe', 'Moe', 'Loe', 'Hartley', 'Quimby', 'Vandermeer', 'De La Cruz', "O'Hara", 'Sandoval', 'Whitlock', 'Nakamura', 'Pemberton', 'Lindqvist', 'Abernathy', 'Castellanos', 'Figg', 'St. Claire', 'St. John', 'Smith Jr.', 'Van Dyke'];
 const FIRST = ['Jane', 'Mary Ann', 'Alma', 'Beatriz', 'Constance', 'Dolores', 'Edith', 'Fiona', 'Greta', 'Hazel', 'Iris', 'Judith', 'Kira'];
 const DAYS = ['2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15'];
 
 /** Each service: her tab name, the schedule's rotation, attendings, rooms. */
 const SERVICES = {
-  onc: { name: 'UUMC GynOnc', rotation: 'Onc', pool: 'onc', attendings: ['Quill', 'Sage', 'Marsh', 'Thornbury'], rooms: ['HCH OR 07', 'HCH OR 11', 'KFK OR 02'], dept: 'HCH MAIN OR' },
+  onc: { name: 'UUMC GynOnc', rotation: 'Onc', pool: 'onc', attendings: ['Quill', 'Sage', 'Marsh', 'Van Houten'], rooms: ['HCH OR 07', 'HCH OR 11', 'KFK OR 02'], dept: 'HCH MAIN OR' },
   beeper: { name: 'UUMC Beeper (benign)', rotation: 'UU Gyn', pool: 'benign', attendings: ['Larkspur', 'Finch', 'Dunmore', 'Yarrow'], rooms: ['KFK OR 02', 'KFK OR 05', 'Area E OR 4'], dept: 'KFK MAIN OR' },
-  ihc: { name: 'IHC / IMED Gyn', rotation: 'IHC Gyn', pool: 'benign', attendings: ['Bramble', 'Heron', 'Osgood', 'Pike'], rooms: ['IMC OR 05', 'IMC OR 12', 'LDS OR 3'], dept: 'IMC SURGERY' },
+  ihc: { name: 'IHC / IMED Gyn', rotation: 'IHC Gyn', pool: 'benign', attendings: ['Bramble', 'Heron', 'Osgood', 'De Winter'], rooms: ['IMC OR 05', 'IMC OR 12', 'LDS OR 3'], dept: 'IMC SURGERY' },
 };
 
 /** What the check covers: her own column widths first, since those cut names off. */
 export const SCENARIOS = [
   { id: 'narrow-cut', what: "Her column widths: long names cut off with …", service: 'onc', seed: 11, layout: 'narrow', cut: true, scale: 2 },
-  { id: 'narrow-wrap', what: 'Her column widths: long names wrapped', service: 'beeper', seed: 22, layout: 'narrow', cut: false, scale: 2, dated: true },
+  { id: 'narrow-wrap', what: 'Her column widths: long names wrapped, then Monday copied from Epic as text', service: 'beeper', seed: 22, layout: 'narrow', cut: false, scale: 2, dated: true, text: true },
   { id: 'wide', what: 'Procedure column pulled wide, two attendings sharing a room, then an updated list for Monday', service: 'onc', seed: 33, layout: 'wide', cut: false, scale: 2, shared: true, canceled: true, update: true },
   { id: 'patients', what: 'IHC rooms, initials and MRN switched on, a selected row, then an updated list for Monday', service: 'ihc', seed: 44, layout: 'wide', cut: true, scale: 2, patients: true, selected: true, canceled: true, update: true },
-  { id: 'small', what: 'A low-resolution screenshot', service: 'beeper', seed: 55, layout: 'wide', cut: false, scale: 1.5, dated: true },
+  { id: 'small', what: 'A low-resolution screenshot, then Monday copied from Epic as text', service: 'beeper', seed: 55, layout: 'wide', cut: false, scale: 1.5, dated: true, text: true },
 ];
 
 const clock = (min) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, '0')} ${min < 720 ? 'AM' : 'PM'}`;
@@ -86,6 +86,18 @@ export function updatedMonday(week) {
   ].sort((a, b) => a.minutes - b.minutes || a.room.localeCompare(b.room));
   const half = Math.ceil(cases.length / 2);
   return { date: day.date, dept: day.dept, cases, pictures: [cases.slice(0, half + 1), cases.slice(half - 1)] };
+}
+
+/** That updated Monday copied from Epic as text instead, with a canceled case and one that has no procedure yet. */
+export function copiedMonday(week) {
+  const { cases } = updatedMonday(week);
+  const row = (c, status = 'Scheduled') => ['', c.time, `${status} ${c.room}`, '', `${c.last}, ${c.first}`, c.mrn, '', c.procedure, `${c.surgeon}, Ana, MD`, ''].join('\t');
+  const other = { ...cases[0], last: 'Yates', first: 'Cleo', mrn: '80808080' };
+  return {
+    cases,
+    text: ['Monday, January 11, 2027', ['C', 'Time', 'Status', 'C', 'Patient', 'MRN', 'Notes', 'Procedure', 'Provider/Dep', 'C'].join('\t'),
+      ...cases.map((c) => row(c)), row({ ...other, time: '4:45 PM', procedure: 'CYSTOSCOPY' }, 'Canceled'), row({ ...other, time: '5:30 PM', procedure: '' })].join('\n'),
+  };
 }
 
 /** What the browser holds before the check: a made-up schedule, roster and two past weeks. */

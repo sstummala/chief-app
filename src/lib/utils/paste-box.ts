@@ -14,7 +14,7 @@ import { sameName, teamOn, type MasterSchedule } from './master-schedule';
 import { loadConferences, mergeEvents, parseAssignmentEmail, saveConferences, type ConferenceEvent } from './conferences';
 import { hasTypedText, isEmptyPlan, servicesOf } from './nightly-plan';
 import { draftNight } from './nightly-draft';
-import { loadOrPhi, mentionsPatient, parseOrPaste, saveOrPhi, tagCases, untagCases, keepTagsFor, casesNotIn, type PastedCase } from './or-paste';
+import { loadOrPhi, mentionsPatient, readOrPaste, saveOrPhi, tagCases, untagCases, keepTagsFor, casesNotIn, type PastedCase } from './or-paste';
 import { addressesIn, loadAddressBook, saveAddressBook, type AddressBook } from './outlook';
 import type { RotationTeam } from './rotation-team';
 import {
@@ -27,7 +27,7 @@ import { missingFromRoster, type ChiefService } from './team-sync';
 export type Paste =
   | { kind: 'conferences'; events: ConferenceEvent[] }
   | { kind: 'service'; service: ChiefService; week: ServiceEmailWeek }
-  | { kind: 'or'; cases: PastedCase[]; date: string | null }
+  | { kind: 'or'; cases: PastedCase[]; canceled: PastedCase[]; unread: string[]; date: string | null }
   | { kind: 'addresses'; addresses: AddressBook };
 
 export interface PasteContext {
@@ -57,8 +57,8 @@ export function readPaste(text: string, ctx: PasteContext, service?: ChiefServic
     const week = readServiceWeek(text, svc, ctx);
     if (week) out.push({ kind: 'service', service: svc, week });
   }
-  const cases = parseOrPaste(text);
-  if (cases.length) out.push({ kind: 'or', cases, date: dateIn(text, ctx.today) });
+  const { cases, canceled, unread } = readOrPaste(text);
+  if (cases.length) out.push({ kind: 'or', cases, canceled, unread, date: dateIn(text, ctx.today) });
   if (out.length) return out;
 
   const addresses = addressesIn(text);

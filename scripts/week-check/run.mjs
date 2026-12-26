@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { drawWeek } from './screen.mjs';
-import { makeWeek, savedData, SCENARIOS, updatedMonday } from './weeks.mjs';
+import { copiedMonday, makeWeek, savedData, SCENARIOS, updatedMonday } from './weeks.mjs';
 import { pair, points, readEmail, RUBRIC, same, truthOf } from './score.mjs';
 
 const PASS = 95;
@@ -75,7 +75,10 @@ async function check(scenario) {
     for (const type of ['dragenter', 'dragover', 'drop']) document.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
   }, pics.map((f) => ({ name: f.name, data: f.buffer.toString('base64') })));
   await dropAll(files);
-  await page.waitForFunction((n) => document.querySelectorAll('section[aria-label^="Screenshot"] select').length === n, files.length, { timeout: 240_000 });
+  await page.waitForFunction((n) => document.querySelectorAll('section[aria-label^="Screenshot"] select').length === n, files.length, { timeout: 120_000 }).catch(async (err) => {
+    if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/${week.id}-stuck.png`, fullPage: true }); }
+    throw new Error(`${week.id}: not every screenshot was read in two minutes`, { cause: err });
+  });
   const seconds = (Date.now() - started) / 1000;
 
   let edits = 0;
@@ -93,7 +96,7 @@ async function check(scenario) {
     const section = page.locator('section[aria-label^="Screenshot"]').nth(d);
     // What each row says, what is marked, and which names are suggested. Canceled cases she would leave out are set apart.
     const pencils = section.getByRole('button', { name: /^Change case/ });
-    while (await pencils.count()) await pencils.first().click();
+    while (await pencils.count()) await pencils.first().evaluate((b) => b.click());
     const rows = await section.locator('li[aria-label^="Case "]').evaluateAll((els) => els.map((li) => {
       const value = (label) => {
         const l = [...li.querySelectorAll('label')].find((x) => x.firstElementChild?.textContent.trim().startsWith(label));
@@ -162,7 +165,7 @@ async function check(scenario) {
           n.silent++;
           if (k === 'procedure') (usedBefore.has(c.procedure) ? names.seen : names.unseen)[1]++;
           log.push(`day ${d + 1}: ${k} read as "${value}", is "${truth[k]}", NOT marked`);
-          if (k !== 'procedure') mustPass.add(`A wrong ${k} was shown as right`);
+          mustPass.add(`A wrong ${k} was shown as right`);
           continue; // she trusts what is not marked
         }
         n.marked++; edits++;
@@ -228,7 +231,7 @@ async function check(scenario) {
     for (const [p, cases] of next.pictures.entries()) {
       const section = page.locator('section[aria-label^="Screenshot"]').nth(p);
       const pencils = section.getByRole('button', { name: /^Change case/ });
-      while (await pencils.count()) await pencils.first().click();
+      while (await pencils.count()) await pencils.first().evaluate((b) => b.click());
       const rows = section.locator('li[aria-label^="Case "]:not([data-repeat])');
       for (const label of await rows.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))) {
         const li = section.locator(`li[aria-label="${label}"]`);
@@ -262,6 +265,33 @@ async function check(scenario) {
         if (!mrn) log.push(`updated Monday: no initials and MRN beside ${l}`);
       }
     }
+  }
+  if (scenario.text) {
+    // Monday again, this time copied from Epic as text, and she keeps what was already there.
+    const copied = copiedMonday(week);
+    await page.goto(URL_);
+    const box = page.getByLabel(/^Type a to-do, or paste/);
+    await box.waitFor();
+    await box.evaluate((el, text) => { const dt = new DataTransfer(); dt.setData('text/plain', text); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, copied.text);
+    const keep = page.getByRole('radio', { name: /^Keep (it|them) too/ });
+    await keep.waitFor();
+    if (!(await page.getByText(/Canceled in Epic, left out/).count())) mustPass.add('A canceled case in copied text was not mentioned');
+    if (!(await page.getByText(/1 line not read/).count())) mustPass.add('A line of copied text was skipped without saying so');
+    await keep.check();
+    if (shots) await page.screenshot({ path: `${shots}/${week.id}-text.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Add', exact: true }).last().click();
+    await page.goto(`${URL_}/nightly`);
+    await preview.waitFor();
+    await page.waitForFunction(() => / 1\/11/.test(document.querySelector('[aria-label="Email preview"]')?.textContent ?? ''));
+    const before = week.days[0].cases.filter((c) => !c.canceled);
+    const all = [...before, ...copied.cases.filter((c) => !before.some((b) => b.room === c.room && b.minutes === c.minutes && b.procedure === c.procedure))];
+    const text = await preview.textContent();
+    if (shots) writeFileSync(`${shots}/${week.id}-text.txt`, text);
+    const r = readEmail(text.split('\n'), all, true);
+    e.emailRight += r.right; e.emailOf += r.want; e.emailExtra += r.extra;
+    for (const f of r.faults) log.push(`copied Monday: ${f}`);
+    const saved = await page.evaluate(() => Object.values(localStorage).join('\n'));
+    if (/Yates|Zeller|80808080|90909090/.test(saved)) mustPass.add("A patient's name was kept");
   }
   add(e);
   add({ edits });

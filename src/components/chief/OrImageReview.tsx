@@ -12,7 +12,7 @@ import {
 } from '@/lib/utils/or-image';
 import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
 import { CUT, loadUsedNames, looksMisread, suggestNames, withThisWeek, type UsedName } from '@/lib/utils/case-names';
-import type { PastedCase } from '@/lib/utils/or-paste';
+import { caseLine, type OrPaste, type PastedCase } from '@/lib/utils/or-paste';
 import { dateIn, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
 
 const ALL_FIELDS: CaseField[] = ['room', 'time', 'surgeon', 'initials', 'mrn', 'procedure'];
@@ -336,7 +336,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
   }
 
   return (
-    <div ref={box} className="scroll-mt-20 space-y-3 text-[14px]">
+    <div ref={box} className="[&_button]:scroll-mb-20 [&_input]:scroll-mb-20 [&_textarea]:scroll-mb-20 scroll-mt-20 space-y-3 text-[14px]">
       {controls}
       <div role="status" className="space-y-1">
         {reading > 0 && (
@@ -545,6 +545,22 @@ function repeated(shots: { date: string | null; rows: Row[] }[]): Set<string> {
     }
   }
   return out;
+}
+
+/** Copied text: what is not being added, and why. Never skip a line without saying so. */
+export function PasteLeftOut({ paste }: { paste: Pick<OrPaste, 'canceled' | 'unread'> }) {
+  if (!paste.canceled.length && !paste.unread.length) return null;
+  return (
+    <div role="status" className="space-y-1 text-[13px]">
+      {paste.canceled.length > 0 && <p><span className="font-semibold">Canceled in Epic, left out:</span> {paste.canceled.map((c) => `${c.room}, ${caseLine(c)}`).join('; ')}</p>}
+      {paste.unread.length > 0 && (
+        <>
+          <p className={warn}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{many(paste.unread.length, 'line')} not read. Add {paste.unread.length === 1 ? 'it' : 'them'} by hand after this:</p>
+          <ul className="list-disc space-y-0.5 pl-5">{paste.unread.map((l, i) => <li key={i} className="break-words">{l.replace(/\t+/g, ' · ')}</li>)}</ul>
+        </>
+      )}
+    </div>
+  );
 }
 
 /** The day already has cases that are not in this list. Epic's newest list usually replaces them, but it is her call. */

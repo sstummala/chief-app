@@ -18,7 +18,7 @@ import {
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
 import {
-  checkDay, checkWeek, formatNightEmail, formatWeekEmail, suggestDay, rememberWeekSent, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
+  checkDay, checkWeek, formatNightEmail, formatWeekEmail, suggestDay, restPostCall, spreadResidents, rememberWeekSent, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
   weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, hasTypedText, keepTyped, dutiesFor, DIDACTICS_LINE,
 } from '@/lib/utils/nightly-plan';
 import {
@@ -28,8 +28,8 @@ import { conferenceNote, lastPlannedDay, notInOn, postCallOn, withWeekChanges } 
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
-import { caseLine, casesNotIn, loadOrPhi, parseOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
-import { AlreadyThere, ChooseScreenshots, DropHint, OrImagesReview, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
+import { caseLine, casesNotIn, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
+import { AlreadyThere, PasteLeftOut, ChooseScreenshots, DropHint, OrImagesReview, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
@@ -190,7 +190,8 @@ export function NightlyPlanner({
   const email = whole
     ? withPhiWeek(formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader, unavailability), days.map((d) => d.dateIso), phi)
     : withPhi(withWeekChanges(formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability), rotationName, config, dateIso, residents, emailHeader, unavailability), dateIso, phi);
-  const pastedCases = useMemo(() => (orPaste?.trim() ? parseOrPaste(orPaste) : []), [orPaste]);
+  const pastedText = useMemo(() => readOrPaste(orPaste ?? ''), [orPaste]);
+  const pastedCases = pastedText.cases;
   const pastedOver = pastedCases.length ? casesNotIn(plan.or, pastedCases) : [];
   const phiCount = Object.keys(phi.tags[dateIso] ?? {}).length;
 
@@ -268,8 +269,8 @@ export function NightlyPlanner({
         const picked: string[] = [];
         // Tonight's plan starts with the same picks as the draft on This week, so the two never differ.
         if (dateIso === tonight) {
-          const s = suggestDay(filled, config, dateIso, residents, unavailability, tally, postCall);
-          filled = s.plan;
+          const s = suggestDay(restPostCall(filled, config, residents, postCall), config, dateIso, residents, unavailability, tally, postCall);
+          filled = spreadResidents(s.plan, config, residents);
           picked.push(...s.filled);
           const night = config.overnight && !filled.overnightId ? suggestOvernight(rotationName, dateIso, residents, unavailability, tally) : null;
           if (night) { filled = { ...filled, overnightId: night.id }; picked.push(`Overnight onc PRN: ${night.name}`); }
@@ -565,9 +566,10 @@ export function NightlyPlanner({
                 </label>
                 {pastedCases.length > 0 && (
                   <ul className="max-h-48 list-disc space-y-0.5 overflow-auto rounded-md bg-card py-2 pl-7 pr-2 text-[13px]" aria-label="Cases that will be added">
-                    {pastedCases.map((c, i) => <li key={i}>{[c.room, c.surgeon, caseLine(c)].filter(Boolean).join(' · ')}</li>)}
+                    {pastedCases.map((c, i) => <li key={i}>{[c.room, c.surgeon, caseLine(c), orPhiOn && ([c.initials, c.mrn].filter(Boolean).join(' ') || 'no initials or MRN found')].filter(Boolean).join(' · ')}</li>)}
                   </ul>
                 )}
+                <PasteLeftOut paste={pastedText} />
                 {pastedOver.length > 0 && <AlreadyThere date={dateIso} cases={pastedOver} value={orReplace} onChange={setOrReplace} />}
                 {orPaste.trim() && (
                   <div className="flex flex-wrap items-center gap-3 text-xs">

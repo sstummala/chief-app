@@ -19,7 +19,7 @@
  * (or-paste.ts) tells the parts apart.
  */
 import { editDistance } from './master-schedule';
-import { parseOrPaste, PROCEDURE_HINT, ROOM, scrubProcedure, TIME, type PastedCase } from './or-paste';
+import { initialsOf, parseOrPaste, PROCEDURE_HINT, ROOM, scrubProcedure, TIME, type PastedCase } from './or-paste';
 
 /** One word on the picture, in the picture's own pixels. */
 export interface ImageWord { text: string; confidence: number; x0: number; y0: number; x1: number; y1: number }
@@ -236,11 +236,6 @@ function surgeonName(text: string): string {
   return t.includes(',') ? t.split(',')[0].trim() : t.split(' ').pop()!;
 }
 
-function initialsOf(text: string): string {
-  const m = text.match(/^\W*([A-Za-z][A-Za-z'’ -]*?)\s*[,.;]\s*([A-Za-z])/);
-  return m ? `${m[2]}${m[1]}`.slice(0, 2).toUpperCase() : '';
-}
-
 function roomName(text: string): { value: string; sure: boolean } {
   const t = text.replace(/\s+/g, ' ').replace(/\bOR\s*[-#]\s*(?=\d)/, 'OR ').trim();
   // Spaces drop out ("Area EOR 5", "HCHOR 11"), and "OR O2" is "OR 02".
@@ -404,14 +399,15 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
         room: roomName(textOf(room)).value,
         time: timeOf(textOf(cell('time'))),
         surgeon: surgeonName(textOf(cell('surgeon'))),
-        initials: initialsOf(textOf(cell('patient'))),
+        initials: initialsOf(textOf(cell('patient'))).value,
         mrn: textOf(mrn).match(/\d{6,10}/)?.[0],
       };
       // Two patients in one row: two cases ran together.
       if ((textOf(cell('patient')).match(/,/g) ?? []).length > 1 && c.procedure) c.state.procedure = 'check';
       // Only the name counts for how well it was read, not the age under it.
       const named = cell('patient').filter((w) => /[A-Za-z]/.test(w.text));
-      const comma = named.findIndex((w) => /[,.;]$/.test(w.text));
+      const real = named.findIndex((w) => /,$/.test(w.text));
+      const comma = real >= 0 ? real : named.findIndex((w) => /[.;]$/.test(w.text));
       from.initials = comma < 0 ? named : named.slice(0, comma + 2);
       from.surgeon = cell('surgeon').filter((w) => letters(w.text) && letters(read.surgeon ?? '').includes(letters(w.text)));
       from.mrn = mrn;
@@ -454,6 +450,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       c[k] = value;
       c.state[k] = agrees && confidence >= SURE ? 'ok' : 'check';
     }
+    // No comma was read, so where the surname ends is a guess.
+    if (c.initials && head && !textOf(from.initials ?? []).includes(',')) c.state.initials = 'check';
     const surgeon = c.surgeon ? knownSurgeon(c.surgeon, known) : null;
     if (surgeon) { c.surgeon = surgeon.value; c.state.surgeon = surgeon.exact ? 'ok' : 'check'; }
     else if (c.surgeon && (/(\.{2,}|…)$/.test(c.surgeon) || head?.headings.some((h) => h.unsure))) c.state.surgeon = 'check';

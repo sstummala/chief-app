@@ -74,6 +74,12 @@ export function blockService(block: AssignmentBlock, config: Pick<RotationSchedu
   return services.find((s) => s.toLowerCase() === site) ?? services[0];
 }
 
+/** A GynOnc room for sure. With several services (IHC) a room nobody placed is not: `blockService` only defaults to the first. */
+function needsSenior(block: AssignmentBlock, config: Pick<RotationScheduleConfig, 'services'>): boolean {
+  if (!block.service && servicesOf(config).length > 1) return false;
+  return isOncService(blockService(block, config));
+}
+
 /** Nobody and nothing is assigned yet. A day can be empty and still hold a line she typed: `hasTypedText`. */
 export function isEmptyPlan(p: DayPlan): boolean {
   const svc = Object.values(p.services ?? {});
@@ -223,12 +229,16 @@ export function suggestOrTeam(
     !busy.has(r.id) && !unavailableReason(r, dateIso, unavailability) && r.continuity?.weekday !== weekday);
   const orDays = (r: ScheduleResident) => tally.get(r.id)?.or ?? 0;
 
-  if (block && isOncService(blockService(block, config))) {
+  if (block && needsSenior(block, config)) {
     const lead = fewest(free.filter(isSenior), orDays);
+    // No R3 or R4 left: the room stays open and is flagged, rather than given to a student or R1 alone.
+    if (!lead) return [];
     const second = fewest(free.filter((r) => isJuniorLearner(r) && r.id !== lead?.id), orDays);
     return [lead, second].filter((r): r is ScheduleResident => !!r).map((r) => r.id);
   }
-  const lead = fewest(free.filter(isResident), orDays);
+  const unsure = !!block && isOncService(blockService(block, config));
+  const lead = (unsure && fewest(free.filter(isSenior), orDays)) || fewest(free.filter(isResident), orDays);
+  if (!lead) return [];
   const student = fewest(free.filter((r) => r.role === 'student'), orDays);
   return [lead, student].filter((r): r is ScheduleResident => !!r).map((r) => r.id);
 }
@@ -266,6 +276,42 @@ export function startFrom(prev: DayPlan): DayPlan {
     clinic: prev.clinic.map((b) => ({ ...b, id: crypto.randomUUID() })),
     or: prev.or.map((b) => ({ ...b, id: crypto.randomUUID(), cases: [] })),
   };
+}
+
+/**
+ * A day started from the last one: who was up overnight comes out of the ORs
+ * and clinics, and a room without someone to lead it is emptied, so
+ * suggestDay fills it again. Rounding is left to her.
+ */
+export function restPostCall(plan: DayPlan, config: Pick<RotationScheduleConfig, 'services'>, residents: ScheduleResident[], postCallIds: string[]): DayPlan {
+  const byId = new Map(residents.map((r) => [r.id, r]));
+  const rest = (ids: string[]) => ids.filter((id) => !postCallIds.includes(id));
+  return {
+    ...plan,
+    clinic: plan.clinic.map((b) => ({ ...b, residentIds: rest(b.residentIds) })),
+    or: plan.or.map((b) => {
+      const left = rest(b.residentIds);
+      const led = left.some((id) => { const r = byId.get(id); return !!r && (needsSenior(b, config) ? isSenior(r) : isResident(r)); });
+      return { ...b, residentIds: led ? left : [] };
+    }),
+  };
+}
+
+/** Benign rooms: a resident in every room before a second one anywhere. The most junior extra moves. */
+export function spreadResidents(plan: DayPlan, config: Pick<RotationScheduleConfig, 'services'>, residents: ScheduleResident[]): DayPlan {
+  const byId = new Map(residents.map((r) => [r.id, r]));
+  const or = plan.or.map((b) => ({ ...b, residentIds: [...b.residentIds] }));
+  const inRoom = (b: AssignmentBlock) => b.residentIds.map((id) => byId.get(id)).filter((r): r is ScheduleResident => !!r && isResident(r));
+  const benign = or.filter((b) => !needsSenior(b, config));
+  for (const b of benign) {
+    if (inRoom(b).length) continue;
+    const from = benign.filter((x) => inRoom(x).length > 1).sort((x, y) => inRoom(y).length - inRoom(x).length)[0];
+    if (!from) break;
+    const extra = inRoom(from).sort((x, y) => x.pgyLevel - y.pgyLevel)[0];
+    from.residentIds = from.residentIds.filter((id) => id !== extra.id);
+    b.residentIds.unshift(extra.id);
+  }
+  return { ...plan, or };
 }
 
 // ── Checks ───────────────────────────────────────────────────────────────────

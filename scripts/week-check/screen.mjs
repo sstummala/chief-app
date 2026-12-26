@@ -9,7 +9,7 @@ const LAYOUT = {
 const HEADINGS = [['c1', 'C…'], ['time', 'Time'], ['status', 'Status'], ['c2', 'C…'], ['patient', 'Patient'], ['mrn', 'MRN'], ['notes', 'Notes'], ['procedure', 'Procedure'], ['provider', 'Provider/Dep…'], ['c3', 'C…']];
 
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-const givenName = { Quill: 'Anna M', Sage: 'Priya', Marsh: 'Colin R', Thornbury: 'Eve', Larkspur: 'Dana', Finch: 'Omar', Dunmore: 'Tess K', Yarrow: 'Ines', Bramble: 'Hugh', Heron: 'Lucia', Osgood: 'Neil B', Pike: 'Rosa' };
+const givenName = { Quill: 'Anna M', Sage: 'Priya', Marsh: 'Colin R', 'Van Houten': 'Eve', Larkspur: 'Dana', Finch: 'Omar', Dunmore: 'Tess K', Yarrow: 'Ines', Bramble: 'Hugh', Heron: 'Lucia', Osgood: 'Neil B', 'De Winter': 'Rosa' };
 
 function html(day, week) {
   const L = LAYOUT[week.layout];
