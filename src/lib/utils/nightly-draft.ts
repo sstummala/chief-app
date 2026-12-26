@@ -11,7 +11,7 @@
  */
 import {
   loadDayPlan, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule, mondayOf, previousWorkdays,
-  saveWeekSchedule, shiftWeek, unavailableResidentIdsOn,
+  saveWeekSchedule, shiftWeek,
   type DayPlan, type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
 } from './schedule-builder';
 import { callFriday } from './call-calendar';
@@ -187,6 +187,8 @@ export function draftNight(
   service: ChiefService, dateIso: string, master: MasterSchedule | null, rotationTeams: RotationTeam[], whatIf?: WhatIf,
   /** Epic's cases to put on the day (paste-box.ts). */
   cases?: PastedCase[],
+  /** They are the day's whole list, so cases not among them go. */
+  replace = false,
 ): NightDraft | null {
   const name = service.name;
   const roster = loadResidents();
@@ -230,7 +232,11 @@ export function draftNight(
     }
   } else if (cases) {
     const had = new Set(plan.or.map((b) => b.id));
-    plan = { ...plan, or: addCases(plan.or, cases) };
+    // A day that only filled itself from the last one: its rooms were a guess, and Epic says which run.
+    const before = plan.or.some((b) => b.cases?.some((c) => c.trim())) ? [] : lastPlannedDay(name, dateIso)?.plan.or ?? [];
+    const guessed = (b: DayPlan['or'][number]) => !b.note && before.some((x) => x.label === b.label && (x.room ?? '') === (b.room ?? ''));
+    const guesses = new Set(plan.or.filter(guessed).map((b) => b.id));
+    plan = { ...plan, or: addCases(plan.or, cases, replace).filter((b) => b.cases?.some((c) => c.trim()) || !guesses.has(b.id)) };
     const staffed = suggestDay(plan, config, dateIso, people, unavailability, tallyRecent(name, dateIso, people), postCall).plan.or;
     plan = { ...plan, or: plan.or.map((b) => (had.has(b.id) ? b : staffed.find((s) => s.id === b.id) ?? b)) };
   }

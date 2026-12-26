@@ -13,7 +13,7 @@ import { blocksFor } from './chief-emails';
 import { myBlocks } from './evaluations';
 import { rotationMatches, sameName, type MasterSchedule } from './master-schedule';
 import { serviceDay } from './nightly-plan';
-import type { DayPlan, ScheduleResident } from './schedule-builder';
+import { orName, type DayPlan, type ScheduleResident } from './schedule-builder';
 import type { ChiefService } from './team-sync';
 
 export interface RotationTeam {
@@ -115,7 +115,7 @@ export function placesFor(plan: DayPlan, services: string[], pagerServices: stri
   const out: Place[] = [];
   for (const s of services) out.push({ key: `round:${s}`, label: `Rounding${multi ? ` (${s})` : ''}` });
   for (const s of pagerServices) out.push({ key: `pager:${s}`, label: `Pager${pagerServices.length > 1 ? ` (${s})` : ''}` });
-  plan.or.forEach((b, i) => out.push({ key: `or:${b.id}`, label: [b.label || `OR ${i + 1}`, b.room].filter(Boolean).join(' ') }));
+  plan.or.forEach((b, i) => out.push({ key: `or:${b.id}`, label: b.label || b.room ? orName(b) : `OR ${i + 1}` }));
   plan.clinic.forEach((b, i) => out.push({ key: `clinic:${b.id}`, label: `${b.label || `Clinic ${i + 1}`}${/clinic/i.test(b.label) ? '' : ' clinic'}` }));
   if (overnight) out.push({ key: 'overnight', label: 'Overnight PRN' });
   return out;

@@ -18,7 +18,7 @@
  * the surgeon from "Dr. X", a cell ending in MD/DO, or a "Surgeon: X" cell.
  */
 import { sameName } from './master-schedule';
-import type { AssignmentBlock } from './schedule-builder';
+import { attendingsOf, type AssignmentBlock } from './schedule-builder';
 import { STORAGE_KEYS } from './storage-keys';
 
 export interface PastedCase {
@@ -141,39 +141,100 @@ export function parseOrPaste(text: string): PastedCase[] {
   return out;
 }
 
+/** "KFK OR 2" and "KFK OR 02" are one room, and so are "OR 3" and "03". */
+const roomKey = (room: string | undefined) => (room ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/\b0+(?=\d)/g, '').replace(/^or (?=\d)/, '').trim();
+
 /** The case line as it is saved and printed: time and procedure, nothing else. */
 export function caseLine(c: PastedCase): string {
   return [c.time, c.procedure].filter(Boolean).join(' ');
 }
 
-/** The day's rooms with these cases added: to the same room, else to the surgeon's room-less one, else a new one. A case already there is not repeated; one already in that room at that time ("0730: TLH" from a weekly email) becomes Epic's line. */
-export function addCases(or: AssignmentBlock[], cases: PastedCase[]): AssignmentBlock[] {
-  // "KFK OR 2" and "KFK OR 02" are one room.
-  const key = (room: string | undefined) => (room ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/\b0+(?=\d)/g, '');
-  const timeOf = (line: string) => line.match(/^\s*(\d{1,2}):?(\d{2})\b/)?.slice(1).join('').padStart(4, '0');
-  const earlier = new Set(or.flatMap((b) => b.cases ?? []));
-  const out = or.map((b) => ({ ...b, cases: [...(b.cases ?? [])] }));
+/** "1300 LEEP (Marsh)" → "1300 LEEP", for the attendings of that room. */
+function withoutAttending(line: string, attendings: string[]): string {
+  const who = attendings.find((a) => line.endsWith(` (${a})`));
+  return who ? line.slice(0, -who.length - 3) : line;
+}
+
+const minutesOf = (line: string): number | null => {
+  const m = line.match(/^\s*(\d{1,2}):?(\d{2})\b\s*([AP])?/i);
+  if (!m) return null;
+  const hour = Number(m[1]);
+  return (m[3] ? (hour % 12) + (/p/i.test(m[3]) ? 12 : 0) : hour) * 60 + Number(m[2]);
+};
+
+/**
+ * The day's rooms with these cases added: to the same room, else to the
+ * surgeon's room-less one, else a new one. A case already there is not
+ * repeated; one already in that room at that time ("0730: TLH" from a weekly
+ * email) becomes Epic's line.
+ *
+ * Epic says whose room it is (2026-12-26): a room carried over from another day
+ * with no cases of its own takes today's attending, and a room two attendings
+ * share names both, with each case saying whose it is.
+ */
+export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = false): AssignmentBlock[] {
+  const key = roomKey;
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const gone = new Set(replace ? casesNotIn(or, cases).map((g) => g.id) : []);
+  const out = or.map((b) => ({ ...b, cases: (b.cases ?? []).filter((_, i) => !gone.has(`${b.id}|${i}`)) }));
+  /** Had cases, and Epic now has none there. */
+  const emptied = new Set(out.filter((b, i) => !b.cases.length && (or[i].cases ?? []).some((l) => l.trim())));
+  const before = new Map(out.map((b) => [b, new Set(b.cases.map((l) => withoutAttending(l, attendingsOf(b))))]));
+  const changed = new Set<(typeof out)[number]>();
   for (const c of cases) {
-    let b: (typeof out)[number] | undefined = out.find((x) => key(x.room) === key(c.room))
+    const theirs = (x: (typeof out)[number]) => !!c.surgeon && attendingsOf(x).some((a) => same(a, c.surgeon!));
+    const empty = (x: (typeof out)[number]) => !x.cases.some((l) => l.trim());
+    const here = out.filter((x) => key(x.room) === key(c.room));
+    // This room as it is, else the attending's own block without cases (they moved room, and their team goes along),
+    // else this room when whoever had it isn't operating somewhere else today.
+    let b: (typeof out)[number] | undefined = here.find((x) => theirs(x) || !empty(x) || !c.surgeon)
+      ?? out.find((x) => theirs(x) && empty(x))
+      ?? here.find((x) => !attendingsOf(x).some((a) => cases.some((o) => o.surgeon && same(o.surgeon, a))))
       ?? (c.surgeon ? out.find((x) => !x.room && x.label.toLowerCase().includes(c.surgeon!.toLowerCase())) : undefined);
+    if (b && b.room && key(b.room) !== key(c.room)) { b.room = c.room; delete b.site; }
     if (!b) {
       b = { id: crypto.randomUUID(), label: c.surgeon ? `${c.surgeon} OR` : 'OR', room: c.room, residentIds: [], cases: [] };
       out.push(b);
     }
     b.room = b.room ?? c.room;
-    const line = caseLine(c);
-    if (b.cases.includes(line)) continue;
-    const same = /\d/.test(c.room) && timeOf(line) ? b.cases.findIndex((x) => earlier.has(x) && timeOf(x) === timeOf(line)) : -1;
-    if (same >= 0) b.cases[same] = line;
+    const had = attendingsOf(b);
+    if (c.surgeon && !had.some((a) => same(a, c.surgeon!))) {
+      const shared = !empty(b);
+      // A second attending: the lines so far were the first one's.
+      if (shared && had.length === 1) b.cases = b.cases.map((l) => (l.trim() ? `${l} (${had[0]})` : l));
+      b.label = `${(shared ? [...had, c.surgeon] : [c.surgeon]).join(' / ')} OR`;
+    }
+    const whose = attendingsOf(b);
+    const plainLine = caseLine(c);
+    const line = whose.length > 1 && c.surgeon ? `${plainLine} (${whose.find((a) => same(a, c.surgeon!)) ?? c.surgeon})` : plainLine;
+    const lines = b.cases.map((l) => withoutAttending(l, whose));
+    changed.add(b);
+    if (lines.includes(plainLine)) continue;
+    const at = minutesOf(plainLine);
+    const earlier = /\d/.test(c.room) && at !== null ? lines.findIndex((l) => before.get(b!)?.has(l) && minutesOf(l) === at) : -1;
+    if (earlier >= 0) b.cases[earlier] = line;
     else b.cases.push(line);
   }
-  return out;
+  // In the order they run, when every line has its time.
+  for (const b of changed) {
+    b.cases = b.cases.filter((l) => l.trim());
+    if (b.cases.every((l) => minutesOf(l) !== null)) b.cases.sort((x, y) => minutesOf(x)! - minutesOf(y)!);
+  }
+  return out.filter((b) => b.cases.length || !emptied.has(b)).sort((a, b) => Number(!a.room) - Number(!b.room) || (a.room ?? '').localeCompare(b.room ?? '', undefined, { numeric: true }));
+}
+
+/** The day's cases that are not in this list: canceled, moved to another time or room, or never on it. */
+export function casesNotIn(or: AssignmentBlock[], cases: PastedCase[]): { id: string; room: string; line: string }[] {
+  return or.flatMap((b) => (b.cases ?? []).map((line, i) => ({ id: `${b.id}|${i}`, room: b.room ?? b.label, line: line.trim(), plain: withoutAttending(line.trim(), attendingsOf(b)), b })))
+    .filter(({ line, plain, b }) => line && !cases.some((c) => (!b.room || roomKey(c.room) === roomKey(b.room))
+      && (caseLine(c) === plain || (minutesOf(caseLine(c)) !== null && minutesOf(caseLine(c)) === minutesOf(plain)))))
+    .map(({ id, room, line }) => ({ id, room, line }));
 }
 
 // ── Initials + MRN, this browser only ───────────────────────────────────────
 
 export interface OrPhiStore {
-  /** dateIso → case line → "JD 1234567" */
+  /** dateIso → "room|case line" → "JD 1234567". The room counts: two rooms can run the same case at the same time. */
   tags: Record<string, Record<string, string>>;
   /** dateIso → put them in that day's email */
   include: Record<string, boolean>;
@@ -210,19 +271,46 @@ export function saveOrPhi(store: OrPhiStore): void {
 export function tagCases(store: OrPhiStore, dateIso: string, cases: PastedCase[]): OrPhiStore {
   const tags = { ...(store.tags[dateIso] ?? {}) };
   const seen = new Map<string, Set<string>>();
-  for (const c of cases) if (c.initials || c.mrn) seen.set(caseLine(c), (seen.get(caseLine(c)) ?? new Set()).add([c.initials, c.mrn].filter(Boolean).join(' ')));
-  // Two rooms can run the same procedure at the same time: say both rather than put one patient on both lines.
-  for (const [line, who] of seen) tags[line] = who.size > 1 ? `${[...who].join(' or ')}, check the room` : [...who][0];
+  const at = (c: PastedCase) => `${roomKey(c.room)}|${caseLine(c)}`;
+  for (const c of cases) {
+    // What was there may have been another patient's.
+    delete tags[at(c)];
+    if (c.initials || c.mrn) seen.set(at(c), (seen.get(at(c)) ?? new Set()).add([c.initials, c.mrn].filter(Boolean).join(' ')));
+  }
+  // The same case twice at one time in one room: say both rather than put one patient on both lines.
+  for (const [line, who] of seen) tags[line] = who.size > 1 ? `${[...who].join(' or ')}, check which` : [...who][0];
   return { tags: { ...store.tags, [dateIso]: tags }, include: { ...store.include, [dateIso]: true } };
+}
+
+/** Cases added again without initials and MRN: the old ones may be another patient's, so they go. */
+export function untagCases(store: OrPhiStore, dateIso: string, cases: PastedCase[]): OrPhiStore {
+  if (!store.tags[dateIso]) return store;
+  const tags = { ...store.tags[dateIso] };
+  for (const c of cases) delete tags[`${roomKey(c.room)}|${caseLine(c)}`];
+  return { ...store, tags: { ...store.tags, [dateIso]: tags } };
+}
+
+/** Only the tags whose case is still in the day's plan: a canceled case's initials and MRN are not kept. */
+export function keepTagsFor(store: OrPhiStore, dateIso: string, or: AssignmentBlock[]): OrPhiStore {
+  if (!store.tags[dateIso]) return store;
+  const there = new Set(or.flatMap((b) => (b.cases ?? []).map((l) => `${roomKey(b.room)}|${withoutAttending(l.trim(), attendingsOf(b))}`)));
+  return { ...store, tags: { ...store.tags, [dateIso]: Object.fromEntries(Object.entries(store.tags[dateIso]).filter(([k]) => there.has(k))) } };
 }
 
 /** Add "— JD 1234567" after each tagged case line, when that day is set to include them. */
 export function withPhi(email: string, dateIso: string, store: OrPhiStore): string {
   if (!store.include[dateIso]) return email;
   const tags = store.tags[dateIso] ?? {};
+  let room: string | null = null;
   return email.split('\n').map((l) => {
     const t = l.trim().replace(/^[-*•]\s*/, '');
-    return tags[t] ? `${l} — ${tags[t]}` : l;
+    // In a room two attendings share, the line ends in "(Quill)"; the tag was saved without it.
+    const tag = room === null ? undefined : tags[`${room}|${t}`] ?? tags[`${room}|${t.replace(/ \([^()]+\)$/, '')}`];
+    if (tag) return `${l} — ${tag}`;
+    // "HCH OR 07 (Quill): Elm, Birch". Any other heading ends the room, so a patient never lands on another room's case.
+    const heading = minutesOf(t) === null ? t.match(/^([^:]+?)(?: \([^()]*\))?:(?:\s|$)/) : null;
+    if (heading) room = roomKey(heading[1]);
+    return l;
   }).join('\n');
 }
 
@@ -234,9 +322,11 @@ export function withPhiWeek(email: string, dates: string[], store: OrPhiStore): 
   const headings = new Map(dates.map((d) => [
     `${new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })}, ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`, d,
   ]));
-  let day: string | null = null;
-  return email.split('\n').map((l) => {
-    day = headings.get(l) ?? day;
-    return day ? withPhi(l, day, store) : l;
-  }).join('\n');
+  const parts: { day: string | null; lines: string[] }[] = [{ day: null, lines: [] }];
+  for (const l of email.split('\n')) {
+    const day = headings.get(l);
+    if (day) parts.push({ day, lines: [] });
+    parts.at(-1)!.lines.push(l);
+  }
+  return parts.filter((p) => p.lines.length).map((p) => (p.day ? withPhi(p.lines.join('\n'), p.day, store) : p.lines.join('\n'))).join('\n');
 }

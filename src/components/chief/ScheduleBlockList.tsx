@@ -74,20 +74,22 @@ export function ScheduleBlockList({
       {blocks.map((b) => (
         <div key={b.id} className="space-y-2 rounded-lg border border-border bg-card p-2.5">
           <div className="flex items-center gap-1.5">
-            <Input
-              value={b.label}
-              onChange={(e) => update(b.id, { label: e.target.value })}
-              placeholder={isOr ? 'Attending OR, e.g. Zinnia OR' : 'Attending site, e.g. Zinnia SoJo'}
-              className="h-8 flex-1 text-sm font-medium"
-            />
             {isOr && (
               <Input
                 value={b.room ?? ''}
                 onChange={(e) => update(b.id, { room: e.target.value || undefined })}
                 placeholder="Room, e.g. OR 03"
-                className="h-8 w-40 text-sm"
+                aria-label="Room"
+                className="h-9 w-32 bg-primary/10 text-[15px] font-bold sm:w-40"
               />
             )}
+            <Input
+              value={b.label}
+              onChange={(e) => update(b.id, { label: e.target.value })}
+              placeholder={isOr ? 'Attending OR, e.g. Zinnia OR' : 'Attending site, e.g. Zinnia SoJo'}
+              aria-label={isOr ? 'Attending' : 'Clinic'}
+              className="h-9 min-w-0 flex-1 text-sm font-medium"
+            />
             <button
               type="button"
               onClick={() => onChange(blocks.filter((x) => x.id !== b.id))}

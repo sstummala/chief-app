@@ -114,7 +114,7 @@ async function main() {
   assert.match(email, /^Friday 10\/23\nRounds: \(Alpha, Echo\) w\/ Maurer at 0830 in HCH pre-op/);
   assert.match(email, /Bedell SoJo: No resident\/student/);
   assert.match(email, /Pager: Delta AM > Bravo PM; Alpha backup/);
-  assert.match(email, /KTS OR KFK OR 02: Bravo, Delta\n {4}2\.1 EUA, vulvar biopsies > Delta/);
+  assert.match(email, /KFK OR 02 \(KTS\): Bravo, Delta\n {4}2\.1 EUA, vulvar biopsies > Delta/);
   assert.match(email, /Delta: do NOT come to HCH in the AM/);
   assert.match(email, /Gyn Onc on call: Dood/);
   assert.match(email, /Weekend call:\nUofU Sat: Alpha/);
@@ -136,11 +136,11 @@ async function main() {
     overnightId: 'b',
   }, IHC, WED, team, { onCall: [{ label: 'Gyn unassigned', byDay: { 3: 'Dassel' } }] }, sb.setUnavailable('d', WED, 'sick'));
   assert.match(ihc, /Rounding:\n {2}Onc \(Straubhar; Alpha, Bravo\): 3 in house\n {2}Benign \(Charlie\): 0 in house/);
-  assert.match(ihc, /R4: Alpha - Onc rounding\/pager, Straubhar OR/);
+  assert.match(ihc, /R4: Alpha - Onc rounding\/pager, OR 03 \(Straubhar\)/);
   assert.match(ihc, /R3: Bravo - Onc rounding, overnight onc PRN/);
-  assert.match(ihc, /R2: Charlie - Benign rounding\/pager, Dassel OR/);
+  assert.match(ihc, /R2: Charlie - Benign rounding\/pager, OR 06 \(Dassel\)/);
   assert.match(ihc, /R1: Delta - out/);
-  assert.match(ihc, /IMC OR:\n {2}Straubhar OR 03: Alpha\n {2}Dassel OR 06: Charlie\n\nLDS OR:\n {2}Diaz OR: Unassigned \(PA coverage\)/);
+  assert.match(ihc, /IMC OR:\n {2}OR 03 \(Straubhar\): Alpha\n {2}OR 06 \(Dassel\): Charlie\n\nLDS OR:\n {2}Diaz OR: Unassigned \(PA coverage\)/);
   assert.match(ihc, /Onc attending rounding: Straubhar\nGyn unassigned on call: Dassel\nOvernight onc PRN: Bravo/);
 
   // ── rotation defaults: nightly plan unless the slot grid was chosen ──

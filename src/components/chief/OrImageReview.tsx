@@ -1,19 +1,21 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, ChevronDown, ChevronRight, ImagePlus, LoaderCircle, Pencil, Plus, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, ChevronRight, ImagePlus, LoaderCircle, Pencil, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import {
-  caseProblem, emptyCase, imageText, inkedStretches, letterHeight, readCases, toCases, type CaseDraft, type CaseField, type Stretch,
+  UNREADABLE, caseProblem, emptyCase, imageText, inkedStretches, letterHeight, readCases, toCases, type CaseDraft, type CaseField, type Stretch,
 } from '@/lib/utils/or-image';
 import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
+import { CUT, loadUsedNames, looksMisread, suggestNames, withThisWeek, type UsedName } from '@/lib/utils/case-names';
 import type { PastedCase } from '@/lib/utils/or-paste';
 import { dateIn, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
 
+const ALL_FIELDS: CaseField[] = ['room', 'time', 'surgeon', 'initials', 'mrn', 'procedure'];
 const LABEL: Record<CaseField, string> = { room: 'Room', time: 'Time', surgeon: 'Surgeon', procedure: 'Procedure', initials: 'Initials', mrn: 'MRN' };
 const WIDTH: Record<CaseField, string> = {
   room: 'w-32', time: 'w-24', surgeon: 'w-28', procedure: 'w-full', initials: 'w-28', mrn: 'w-28',
@@ -21,7 +23,37 @@ const WIDTH: Record<CaseField, string> = {
 
 const OUTLINED = 'border-[var(--soon)] ring-1 ring-[var(--soon)]';
 
-type Row = CaseDraft & { id: string; editing?: boolean };
+type Row = CaseDraft & {
+  id: string;
+  /** Every field open, after a tap on the pencil. */
+  editing?: boolean;
+  /** Fields shown open: what was unsure, and what she has changed. */
+  shown: CaseField[];
+  /** The OR heading it sits under. Follows the room once she leaves the row, so nothing jumps while she types. */
+  or: string;
+  /** She is in the middle of the procedure. */
+  typing?: boolean;
+  /** Canceled in Epic: not added unless she puts it back. */
+  out?: boolean;
+};
+const newRow = (c: CaseDraft, used: UsedName[]): Row => {
+  // Letters read alike by both readers can still be no word: "HYSTEROSCOP\".
+  const doubt = c.procedure && c.state.procedure === 'ok' && !c.cut && looksMisread(c.procedure, used);
+  const state = doubt ? { ...c.state, procedure: 'check' as const } : c.state;
+  const shown = ALL_FIELDS.filter((k) => state[k] !== 'ok' || (k === 'procedure' && (c.cut || !c.procedure.trim())) || (k === 'room' && !c.room.trim()));
+  return { ...c, state, shown, or: c.room.trim(), id: crypto.randomUUID(), ...(c.canceled ? { out: true } : {}) };
+};
+const sameRoom = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/0+(?=\d)/g, '');
+/** The rows under one heading per OR, rooms in order, each row with its place on the screenshot. */
+function byRoom(rows: Row[]) {
+  const out = new Map<string, { room: string; rows: { row: Row; n: number }[] }>();
+  rows.forEach((row, i) => {
+    const key = sameRoom(row.or);
+    if (!out.has(key)) out.set(key, { room: row.or, rows: [] });
+    out.get(key)!.rows.push({ row, n: i + 1 });
+  });
+  return [...out.values()].sort((a, b) => (!a.room ? -1 : !b.room ? 1 : a.room.localeCompare(b.room, undefined, { numeric: true })));
+}
 interface Picture { url: string; width: number; height: number; zoom: number; stretches: Stretch[] }
 
 interface Shot {
@@ -36,7 +68,8 @@ interface Shot {
   open: boolean;
 }
 /** The cases for one day, ready to save. */
-export interface DayCases { date: string; cases: PastedCase[] }
+export interface DayCases { date: string; cases: PastedCase[]; /** Cases already on the day that this list does not have go. */ replace?: boolean }
+export interface LeftOver { room: string; line: string }
 
 const day = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
 const selectClass = 'h-9 rounded-lg border border-border bg-card px-2 text-[14px]';
@@ -59,11 +92,15 @@ function stretchesOf(image: ImageBitmap, letters: number): Stretch[] {
 }
 
 /** The part of the screenshot between two heights, at a size she can read. `full` keeps the blank stretches. */
-function Strip({ picture, y0, y1, label, full, onScroll }: { picture: Picture; y0: number; y1: number; label: string; full?: boolean; onScroll?: (left: number) => void }) {
+function Strip({ picture, y0, y1, label, full, until, onScroll }: { picture: Picture; y0: number; y1: number; label: string; full?: boolean; /** Start scrolled so that this much of the row shows. */ until?: number; onScroll?: (left: number) => void }) {
   const { url, width, height, zoom } = picture;
   const parts = full ? [{ x0: 0, x1: width }] : picture.stretches;
+  const end = until === undefined ? 0 : parts.reduce((n, p) => n + Math.max(0, Math.min(p.x1, until) - p.x0), 0) * zoom;
+  // On a narrow screen the case name is off to the right, and it is what she checks most.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = strip.current; if (el && end > el.clientWidth) el.scrollLeft = end - el.clientWidth + 24; }, [end]);
   return (
-    <div {...(full ? {} : { 'data-strip': '' })} className="overflow-x-auto rounded-md border border-border bg-white" tabIndex={0} role="group" aria-label={label} onScroll={(e) => onScroll?.(e.currentTarget.scrollLeft)}>
+    <div ref={strip} {...(full ? {} : { 'data-strip': '' })} className="overflow-x-auto rounded-md border border-border bg-white" tabIndex={0} role="group" aria-label={label} onScroll={(e) => onScroll?.(e.currentTarget.scrollLeft)}>
       <div className="flex w-max">
         {parts.map((p) => (
           <div key={p.x0} className="shrink-0" style={{
@@ -157,7 +194,6 @@ export function ChooseScreenshots({ onFiles, children, className }: { onFiles: (
   );
 }
 
-const PATIENT_FIELDS: CaseField[] = ['room', 'time', 'surgeon', 'initials', 'mrn', 'procedure'];
 const PLAN_FIELDS: CaseField[] = ['room', 'time', 'surgeon', 'procedure'];
 
 /**
@@ -165,11 +201,13 @@ const PLAN_FIELDS: CaseField[] = ['room', 'time', 'surgeon', 'procedure'];
  * she checks against the pictures before anything is saved. The pictures, the
  * names on them and the rows live in this component only and go when it closes.
  */
-export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd, onCancel }: {
+export function OrImagesReview({ files, today, openDay, leftOver, controls, onFiles, onAdd, onCancel }: {
   files: File[];
   today: string;
   /** Nightly: the day that is open, for a single picture with no date on it. */
   openDay?: string;
+  /** Cases already on a day that these don't include. */
+  leftOver: (date: string, cases: PastedCase[]) => LeftOver[];
   /** A service picker, where the page has one. */
   controls?: ReactNode;
   onFiles: (files: File[]) => void;
@@ -184,6 +222,10 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
   const [shots, setShots] = useState<Shot[]>([]);
   const [withPatients, setWithPatients] = useState(false);
   const [week, setWeek] = useState<string | null>(null);
+  /** For a day that already has other cases: do they go? */
+  const [replace, setReplace] = useState<Record<string, boolean>>({});
+  // The case names in her saved plans, for the suggestions.
+  const [saved] = useState(loadUsedNames);
 
   useEffect(() => {
     mounted.current = true;
@@ -219,7 +261,7 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
         const zoom = !tall ? Math.min(1, fit) : fit * tall >= 7 ? Math.min(fit, 10 / tall) : 9 / tall;
         change(key, {
           picture: { url, width: image.width, height: image.height, zoom, stretches },
-          rows: readCases(first, second, knownSurgeons()).map((c) => ({ ...c, id: crypto.randomUUID() })),
+          rows: readCases(first, second, knownSurgeons()).map((c) => newRow(c, saved)),
           found: dateIn(imageText(first), today),
         });
       } catch {
@@ -231,28 +273,51 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
     for (const f of fresh) started.current.add(keyOf(f));
     setShots((cur) => [...cur, ...fresh.map((f) => ({ key: keyOf(f), picture: null, rows: null, failed: null, found: null, picked: null, open: true }))]);
     for (const f of fresh) void read(f, keyOf(f));
-  }, [files, today]);
+  }, [files, today, saved]);
 
   const patch = (key: string, fields: Partial<Shot>) => setShots((cur) => cur.map((s) => (s.key === key ? { ...s, ...fields } : s)));
   const setRows = (key: string, change: (rows: Row[]) => Row[]) => setShots((cur) => cur.map((s) => (s.key === key && s.rows ? { ...s, rows: change(s.rows) } : s)));
+  const change = (key: string, id: string, how: (r: Row) => Row) => setRows(key, (rows) => rows.map((r) => (r.id === id ? how(r) : r)));
   const edit = (key: string, id: string, k: CaseField, value: string) =>
-    setRows(key, (rows) => rows.map((r) => (r.id === id ? { ...r, [k]: value, cut: k === 'procedure' ? false : r.cut, editing: true, state: { ...r.state, [k]: 'ok' } } : r)));
+    change(key, id, (r) => ({
+      ...r, [k]: value, state: { ...r.state, [k]: 'ok' }, shown: r.shown.includes(k) ? r.shown : [...r.shown, k],
+      ...(k === 'procedure' ? { cut: CUT.test(value), typing: true } : {}),
+    }));
+  // A name she picked is hers: the row closes again.
+  const pick = (key: string, id: string, name: string) => {
+    change(key, id, (r) => ({ ...r, procedure: name, cut: false, typing: false, state: { ...r.state, procedure: 'ok' }, shown: r.shown.filter((k) => k !== 'procedure') }));
+    focusRow(id);
+  };
+  const looksRight = (key: string, id: string) => {
+    change(key, id, (r) => ({ ...r, editing: false, typing: false, state: Object.fromEntries(ALL_FIELDS.map((k) => [k, fields.includes(k) && !(k === 'procedure' && r.cut) ? 'ok' : r.state[k]])) as Row['state'], shown: r.shown.filter((k) => !fields.includes(k) || (k === 'procedure' && r.cut)) }));
+    focusRow(id);
+  };
+  // The button she pressed is gone, so the row itself takes over for the keyboard.
+  const focusRow = (id: string) => requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-row="${id}"]`)?.focus({ preventScroll: true }));
+  const settle = (key: string, id: string) => change(key, id, (r) => (r.typing || r.or !== r.room.trim() ? { ...r, typing: false, or: r.room.trim() } : r));
   // Scrolling one strip moves them all, so the MRN column is found once.
   const scrollAll = (left: number) => box.current?.querySelectorAll<HTMLElement>('[data-strip]').forEach((el) => { if (Math.abs(el.scrollLeft - left) > 1) el.scrollLeft = left; });
 
-  const fields = withPatients ? PATIENT_FIELDS : PLAN_FIELDS;
-  const problem = (r: Row) => caseProblem(withPatients ? r : { ...r, initials: '', mrn: '' });
-  const unsureIn = (rows: Row[]) => rows.reduce((n, r) => n + fields.filter((k) => r.state[k] !== 'ok').length, 0);
-  const reading = shots.filter((s) => !s.rows && !s.failed).length;
-  const read = shots.filter((s) => s.rows);
   const lone = openDay && shots.length === 1 ? openDay : null;
   const dayOf = (s: Shot) => s.picked ?? s.found ?? lone;
-  const withCases = read.filter((s) => s.rows!.length);
+  // Two pictures of one day often overlap. The case with its whole name counts, the other is folded away.
+  const repeats = repeated(shots.map((s) => ({ date: dayOf(s), rows: s.rows ?? [] })));
+  const fields = withPatients ? ALL_FIELDS : PLAN_FIELDS;
+  const problem = (r: Row) => (r.out || repeats.has(r.id) ? null : caseProblem(withPatients ? r : { ...r, initials: '', mrn: '' }));
+  // A cut-off name is counted on its own.
+  const unsureOf = (r: Row) => fields.filter((k) => r.state[k] !== 'ok' && !(k === 'procedure' && r.cut));
+  const unsureIn = (rows: Row[]) => rows.reduce((n, r) => n + (r.out || repeats.has(r.id) ? 0 : unsureOf(r).length), 0);
+  const going = (rows: Row[]) => rows.filter((r) => !r.out && !repeats.has(r.id));
+  const reading = shots.filter((s) => !s.rows && !s.failed).length;
+  const read = shots.filter((s) => s.rows);
+  const withCases = read.filter((s) => going(s.rows!).length);
   const undated = withCases.filter((s) => !dayOf(s));
-  const total = withCases.reduce((n, s) => n + s.rows!.length, 0);
+  const total = withCases.reduce((n, s) => n + going(s.rows!).length, 0);
   const unsure = withCases.reduce((n, s) => n + unsureIn(s.rows!), 0);
   const blocked = withCases.reduce((n, s) => n + s.rows!.filter(problem).length, 0);
-  const cut = withCases.reduce((n, s) => n + s.rows!.filter((r) => r.cut).length, 0);
+  const cut = withCases.reduce((n, s) => n + going(s.rows!).filter((r) => r.cut).length, 0);
+  // Names already right in these screenshots can complete the others.
+  const settled = JSON.stringify(withCases.flatMap((s) => going(s.rows!)).filter((r) => !r.cut && !r.typing && r.state.procedure === 'ok' && !r.procedure.includes(UNREADABLE)).map((r) => ({ procedure: r.procedure, surgeon: r.surgeon })));
   const weeks = weeksToFill(today);
   const monday = week ?? weeks[0];
   // Pictures without a date, in the order they were taken, on the days of that week no other picture has.
@@ -261,16 +326,13 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
   const days = [...new Set(withCases.map(dayOf).filter((d): d is string => !!d))].sort();
   const addTo = days.length === 1 ? day(days[0]) : many(days.length, 'day');
 
+  const casesOn = (date: string) => toCases(withCases.filter((s) => dayOf(s) === date).flatMap((s) => going(s.rows!)), withPatients);
+  // Days that already have cases these screenshots don't: an updated list, or the rest of a long one.
+  const others = days.map((date) => ({ date, cases: leftOver(date, casesOn(date)) })).filter((d) => d.cases.length);
+  const unanswered = others.filter((d) => replace[d.date] === undefined).length;
+
   function add() {
-    onAdd(days.map((date) => {
-      // Two pictures of one day can overlap: a case on both is added once.
-      const seen = new Set<string>();
-      const cases = toCases(withCases.filter((s) => dayOf(s) === date).flatMap((s) => s.rows!), withPatients).filter((c) => {
-        const same = JSON.stringify(c);
-        return c.time && seen.has(same) ? false : !!seen.add(same);
-      });
-      return { date, cases };
-    }), withPatients);
+    onAdd(days.map((date) => ({ date, cases: casesOn(date), ...(replace[date] && others.some((o) => o.date === date) ? { replace: true } : {}) })), withPatients);
   }
 
   return (
@@ -284,7 +346,7 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
         )}
         {total > 0 && <p><span className="font-semibold">{many(total, 'case')} read. Not saved yet.</span> Compare each one with its picture, and count them against your screenshot.</p>}
         {unsure > 0 && <p className={warn}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{many(unsure, 'field')} to check: hard to read, or left blank because it could not be read.</p>}
-        {cut > 0 && <p className={warn}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />Epic cut off {many(cut, 'procedure')} with &ldquo;…&rdquo;, so the rest is not in the picture. Drag the Procedure column wider in Epic and take the screenshot again, or type it here.</p>}
+        {cut > 0 && <p className={warn}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{many(cut, 'case name')} cut off by Epic. Pick the full name under each one, or type it. Dragging the Procedure column wider in Epic before the screenshot avoids this.</p>}
       </div>
 
       {undated.length > 0 && reading === 0 && (
@@ -327,7 +389,7 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
                 </select>
               )}
               <span className="order-last basis-full text-[13px] text-muted-foreground sm:order-none sm:min-w-0 sm:flex-1 sm:basis-0">
-                {s.failed ? 'Not read' : !s.rows ? 'Reading, or waiting its turn' : [many(rows.length, 'case'), fixes ? `${fixes} to fix` : '', doubts ? `${doubts} to check` : ''].filter(Boolean).join(' · ')}
+                {s.failed ? 'Not read' : !s.rows ? 'Reading, or waiting its turn' : [many(going(rows).length, 'case'), rows.some((r) => r.out) ? `${many(rows.filter((r) => r.out).length, 'canceled case')} left out` : '', rows.some((r) => repeats.has(r.id)) ? `${rows.filter((r) => repeats.has(r.id)).length} already counted` : '', fixes ? `${fixes} to fix` : '', doubts ? `${doubts} to check` : '', going(rows).some((r) => r.cut) ? `${going(rows).filter((r) => r.cut).length} cut off` : ''].filter(Boolean).join(' · ')}
               </span>
               <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label={`Remove ${name}`} title="Remove this screenshot" onClick={() => { gone.current.add(s.key); const left = shots.filter((x) => x.key !== s.key); if (left.length) setShots(left); else onCancel(); }}><X className="h-4 w-4" /></Button>
             </div>
@@ -337,31 +399,71 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
               <div className="space-y-2 px-2.5 pb-2.5">
                 {!rows.length && <p><span className="font-semibold">I couldn&apos;t find any cases in this screenshot.</span> Include the row of column names (Time, Status, Patient, Procedure, Provider), or type the cases in below.</p>}
                 <Whole picture={s.picture} start={!rows.length} />
-                <ol className="space-y-2">
-                  {rows.map((r, i) => {
-                    const trouble = problem(r);
-                    const shut = !r.editing && !trouble && !withPatients && fields.every((k) => r.state[k] === 'ok');
-                    return (
-                      <li key={r.id} className="space-y-1.5 rounded-lg border border-border bg-card p-2" aria-label={`Case ${i + 1}`}>
-                        {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i + 1} in your screenshot`} onScroll={scrollAll} />}
-                        <div className="flex items-start gap-1">
-                          {shut ? (
-                            <p className="min-w-0 flex-1 py-1"><span className="font-semibold">{[r.time || 'No time', r.room, r.surgeon].filter(Boolean).join(' · ')}</span> · {r.procedure}</p>
-                          ) : (
-                            <div className="flex min-w-0 flex-1 flex-wrap gap-2">
-                              {fields.map((k) => <Field key={k} k={k} row={r} onChange={(v) => edit(s.key, r.id, k, v)} />)}
-                            </div>
-                          )}
-                          {shut && <Button size="icon-sm" variant="ghost" onClick={() => setRows(s.key, (all) => all.map((x) => (x.id === r.id ? { ...x, editing: true } : x)))} aria-label={`Change case ${i + 1}`} title="Change"><Pencil className="h-3.5 w-3.5" /></Button>}
-                          <Button size="icon-sm" variant="ghost" onClick={() => setRows(s.key, (all) => all.filter((x) => x.id !== r.id))} aria-label={`Remove case ${i + 1}`} title="Remove this case"><X className="h-4 w-4" /></Button>
-                        </div>
-                        {r.canceled && <p className={cn(warn, 'text-[13px]')}>Epic says this case is canceled. Remove it if it isn&apos;t happening.</p>}
-                        {trouble && <p className="text-[13px] font-semibold text-[var(--late)]">{trouble}</p>}
-                      </li>
-                    );
-                  })}
-                </ol>
-                <Button size="sm" variant="outline" onClick={() => setRows(s.key, (all) => [...all, { ...emptyCase(all.at(-1)?.room), id: crypto.randomUUID() }])}><Plus className="h-3.5 w-3.5" />{rows.length ? 'Add a case it missed' : 'Type in a case'}</Button>
+                {byRoom(rows).map((g) => {
+                  const live = g.rows.filter(({ row }) => !row.out && !repeats.has(row.id));
+                  const who = [...new Set(live.map(({ row }) => row.surgeon.trim()).filter(Boolean))];
+                  return (
+                    <div key={sameRoom(g.room)} data-or={g.room} className="space-y-1.5 pt-1">
+                      <h3 className="font-sans flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className={cn('rounded-md px-2.5 py-1 text-[16px] font-bold leading-tight', g.room ? 'bg-primary text-primary-foreground' : 'border border-[var(--soon)] text-[var(--soon)]')}>{g.room || 'Which OR?'}</span>
+                        <span className="text-[15px] font-semibold">{who.join(' / ')}</span>
+                        <span className="text-[13px] text-muted-foreground">{live.length ? many(live.length, 'case') : g.rows.some(({ row }) => repeats.has(row.id)) ? 'already counted' : 'nothing going ahead'}</span>
+                      </h3>
+                      <ol className="space-y-1.5">
+                        {g.rows.map(({ row: r, n: i }) => {
+                          const trouble = problem(r);
+                          const open = r.editing ? fields : fields.filter((k) => r.shown.includes(k));
+                          const drop = <Button size="icon-sm" variant="ghost" onClick={(e) => { nextRow(e.currentTarget)?.focus({ preventScroll: true }); setRows(s.key, (all) => all.filter((x) => x.id !== r.id)); }} aria-label={`Remove case ${i}`} title="Remove this case"><X className="h-4 w-4" /></Button>;
+                          if (repeats.has(r.id)) {
+                            return (
+                              <li key={r.id} data-repeat="true" data-row={r.id} tabIndex={-1} aria-label={`Case ${i}`} className="rounded-lg border border-dashed border-border px-2 py-1.5 text-[13px] text-muted-foreground">
+                                <span className="font-semibold">Also on another screenshot of this day, counted once:</span> {[r.time, r.surgeon, r.procedure].filter(Boolean).join(' · ')}
+                              </li>
+                            );
+                          }
+                          if (r.out) {
+                            return (
+                              <li key={r.id} data-left-out="true" data-row={r.id} tabIndex={-1} aria-label={`Case ${i}`} className="flex flex-wrap items-center gap-x-2 rounded-lg border border-dashed border-border px-2 py-1 text-[13px] text-muted-foreground">
+                                <span className="min-w-0 flex-1"><span className="font-semibold">Canceled in Epic, left out:</span> {[r.time, r.surgeon, r.procedure].filter(Boolean).join(' · ')}</span>
+                                <Button size="sm" variant="ghost" onClick={() => { change(s.key, r.id, (x) => ({ ...x, out: false })); focusRow(r.id); }}>Put it back</Button>
+                              </li>
+                            );
+                          }
+                          return (
+                            <li
+                              key={r.id} data-row={r.id} tabIndex={-1} aria-label={`Case ${i}`} className="space-y-1.5 rounded-lg border border-border bg-card p-2"
+                              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) settle(s.key, r.id); }}
+                            >
+                              {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i} in your screenshot`} until={r.procedureEnd} onScroll={scrollAll} />}
+                              <div className="flex items-start gap-1">
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                  {open.length < fields.length && (
+                                    <p className="py-1">
+                                      {fields.filter((k) => !open.includes(k) && r[k].trim() && k !== 'room').map((k, at) => (
+                                        <span key={k}>{at > 0 && ' · '}<span className={k === 'procedure' ? undefined : 'font-semibold'}>{k === 'mrn' ? `MRN ${r[k]}` : r[k]}</span></span>
+                                      ))}
+                                      {!open.includes('time') && !r.time.trim() && <span className="text-muted-foreground"> · no time</span>}
+                                    </p>
+                                  )}
+                                  {open.length > 0 && <div className="flex flex-wrap gap-2">{open.map((k) => <Field key={k} k={k} row={r} onChange={(v) => edit(s.key, r.id, k, v)} />)}</div>}
+                                  {(r.cut || r.typing || r.state.procedure !== 'ok' || r.procedure.includes(UNREADABLE)) && <NameIdeas row={r} saved={saved} settled={settled} onPick={(name) => pick(s.key, r.id, name)} />}
+                                  {r.canceled && <p className={cn(warn, 'text-[13px]')}>Epic says this case is canceled. Remove it if it isn&apos;t happening.</p>}
+                                  {trouble && <p className="text-[13px] font-semibold text-[var(--late)]">{trouble}</p>}
+                                  {!trouble && unsureOf(r).length > 0 && unsureOf(r).every((k) => r[k].trim()) && (
+                                    <Button size="sm" variant="outline" onClick={() => looksRight(s.key, r.id)} aria-label={`Case ${i} looks right`}><Check className="h-3.5 w-3.5" />Looks right</Button>
+                                  )}
+                                </div>
+                                {!r.editing && open.length < fields.length && <Button size="icon-sm" variant="ghost" onClick={() => { change(s.key, r.id, (x) => ({ ...x, editing: true })); requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-row="${r.id}"] input`)?.focus()); }} aria-label={`Change case ${i}`} title="Change"><Pencil className="h-3.5 w-3.5" /></Button>}
+                                {drop}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
+                  );
+                })}
+                <Button size="sm" variant="outline" onClick={() => setRows(s.key, (all) => [...all, { ...newRow(emptyCase(all.at(-1)?.room), saved), editing: true }])}><Plus className="h-3.5 w-3.5" />{rows.length ? 'Add a case it missed' : 'Type in a case'}</Button>
               </div>
             )}
           </section>
@@ -370,6 +472,8 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
 
       <ChooseScreenshots onFiles={onFiles}><ImagePlus className="h-4 w-4" />Add another day&apos;s screenshot (or drop it anywhere)</ChooseScreenshots>
 
+      {reading === 0 && others.map((o) => <AlreadyThere key={o.date} date={o.date} cases={o.cases} value={replace[o.date]} onChange={(v) => setReplace((cur) => ({ ...cur, [o.date]: v }))} />)}
+
       <label className="flex items-start gap-2 text-[13px]">
         <input type="checkbox" checked={withPatients} onChange={(e) => setWithPatients(e.target.checked)} className="mt-0.5" />
         <span>Include initials and MRN in the email (for the encrypted team email). Check every digit. Kept in this browser only, never in a backup, and erased after that week.</span>
@@ -377,11 +481,83 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
       <p className="text-[13px] text-muted-foreground">Screenshots are read on this Mac only: no AI, nothing sent, and they are not kept. No patient name should be in the lines above.</p>
       {/* Always in reach: a full week is several screens long. */}
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-border bg-card px-1 py-2.5">
-        <Button size="sm" disabled={!total || blocked > 0 || undated.length > 0 || reading > 0} onClick={add}>Add {total && days.length ? `${many(total, 'case')} to ${addTo}` : 'cases'}</Button>
+        <Button size="sm" disabled={!total || blocked > 0 || unanswered > 0 || undated.length > 0 || reading > 0} onClick={add}>Add {total && days.length ? `${many(total, 'case')} to ${addTo}` : 'cases'}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <span className="text-[13px] text-muted-foreground">{[blocked && `${many(blocked, 'case')} to fix first`, reading === 0 && undated.length && `${many(undated.length, 'day')} to pick first`, unsure && `${many(unsure, 'field')} to check`].filter(Boolean).join(' · ')}</span>
+        <span className="text-[13px] text-muted-foreground">{[blocked && `${many(blocked, 'case')} to fix first`, unanswered && 'answer the question above first', reading === 0 && undated.length && `${many(undated.length, 'day')} to pick first`, unsure && `${many(unsure, 'field')} to check`, cut && `${many(cut, 'name')} cut off`].filter(Boolean).join(' · ')}</span>
       </div>
     </div>
+  );
+}
+
+/** Full names to pick from, each with where it comes from. A pick is hers: nothing is filled in without one. */
+function NameIdeas({ row, saved, settled, onPick }: { row: Row; saved: UsedName[]; settled: string; onPick: (name: string) => void }) {
+  const { procedure, surgeon } = row;
+  const part = !!(row.cut || row.typing);
+  const ideas = useMemo(() => suggestNames(procedure, surgeon, withThisWeek(saved, JSON.parse(settled) as { procedure: string; surgeon: string }[]), part), [procedure, surgeon, saved, settled, part]);
+  if (!ideas.length) {
+    return row.cut ? <p className="text-[13px] text-muted-foreground">No case name you have used starts this way. Type the rest from Epic.</p> : null;
+  }
+  return (
+    <div role="group" aria-label="Suggested names" className="space-y-1">
+      <p className="text-[12px] text-muted-foreground">Is it one of these?</p>
+      <div className="flex flex-wrap gap-1.5">
+        {ideas.map((x) => (
+          <button
+            key={x.name} type="button" data-suggestion={x.name} onClick={() => onPick(x.name)}
+            className="min-h-8 rounded-lg border border-dashed border-primary/60 bg-card px-2.5 py-1 text-left text-[13px] leading-snug hover:border-solid hover:bg-primary/10"
+          >
+            <span className="font-medium">{x.name}</span> <span className="text-[12px] text-muted-foreground">{x.why}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The case after this one, else the one before: where the keyboard goes when this one is taken out. */
+function nextRow(from: HTMLElement): HTMLElement | undefined {
+  const rows = [...(from.closest('section')?.querySelectorAll<HTMLElement>('[data-row]') ?? [])];
+  const at = rows.findIndex((r) => r.contains(from));
+  return rows[at + 1] ?? rows[at - 1];
+}
+
+const minutes = (time: string) => {
+  const m = time.match(/^(\d{1,2}):?(\d{2})\s*([AP])?/i);
+  return m ? (m[3] ? (Number(m[1]) % 12) + (/p/i.test(m[3]) ? 12 : 0) : Number(m[1])) * 60 + Number(m[2]) : null;
+};
+
+/** Rows of one day that are the same case on two pictures: same room, time and attending, record numbers that don't differ, and names that don't either. */
+function repeated(shots: { date: string | null; rows: Row[] }[]): Set<string> {
+  const out = new Set<string>();
+  const whole = (r: Row) => Number(!r.cut && !r.procedure.includes(UNREADABLE)) * 2 + Number(!r.typing && r.state.procedure === 'ok');
+  const start = (r: Row) => r.procedure.replace(CUT, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const all = shots.flatMap((s, shot) => (s.date ? s.rows.filter((r) => !r.out && minutes(r.time) !== null).map((row) => ({ row, shot, date: s.date })) : []));
+  for (const [i, a] of all.entries()) {
+    for (const b of all.slice(i + 1)) {
+      if (a.shot === b.shot || a.date !== b.date || out.has(a.row.id) || out.has(b.row.id)) continue;
+      const [x, y] = [a.row, b.row];
+      if (sameRoom(x.room) !== sameRoom(y.room) || minutes(x.time) !== minutes(y.time)) continue;
+      if (x.surgeon && y.surgeon && x.surgeon.toLowerCase() !== y.surgeon.toLowerCase()) continue;
+      if (x.mrn && y.mrn && x.mrn !== y.mrn) continue;
+      const known = !!x.mrn && x.mrn === y.mrn;
+      if (!known && !start(x).startsWith(start(y)) && !start(y).startsWith(start(x))) continue;
+      out.add(whole(y) > whole(x) ? x.id : y.id);
+    }
+  }
+  return out;
+}
+
+/** The day already has cases that are not in this list. Epic's newest list usually replaces them, but it is her call. */
+export function AlreadyThere({ date, cases, value, onChange }: { date: string; cases: LeftOver[]; value: boolean | undefined; onChange: (replace: boolean) => void }) {
+  return (
+    <fieldset className="space-y-2 rounded-xl border border-[var(--soon)]/50 bg-[var(--soon)]/10 p-3 text-[14px]">
+      <legend className="sr-only">Cases already on {day(date)}</legend>
+      <p className="font-semibold">{day(date)} already has {many(cases.length, 'case')} that {cases.length === 1 ? 'is' : 'are'} not in this list. Canceled or moved?</p>
+      <ul className="list-disc space-y-0.5 pl-5">{cases.map((c, i) => <li key={i}>{c.room}: {c.line}</li>)}</ul>
+      {([[true, cases.length === 1 ? 'Take it out: this is the whole day' : 'Take them out: this is the whole day'], [false, cases.length === 1 ? 'Keep it too' : 'Keep them too']] as const).map(([v, label]) => (
+        <label key={label} className="flex min-h-7 items-center gap-2"><input type="radio" name={`already-${date}`} checked={value === v} onChange={() => onChange(v)} />{label}</label>
+      ))}
+    </fieldset>
   );
 }
 
@@ -400,7 +576,7 @@ function Field({ k, row, onChange }: { k: CaseField; row: Row; onChange: (value:
   return (
     <label className={cn('block', WIDTH[k])}>
       <span className="mb-0.5 flex gap-1 whitespace-nowrap text-[12px] text-muted-foreground">
-        {LABEL[k]}{state !== 'ok' && <span className="font-semibold text-[var(--soon)]">{state === 'check' ? 'check' : 'not read'}</span>}
+        {LABEL[k]}{state !== 'ok' && <span className="font-semibold text-[var(--soon)]">{k === 'procedure' && row.cut ? 'cut off' : state === 'check' ? 'check' : 'not read'}</span>}
       </span>
       {k === 'procedure' ? (
         <Textarea

@@ -33,7 +33,7 @@ async function main() {
   // Too slow: give up on this picture, and get it ready again with the long limit.
   const mark = path.join(dir, 'warmed');
   const cold = script('cold', `if [ -f "${mark}.1" ]; then touch "${mark}"; else touch "${mark}.1"; exec sleep 5; fi`);
-  assert.equal(await readPicture(picture, cold, 200), null);
+  assert.equal(await readPicture(picture, cold, 1000), null);
   await warmReader(cold);
   assert.ok(existsSync(mark), 'it was run again after the slow one');
 

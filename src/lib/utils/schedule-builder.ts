@@ -100,6 +100,19 @@ export interface AssignmentBlock {
   site?: string;
 }
 
+/** The attendings an OR block is for: "Dood OR" → Dood; "Quill / Marsh OR" → both. */
+export function attendingsOf(block: Pick<AssignmentBlock, 'label'>): string[] {
+  return block.label.replace(/\s*\bOR\s*$/, '').split('/').map((s) => s.trim()).filter(Boolean);
+}
+
+/** An OR as it is written everywhere: the room first, then whose it is. "HCH OR 07 (Quill)"; "Quill OR" while the room is unknown. */
+export function orName(block: Pick<AssignmentBlock, 'label' | 'room'>): string {
+  const typed = block.room?.trim();
+  const room = typed && /^\d+[a-z]?$/i.test(typed) ? `OR ${typed}` : typed;
+  const who = attendingsOf(block).join(' / ');
+  return room ? `${room}${who ? ` (${who})` : ''}` : block.label.trim() || 'OR';
+}
+
 /** One service's rounding and pager for a day. */
 export interface ServiceDay {
   attending?: string;          // rounding attending

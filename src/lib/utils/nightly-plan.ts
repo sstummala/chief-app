@@ -22,7 +22,7 @@
  */
 
 import {
-  loadWeekSchedule, mondayOf, previousWorkdays, unavailableResidentIdsOn, emptyDayPlan, personTag,
+  loadWeekSchedule, mondayOf, previousWorkdays, unavailableResidentIdsOn, emptyDayPlan, orName, personTag,
   type DayPlan, type AssignmentBlock, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from './schedule-builder';
@@ -60,9 +60,18 @@ export function serviceDay(plan: DayPlan, service: string): ServiceDay {
   return plan.services?.[service] ?? {};
 }
 
+/** The hospital an OR is at: as she typed it, else the start of the room ("IMC OR 05" → IMC). */
+export function siteOf(block: Pick<AssignmentBlock, 'site' | 'room'>): string {
+  return block.site?.trim() || block.room?.match(/^\s*(.*?)\s*\bOR\b/)?.[1]?.trim() || '';
+}
+
 /** Which service an OR block belongs to: its own setting, else the rotation's first service. */
 export function blockService(block: AssignmentBlock, config: Pick<RotationScheduleConfig, 'services'>): string {
-  return block.service || servicesOf(config)[0];
+  if (block.service) return block.service;
+  // "LDS OR 3" is the LDS service's, when the rotation has one.
+  const site = siteOf(block).toLowerCase();
+  const services = servicesOf(config);
+  return services.find((s) => s.toLowerCase() === site) ?? services[0];
 }
 
 /** Nobody and nothing is assigned yet. A day can be empty and still hold a line she typed: `hasTypedText`. */
@@ -103,12 +112,6 @@ const isJuniorLearner = (r: ScheduleResident) => r.role === 'student' || (isResi
 
 function idsIn(blocks: AssignmentBlock[]): Set<string> {
   return new Set(blocks.flatMap((b) => b.residentIds));
-}
-
-function mentions(text: string | undefined, r: ScheduleResident): boolean {
-  if (!text) return false;
-  const last = r.name.trim().split(/\s+/).pop() ?? r.name;
-  return text.toLowerCase().includes(last.toLowerCase());
 }
 
 function pagerHolders(plan: DayPlan): string[] {
@@ -290,7 +293,18 @@ export function checkDay(
 
   for (const block of plan.or) {
     const team = people(block.residentIds);
-    const name = block.label || 'An OR';
+    const name = block.label || block.room ? orName(block) : 'An OR';
+    for (const c of block.cases ?? []) {
+      if (/(\.{2,}|…)(\s*\([^()]*\))?\s*$/.test(c)) checks.push({ level: 'warn', text: `${name}: "${c.trim()}" is cut off. Fill in the rest of the name.` });
+    }
+    const timed = (block.cases ?? []).filter((c) => c.trim()).map((c) => ({ c: c.trim(), at: c.match(/^\s*(\d{1,2}:?\d{2})\b\s*([AP]M)?/i)?.[0].trim().toUpperCase() }));
+    if (timed.some((t) => t.at)) {
+      for (const t of timed) {
+        if (!t.at && !/^(TF|to follow|\d+\.\d+)\b/i.test(t.c)) checks.push({ level: 'warn', text: `${name}: "${t.c}" has no time.` });
+      }
+      const twice = timed.find((t, i) => t.at && timed.findIndex((x) => x.at === t.at) < i);
+      if (twice) checks.push({ level: 'warn', text: `${name} has two cases at ${twice.at}. Check that one isn't the same case twice.` });
+    }
     const onc = isOncService(blockService(block, config));
     if (team.length === 0) { checks.push({ level: 'warn', text: `${name} has no one assigned.` }); continue; }
     if (onc) {
@@ -309,8 +323,8 @@ export function checkDay(
 
   // Double-booked or unavailable people.
   const placements = new Map<string, string[]>();
-  for (const b of [...plan.or, ...plan.clinic]) {
-    for (const id of b.residentIds) placements.set(id, [...(placements.get(id) ?? []), b.label || 'a block']);
+  for (const [b, where] of [...plan.or.map((b) => [b, orName(b)] as const), ...plan.clinic.map((b) => [b, b.label || 'a clinic'] as const)]) {
+    for (const id of b.residentIds) placements.set(id, [...(placements.get(id) ?? []), where]);
   }
   for (const [id, where] of placements) {
     const r = byId.get(id);
@@ -356,6 +370,26 @@ export function checkDay(
   return checks;
 }
 
+/** The same checks for every planned day of the week, before the whole-week email goes out. Days with nothing to say are left out. */
+export function checkWeek(
+  days: { dateIso: string; plan: DayPlan; postCallIds?: string[] }[],
+  config: RotationScheduleConfig,
+  residents: ScheduleResident[],
+  unavailability: UnavailabilityStore,
+): { dateIso: string; checks: PlanCheck[] }[] {
+  const planned = days.filter((d) => !isEmptyPlan(d.plan));
+  // One screenshot put on two days: the same case list twice in a week is never right.
+  const listOf = (p: DayPlan) => p.or.flatMap((b) => (b.cases ?? []).filter((c) => c.trim()).map((c) => `${b.room ?? ''}|${c.trim()}`)).sort();
+  return planned.map(({ dateIso, plan, postCallIds }, i) => {
+    const checks = checkDay(plan, config, dateIso, residents, unavailability, postCallIds);
+    const mine = listOf(plan);
+    const twin = mine.length > 1 ? planned.slice(0, i).find((d) => listOf(d.plan).join('\n') === mine.join('\n')) : undefined;
+    if (twin) checks.unshift({ level: 'warn', text: `The OR cases are the same as ${weekdayName(twin.dateIso)}'s. Check that the right screenshot is on each day.` });
+    const seen = new Set<string>();
+    return { dateIso, checks: checks.filter((c) => !seen.has(c.text) && !!seen.add(c.text)) };
+  }).filter((d) => d.checks.length > 0);
+}
+
 // ── Email ────────────────────────────────────────────────────────────────────
 
 function names(ids: string[] | undefined, byId: Map<string, ScheduleResident>): string {
@@ -370,7 +404,7 @@ function pagerLine(s: ServiceDay, byId: Map<string, ScheduleResident>): string {
 
 function orBlockLines(b: AssignmentBlock, byId: Map<string, ScheduleResident>, indent: string): string[] {
   const who = names(b.residentIds, byId) || 'Unassigned';
-  const out = [`${indent}${[b.label, b.room].filter((x) => x?.trim()).join(' ')}: ${who}${b.note ? ` (${b.note})` : ''}`];
+  const out = [`${indent}${orName(b)}: ${who}${b.note ? ` (${b.note})` : ''}`];
   for (const c of b.cases ?? []) if (c.trim()) out.push(`${indent}  ${c.trim()}`);
   return out;
 }
@@ -503,7 +537,8 @@ export function dutiesFor(
     else if (pager) out.push(`${svc} pager`);
     if (s.pagerBackupId === r.id) out.push(`${svc} pager backup`);
   }
-  for (const b of [...plan.clinic, ...plan.or]) if (b.residentIds.includes(r.id)) out.push(b.label || 'OR');
+  for (const b of plan.clinic) if (b.residentIds.includes(r.id)) out.push(b.label || 'clinic');
+  for (const b of plan.or) if (b.residentIds.includes(r.id)) out.push(orName(b));
   if (!why && r.continuity?.weekday === weekdayOf(dateIso)) out.push(`${r.continuity.half} continuity clinic`);
   if (plan.overnightId === r.id) out.push('overnight onc PRN');
   const note = plan.personNotes?.[r.id]?.trim();
@@ -550,10 +585,10 @@ function formatByPerson(
   }
 
   // ORs grouped by hospital heading.
-  const sites = [...new Set(plan.or.map((b) => b.site?.trim() || ''))];
+  const sites = [...new Set(plan.or.map(siteOf))];
   for (const site of sites) {
     lines.push('', `${site ? `${site} ` : ''}OR:`);
-    for (const b of plan.or.filter((x) => (x.site?.trim() || '') === site)) lines.push(...orBlockLines(b, byId, '  '));
+    for (const b of plan.or.filter((x) => siteOf(x) === site)) lines.push(...orBlockLines(b, byId, '  '));
   }
 
   const onc = serviceDay(plan, services[0]);
@@ -620,9 +655,7 @@ export function formatWeekEmail(
     if (conf) lines.push(`- Conference: ${conf}`);
     lines.push(`- OR Coverage${plan.or.length ? '' : ': None'}`);
     for (const b of plan.or) {
-      const att = b.label.replace(/\s*OR$/, '').trim();
-      const where = b.room ? `${b.room}${att ? ` (${att})` : ''}` : b.label;
-      lines.push(`   - ${where}: ${names(b.residentIds, byId) || 'Unassigned'}${b.note ? ` (${b.note})` : ''}`);
+      lines.push(`   - ${orName(b)}: ${names(b.residentIds, byId) || 'Unassigned'}${b.note ? ` (${b.note})` : ''}`);
       for (const c of b.cases ?? []) if (c.trim()) lines.push(`      - ${c.trim()}`);
     }
     for (const b of plan.clinic) lines.push(`- ${b.label}${/\bclinic\b/i.test(b.label) ? '' : ' clinic'}: ${names(b.residentIds, byId) || 'No resident/student'}${b.note ? ` (${b.note})` : ''}`);
@@ -677,7 +710,7 @@ export function suggestDay(
   for (const b of p.or) {
     if (b.residentIds.length) continue;
     const ids = suggestOrTeam(p, b.id, config, dateIso, pool, unavailability, tally);
-    if (ids.length) { b.residentIds = ids; filled.push(`${b.label || 'OR'}: ${ids.map(nameOf).join(', ')}`); }
+    if (ids.length) { b.residentIds = ids; filled.push(`${orName(b)}: ${ids.map(nameOf).join(', ')}`); }
   }
   for (const svc of pagerServicesOf(config)) {
     if (serviceDay(p, svc).pagerId) continue;
@@ -696,7 +729,7 @@ export function suggestDay(
     if (!room) continue;
     room.residentIds.push(st.id);
     placed.add(st.id);
-    filled.push(`${st.name} with ${room.label || 'OR'}`);
+    filled.push(`${st.name} with ${orName(room)}`);
   }
   return { plan: p, filled };
 }

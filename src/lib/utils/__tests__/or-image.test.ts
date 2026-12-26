@@ -77,6 +77,11 @@ assert.deepEqual(epic.map((c) => [c.room, c.time, c.surgeon, c.procedure, c.init
 ]);
 assert.equal(epic[1].state.procedure, 'check', 'a cut-off procedure is never shown as complete');
 
+// A short time ends well left of the "Time" heading, and its PM too; "l&D" is I&D.
+const short = [...put(18, 120, '1:15 PM').map((w) => ({ ...w })), ...at(120, { status: 'Scheduled', patient: 'Poe, Ann', mrn: '02345678', procedure: '1&D VULVAR ABSCESS', provider: 'Quill, Anna M, MD' }), ...at(134, { status: 'KFK OR 02', patient: '30 y.o. / F' })];
+const early = readCases(hers([...rows, ...short]), hers([...rows, ...short]))[2];
+assert.deepEqual([early.time, early.procedure], ['1:15 PM', 'I&D VULVAR ABSCESS']);
+
 // A surgeon one letter off is put right from her plans, to check; two who fit are left as read.
 const quil = hers(rows).map((w) => (w.text === 'Quill,' ? { ...w, text: 'Quil,' } : w));
 assert.deepEqual([readCases(quil, quil, ['Quill', 'Sage'])[0]].map((c) => [c.surgeon, c.state.surgeon]), [['Quill', 'check']]);

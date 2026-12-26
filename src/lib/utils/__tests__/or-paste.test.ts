@@ -32,8 +32,8 @@ for (const c of [...g, ...lines]) {
 assert.equal(scrubProcedure('Doe, Jane 45 yo F MRN 1234567 01/02/1980 TLH'), 'TLH');
 
 // Initials + MRN go into the email only when that day is switched on.
-const store = { tags: { '2027-01-05': { '07:30 TLH, BS, cystoscopy': 'JD 1234567' } }, include: { '2027-01-05': true } };
-const email = 'OR:\n  Quill OR KFK OR 02: Chief\n    07:30 TLH, BS, cystoscopy';
+const store = { tags: { '2027-01-05': { 'kfk or 2|07:30 TLH, BS, cystoscopy': 'JD 1234567' } }, include: { '2027-01-05': true } };
+const email = 'OR:\n  KFK OR 02 (Quill): Chief\n    07:30 TLH, BS, cystoscopy';
 assert.ok(withPhi(email, '2027-01-05', store).endsWith('07:30 TLH, BS, cystoscopy — JD 1234567'));
 assert.equal(withPhi(email, '2027-01-05', { ...store, include: {} }), email);
 // Cleared once the week is over; never in a backup.

@@ -53,7 +53,7 @@ async function main() {
   const payload = pr.requestPayload(onc, TUE, days);
   const sent = JSON.stringify(payload);
   for (const no of ['SECRET', '7654321', '5501', A, B, C]) assert.ok(!sent.includes(no), `never sent: ${no}`);
-  for (const yes of ['Alder', 'Birch', 'Zinnia OR', 'Yarrow clinic']) assert.ok(sent.includes(yes), yes);
+  for (const yes of ['Alder', 'Birch', 'Area E 4 (Zinnia)', 'Yarrow clinic']) assert.ok(sent.includes(yes), yes);
   const ref = (n: string) => payload.people.find((p) => p.name === n)!.id;
   const [a, b, c] = ['Alder', 'Birch', 'Cedar'].map(ref);
   assert.ok(payload.days.find((d) => d.date === THU)!.out.includes(c), 'out is sent without the reason');
@@ -86,9 +86,9 @@ async function main() {
   assert.deepEqual(d1.after.plan.clinic[0].residentIds, [A]);
   assert.equal(d1.after.plan.services!.Onc.pagerId, A);
   assert.deepEqual(d1.after.plan.or[0].cases, ['SECRETCASE TLH, BS'], 'cases untouched');
-  assert.ok(d1.now.some((l) => /Zinnia OR.*Birch, Cedar/.test(l)), d1.now.join('|'));
+  assert.ok(d1.now.some((l) => /\(Zinnia\).*Birch, Cedar/.test(l)), d1.now.join('|'));
   assert.ok(!d1.now.some((l) => /^Rounds/.test(l)), 'both rounding: that line stays as it was');
-  assert.ok(d1.was.some((l) => /Zinnia OR.*Alder, Cedar/.test(l)));
+  assert.ok(d1.was.some((l) => /\(Zinnia\).*Alder, Cedar/.test(l)));
   assert.ok(p1.did.some((x) => /Alder/.test(x) && /Birch/.test(x) && /Tuesday 1\/5/.test(x)), p1.did.join('|'));
   assert.ok(d1.check.some((x) => /Birch/.test(x) && /floor/i.test(x)), 'typed text still naming someone is pointed out');
 
@@ -100,7 +100,7 @@ async function main() {
 
   // ── move: off one place, on another; a pager has one holder ──
   const places = payload.days[0].places;
-  const orKey = places.find((p) => /Zinnia OR/.test(p.label))!.key;
+  const orKey = places.find((p) => /\(Zinnia\)/.test(p.label))!.key;
   const pagerKey = places.find((p) => /Pager/.test(p.label))!.key;
   const p3 = ok([{ type: 'place', date: TUE, person: c, place: orKey, on: false }, { type: 'place', date: TUE, person: c, place: pagerKey, on: true }]);
   assert.deepEqual(p3.days[0].after.plan.or[0].residentIds, [A]);

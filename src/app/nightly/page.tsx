@@ -138,7 +138,7 @@ export default function NightlyPlanPage() {
     : [];
   const weekendText = weekendCall?.lines.join('\n') ?? '';
   // Monday: whoever had Sunday call is post-call.
-  const postCallIds = useMemo(() => (dateIso ? sundayPostCall(master, dateIso, roster) : []), [master, dateIso, roster]);
+  const upBefore = useCallback((date: string) => sundayPostCall(master, date, roster), [master, roster]);
   const weekendInEmail = !!week?.header?.weekendCall && week.header.weekendCall === weekendText;
 
   // Shown only when the schedule has something she needs to know or do.
@@ -217,7 +217,7 @@ export default function NightlyPlanPage() {
 
   function addDays(days: DayCases[], withPatients: boolean) {
     if (!service || !days.length) return;
-    for (const d of days) applyOrCases(service, d.date, d.cases, { master, teams: rotationTeams, today: localToday(), withPatients });
+    for (const d of days) applyOrCases(service, d.date, d.cases, { master, teams: rotationTeams, today: localToday(), withPatients, replace: d.replace });
     setRoster(loadResidents());
     const show = days.some((d) => d.date === dateIso) ? dateIso : days[0].date;
     setDateIso(show);
@@ -385,7 +385,7 @@ export default function NightlyPlanPage() {
         weekendCallText={weekendText}
         standing={rotTeam?.standing}
         tonight={nextEmailDay(master, nextWorkday())}
-        postCallIds={postCallIds}
+        upBefore={upBefore}
         startWhole={startWhole}
         onAddDays={addDays}
       />

@@ -7,10 +7,10 @@ import { Button } from '@/components/ui/button';
 import { mondayOfIso } from '@/lib/utils/chief-emails';
 import { nextWorkday, type ScheduleResident } from '@/lib/utils/schedule-builder';
 import type { MasterSchedule } from '@/lib/utils/master-schedule';
-import { OrImagesReview } from '@/components/chief/OrImageReview';
+import { AlreadyThere, OrImagesReview } from '@/components/chief/OrImageReview';
 import { caseLine } from '@/lib/utils/or-paste';
 import {
-  applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, readPaste, type Paste,
+  applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, leftOver, readPaste, type Paste,
 } from '@/lib/utils/paste-box';
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import type { ChiefService } from '@/lib/utils/team-sync';
@@ -49,6 +49,7 @@ export function PastePreview({ text, today, roster, master, services, service: u
   const [pickedService, setPickedService] = useState<string | null>(null);
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   const [withPatients, setWithPatients] = useState(false);
+  const [replaceOn, setReplaceOn] = useState<Record<string, boolean>>({});
 
   const forced = services.find((s) => s.name === pickedService);
   const found = useMemo(
@@ -71,6 +72,8 @@ export function PastePreview({ text, today, roster, master, services, service: u
     );
   }
 
+  const others = paste.kind === 'or' ? leftOver(service.name, date, paste.cases) : [];
+  const dayKey = `${service.name}|${date}`;
   const replaced = paste.kind === 'service' ? daysReplaced(paste) : [];
 
   function add() {
@@ -81,7 +84,7 @@ export function PastePreview({ text, today, roster, master, services, service: u
       applyServiceWeek(paste.service.name, paste.week);
       toast.success(`Filled ${many(Object.keys(paste.week.days).length, 'day')} for ${paste.service.name}.`);
     } else if (paste.kind === 'or') {
-      applyOrCases(service, date, paste.cases, { master, teams: loadRotationTeams(), today, withPatients });
+      applyOrCases(service, date, paste.cases, { master, teams: loadRotationTeams(), today, withPatients, replace: others.length > 0 && replaceOn[dayKey] });
       toast.success(`Added ${many(paste.cases.length, 'case')} to ${day(date)}.`, { description: 'Check them against Epic.' });
     } else {
       applyAddresses(paste.addresses);
@@ -160,8 +163,10 @@ export function PastePreview({ text, today, roster, master, services, service: u
 
       {paste.kind === 'addresses' && <List items={Object.entries(paste.addresses).map(([n, a]) => `${n} · ${a}`)} />}
 
+      {others.length > 0 && <AlreadyThere key={dayKey} date={date} cases={others} value={replaceOn[dayKey]} onChange={(v) => setReplaceOn((cur) => ({ ...cur, [dayKey]: v }))} />}
+
       <div className="flex gap-2">
-        <Button size="sm" onClick={add}>{replaced.length ? 'Replace and add' : 'Add'}</Button>
+        <Button size="sm" onClick={add} disabled={others.length > 0 && replaceOn[dayKey] === undefined}>{replaced.length ? 'Replace and add' : 'Add'}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </section>
@@ -176,10 +181,10 @@ export function ImagePaste({ files, onFiles, today, master, services, service: u
   const [pickedService, setPickedService] = useState<string | null>(null);
   const service = services.find((s) => s.name === pickedService) ?? usual;
   return (
-    <section aria-label="Your screenshots" className="space-y-3 rounded-[22px] border border-primary/30 bg-card p-5 shadow-[var(--shadow-card)]">
+    <section aria-label="Your screenshots" className="space-y-3 lg:-mx-[calc((min(66rem,100vw-4rem)-42rem)/2)] rounded-[22px] border border-primary/30 bg-card p-5 shadow-[var(--shadow-card)]">
       <h2 className="text-[16px] font-bold">OR schedule from {files.length === 1 ? 'a screenshot' : `${files.length} screenshots`}</h2>
       <OrImagesReview
-        files={files} onFiles={onFiles} today={today} onCancel={onCancel}
+        files={files} onFiles={onFiles} today={today} onCancel={onCancel} leftOver={(date, cases) => leftOver(service.name, date, cases)}
         controls={
           <label className="flex items-center gap-2">For
             <select className={selectClass} value={service.name} onChange={(e) => setPickedService(e.target.value)}>
@@ -188,7 +193,7 @@ export function ImagePaste({ files, onFiles, today, master, services, service: u
           </label>
         }
         onAdd={(days, withPatients) => {
-          for (const d of days) applyOrCases(service, d.date, d.cases, { master, teams: loadRotationTeams(), today, withPatients });
+          for (const d of days) applyOrCases(service, d.date, d.cases, { master, teams: loadRotationTeams(), today, withPatients, replace: d.replace });
           onAdded(service, days.map((d) => d.date));
         }}
       />

@@ -1,0 +1,352 @@
+[
+ {
+  "name": "ROBOTIC ASSISTED TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGECTOMY, CYSTOSCOPY",
+  "service": "benign",
+  "weight": 5
+ },
+ {
+  "name": "HYSTERECTOMY, TOTAL, LAPAROSCOPIC, WITH SALPINGECTOMY",
+  "service": "benign",
+  "weight": 5
+ },
+ {
+  "name": "LAPAROSCOPIC TOTAL HYSTERECTOMY, BILATERAL SALPINGO-OOPHORECTOMY, CYSTOSCOPY",
+  "service": "benign",
+  "weight": 4
+ },
+ {
+  "name": "TLH/BSO/CYSTO",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "ROBOTIC HYSTERECTOMY, WITH LYSIS OF ADHESIONS AND EXCISION OF ENDOMETRIOSIS",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "HYSTERECTOMY, VAGINAL, WITH SALPINGECTOMY, UTEROSACRAL LIGAMENT SUSPENSION, CYSTOSCOPY",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "HYSTERECTOMY, TOTAL, ABDOMINAL, WITH BILATERAL SALPINGECTOMY",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "LAVH, BILATERAL SALPINGECTOMY",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "HYSTEROSCOPY, WITH DILATION AND CURETTAGE OF UTERUS",
+  "service": "benign",
+  "weight": 5
+ },
+ {
+  "name": "HYSTEROSCOPY, D&C, POLYPECTOMY",
+  "service": "benign",
+  "weight": 5
+ },
+ {
+  "name": "HYSTEROSCOPIC MYOMECTOMY WITH MYOSURE",
+  "service": "benign",
+  "weight": 4
+ },
+ {
+  "name": "HYSTEROSCOPY, WITH ENDOMETRIAL ABLATION",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "D&C, HYSTEROSCOPY, NOVASURE ABLATION",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "HYSTEROSCOPY, WITH LYSIS OF INTRAUTERINE ADHESIONS, ULTRASOUND GUIDANCE",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "DILATION AND CURETTAGE, UTERUS, SUCTION, WITH ULTRASOUND GUIDANCE",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "HYSTEROSCOPY, WITH REMOVAL OF INTRAUTERINE DEVICE",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "EUA, IUD INSERTION",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "LAPAROSCOPY, WITH OVARIAN CYSTECTOMY",
+  "service": "benign",
+  "weight": 5
+ },
+ {
+  "name": "LAPAROSCOPIC SALPINGO-OOPHORECTOMY, UNILATERAL OR BILATERAL",
+  "service": "benign",
+  "weight": 4
+ },
+ {
+  "name": "LAPAROSCOPY, DIAGNOSTIC, WITH CHROMOPERTUBATION",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "LAPAROSCOPY, WITH FULGURATION OR EXCISION OF ENDOMETRIOSIS",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "DIAGNOSTIC LAPAROSCOPY, POSSIBLE SALPINGECTOMY",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "LAPAROSCOPIC BILATERAL SALPINGECTOMY FOR STERILIZATION",
+  "service": "benign",
+  "weight": 4
+ },
+ {
+  "name": "SALPINGECTOMY, LAPAROSCOPIC",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "LAPAROSCOPY, WITH REMOVAL OF ECTOPIC PREGNANCY",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "ROBOTIC ASSISTED LAPAROSCOPIC MYOMECTOMY",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "MYOMECTOMY, ABDOMINAL",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "LAPAROTOMY, MYOMECTOMY, 5 OR MORE FIBROIDS, POSSIBLE HYSTERECTOMY",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "MYOMECTOMY, VAGINAL",
+  "service": "benign",
+  "weight": 1
+ },
+ {
+  "name": "SLING, MIDURETHRAL, WITH CYSTOSCOPY",
+  "service": "benign",
+  "weight": 4
+ },
+ {
+  "name": "ANTERIOR AND POSTERIOR COLPORRHAPHY",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "COLPORRHAPHY, ANTERIOR, WITH CYSTOSCOPY",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY, BSO, MIDURETHRAL SLING, CYSTOSCOPY",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "SACROSPINOUS LIGAMENT FIXATION, POSTERIOR REPAIR, PERINEORRHAPHY",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "COLPOCLEISIS, LEFORT, WITH PERINEORRHAPHY AND CYSTOSCOPY",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "CYSTOSCOPY, WITH BOTOX INJECTION",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "CYSTOSCOPY, WITH PERIURETHRAL BULKING AGENT INJECTION",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "SACRAL NEUROMODULATION, STAGE 2",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "REVISION OR REMOVAL OF VAGINAL MESH",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "REPAIR, FISTULA, VESICOVAGINAL, VAGINAL APPROACH",
+  "service": "benign",
+  "weight": 1
+ },
+ {
+  "name": "CYSTOSCOPY, WITH STENT PLACEMENT",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "ROBOTIC TOTAL HYSTERECTOMY, BSO, SENTINEL LYMPH NODE MAPPING AND BIOPSY",
+  "service": "onc",
+  "weight": 5
+ },
+ {
+  "name": "HYSTERECTOMY, LAPAROSCOPIC, WITH STAGING",
+  "service": "onc",
+  "weight": 4
+ },
+ {
+  "name": "LAPAROTOMY, EXPLORATORY, TUMOR DEBULKING",
+  "service": "onc",
+  "weight": 4
+ },
+ {
+  "name": "EXPLORATORY LAPAROTOMY, TAH, BSO, OMENTECTOMY, DEBULKING, POSSIBLE BOWEL RESECTION",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "DIAGNOSTIC LAPAROSCOPY, POSSIBLE EXPLORATORY LAPAROTOMY, POSSIBLE DEBULKING",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "INTERVAL DEBULKING WITH HIPEC",
+  "service": "onc",
+  "weight": 2
+ },
+ {
+  "name": "EX LAP, BSO, OMENTECTOMY, STAGING",
+  "service": "onc",
+  "weight": 2
+ },
+ {
+  "name": "HYSTERECTOMY, RADICAL, WITH BILATERAL PELVIC LYMPHADENECTOMY",
+  "service": "onc",
+  "weight": 2
+ },
+ {
+  "name": "LAPAROSCOPY, WITH PELVIC AND PARA-AORTIC LYMPH NODE DISSECTION",
+  "service": "onc",
+  "weight": 2
+ },
+ {
+  "name": "OOPHORECTOMY, LAPAROSCOPIC, WITH FROZEN SECTION, POSSIBLE STAGING",
+  "service": "onc",
+  "weight": 2
+ },
+ {
+  "name": "PELVIC EXENTERATION",
+  "service": "onc",
+  "weight": 1
+ },
+ {
+  "name": "TRACHELECTOMY, RADICAL",
+  "service": "onc",
+  "weight": 1
+ },
+ {
+  "name": "VULVECTOMY, PARTIAL",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "VULVECTOMY, RADICAL, WITH INGUINOFEMORAL SENTINEL LYMPH NODE BIOPSY",
+  "service": "onc",
+  "weight": 2
+ },
+ {
+  "name": "WIDE LOCAL EXCISION, VULVA",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "LASER ABLATION, VULVA, VAGINA",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "BIOPSY, VULVA",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "EXCISION OR MARSUPIALIZATION, BARTHOLIN GLAND CYST",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "LOOP ELECTROSURGICAL EXCISION PROCEDURE (LEEP), CERVIX",
+  "service": "benign",
+  "weight": 4
+ },
+ {
+  "name": "CONIZATION, CERVIX, COLD KNIFE, WITH ENDOCERVICAL CURETTAGE",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "CERCLAGE, CERVIX, VAGINAL",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "TRACHELECTOMY, VAGINAL",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "EXAM UNDER ANESTHESIA",
+  "service": "benign",
+  "weight": 4
+ },
+ {
+  "name": "EUA, CERVICAL BIOPSY, CYSTOSCOPY, PROCTOSCOPY",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "INSERTION, TANDEM AND OVOIDS, FOR BRACHYTHERAPY",
+  "service": "onc",
+  "weight": 2
+ },
+ {
+  "name": "INSERTION, PORT-A-CATH, INTRAPERITONEAL",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "HYMENECTOMY",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "RESECTION, VAGINAL SEPTUM",
+  "service": "benign",
+  "weight": 2
+ },
+ {
+  "name": "I&D VULVAR ABSCESS",
+  "service": "benign",
+  "weight": 2
+ }
+]

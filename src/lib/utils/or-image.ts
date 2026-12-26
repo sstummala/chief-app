@@ -33,6 +33,9 @@ export interface CaseDraft extends Record<CaseField, string> {
   state: Record<CaseField, FieldState>;
   /** Epic cut the procedure off with "…". */
   cut?: boolean;
+  /** Where the procedure ends on the picture, and whether it runs over more lines than one. */
+  procedureEnd?: number;
+  procedureWraps?: boolean;
   /** The status says the case is canceled. */
   canceled?: boolean;
   /** Where it is on the picture: top and bottom, in pixels. Null for one she adds. */
@@ -53,9 +56,16 @@ const letters = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const median = (n: number[]) => [...n].sort((a, b) => a - b)[Math.floor(n.length / 2)] ?? 0;
 
 /** Grid lines come out as bars and dashes. */
+/** "1&D" and "l&D" are always "I&D": both readers take that I for a 1. */
+const fixLetters = (s: string) => s.replace(/^[1l|](?=&[DE]\b)/, 'I');
+
 function tidy(words: ImageWord[]): ImageWord[] {
+  // A "…" that stands apart still says the word before it is cut off.
+  const dots = words.filter((w) => /^(\.{2,}|…)$/.test(w.text.trim()));
+  const cut = new Set(dots.map((d) => words.filter((w) => w !== d && w.x1 <= d.x0 + 2 && w.y0 < d.y1 && w.y1 + (w.y1 - w.y0) * 0.3 > d.y0 && d.x0 - w.x1 < (w.y1 - w.y0) * 2).sort((a, b) => b.x1 - a.x1)[0]));
   return words
-    .map((w) => ({ ...w, text: w.text.replace(/^[|¦\[\]{}_~—]+|[|¦\[\]{}_~—]+$/g, '') }))
+    .map((w) => (cut.has(w) && !/(\.{2,}|…)$/.test(w.text) ? { ...w, text: `${w.text}…` } : w))
+    .map((w) => ({ ...w, text: fixLetters(w.text).replace(/^[|¦\[\]{}_~—]+|[|¦\[\]{}_~—]+$/g, '') }))
     .filter((w) => /[A-Za-z0-9&]/.test(w.text));
 }
 
@@ -152,9 +162,12 @@ const hasTime = (words: ImageWord[]) => TIME.test(fixDigits(textOf(words)).repla
 function intoColumns(words: ImageWord[], columns: Heading[], height: number): ImageWord[][] {
   const cells = columns.map(() => [] as ImageWord[]);
   const time = columns.findIndex((h) => h.column === 'time');
+  // "1:15 PM" is so short that all of it can end left of the heading: the time goes where its AM or PM goes.
+  const half = (w: ImageWord) => /^[AP]\.?M\.?$/i.test(words[words.indexOf(w) + 1]?.text ?? '') && words[words.indexOf(w) + 1].x0 - w.x1 < height;
   for (const w of words) {
     let at = Math.max(0, columns.findLastIndex((h) => h.x0 <= w.x0 + height * 0.7));
-    if (at === time - 1 && TIME.test(fixDigits(w.text)) && columns[time].x0 - w.x1 < height * 1.5) at = time;
+    // Its "AM" can end left of the heading too.
+    if (at === time - 1 && (TIME.test(fixDigits(w.text)) || /^[AP]\.?M\.?$/i.test(w.text)) && columns[time].x0 - w.x1 < height * (half(w) ? 4.5 : 1.5)) at = time;
     cells[at].push(w);
   }
   return cells;
@@ -209,9 +222,10 @@ function secondReading(words: ImageWord[], second: ImageWord[]): string {
   })).map((w) => w.text).join(''));
 }
 
-/** The start time. "7:30 AN" is a clipped "AM". */
+/** The start time. "7:30 AN" is a clipped "AM", and "100 PM" lost its colon. */
 function timeOf(text: string): string | undefined {
-  const t = fixDigits(text).replace(/(\d:\d\d)\s*([AP])[A-Z]?(?![A-Za-z])/i, '$1 $2M');
+  const t = fixDigits(text).replace(/(\d:\d\d)\s*([AP])[A-Z]?(?![A-Za-z])/i, '$1 $2M')
+    .replace(/(?<![\d:.])(1[0-2]|[1-9])[.;,\s]?([0-5]\d)\s*([AP])M\b/i, '$1:$2 $3M');
   return t.match(TIME)?.[1];
 }
 
@@ -371,7 +385,11 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       c.state.procedure = proc.state;
       // The notes sometimes say what the procedure column cuts off or leaves out.
       const CUT = /\s*(?:\.{2,}|…)\W*$/;
-      c.cut = CUT.test(c.procedure);
+      const words = cell('procedure');
+      c.procedureEnd = Math.max(0, ...words.map((w) => w.x1));
+      c.procedureWraps = words.some((w) => w.y0 > words[0].y1);
+      // "CONIZATION," or "… WITH": more was meant to follow.
+      c.cut = CUT.test(c.procedure) || /(,|\b(?:WITH|AND|OF))$/i.test(textOf(words).trim());
       if (c.cut || !PROCEDURE_HINT.test(c.procedure)) {
         const notes = procedureText(cell('notes'), other).value;
         const same = letters(c.procedure.replace(CUT, ''));
@@ -391,7 +409,10 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       };
       // Two patients in one row: two cases ran together.
       if ((textOf(cell('patient')).match(/,/g) ?? []).length > 1 && c.procedure) c.state.procedure = 'check';
-      from.initials = cell('patient').filter((w) => /[A-Za-z]/.test(w.text));
+      // Only the name counts for how well it was read, not the age under it.
+      const named = cell('patient').filter((w) => /[A-Za-z]/.test(w.text));
+      const comma = named.findIndex((w) => /[,.;]$/.test(w.text));
+      from.initials = comma < 0 ? named : named.slice(0, comma + 2);
       from.surgeon = cell('surgeon').filter((w) => letters(w.text) && letters(read.surgeon ?? '').includes(letters(w.text)));
       from.mrn = mrn;
       from.time = cell('time');
@@ -424,7 +445,9 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       const value = read[k];
       if (!value) continue;
       const ws = from[k] ?? [];
-      const agrees = ws.length > 0 && secondReading(ws, other) === letters(textOf(ws));
+      // "l:00 PM" and "1:00 PM" are one reading of a time.
+      const alike = (s: string) => (k === 'time' ? letters(s).replace(/[IL]/g, '1').replace(/O/g, '0') : letters(s));
+      const agrees = ws.length > 0 && alike(secondReading(ws, other)) === alike(textOf(ws));
       const confidence = ws.length ? Math.min(...ws.filter((w) => letters(w.text)).map((w) => w.confidence)) : k === 'initials' ? 0 : SURE;
       if ((k === 'mrn' || k === 'time') && !agrees) { c.state[k] = 'unread'; continue; }
       if (ws.length && confidence < GUESS && !agrees) continue;
@@ -454,7 +477,17 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
   // "1:45" among "9:40 AM" and "12:30 PM" lost its half of the day, and so did "1:45" anywhere: nobody starts a case then.
   const halves = out.some((c) => /[AP]M$/i.test(c.time));
   for (const c of out) if (/^\d+:\d+$/.test(c.time) && (halves || parseInt(c.time) < 6)) c.state.time = 'check';
-  return withGaps(oddSurgeons(oddRooms(out)), roomLines, height);
+  return withGaps(oddSurgeons(oddRooms(atTheEdge(out, height))), roomLines, height);
+}
+
+/**
+ * Where Epic cut some names, one that also runs to the edge of the column may
+ * have been cut without the reader seeing the "…".
+ */
+function atTheEdge(cases: CaseDraft[], height: number): CaseDraft[] {
+  const edge = Math.max(0, ...cases.filter((c) => c.cut).map((c) => c.procedureEnd ?? 0));
+  return cases.map((c) => (edge && !c.cut && !c.procedureWraps && (c.procedureEnd ?? 0) > edge - height * 2.2
+    ? { ...c, cut: true, state: { ...c.state, procedure: 'check' as const } } : c));
 }
 
 /** "KEK OR 05" among several "KFK" rooms is more likely misread than a real room. */
