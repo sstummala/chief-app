@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { copyText } from '@/lib/copy';
 import {
   BookOpen, CalendarPlus, CalendarSync, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Mail,
   MoreHorizontal, Plus, Undo2, X, Sunset,
@@ -12,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { addResident, loadAllConfigs, loadAllWeeks, loadResidents, nextWorkday } from '@/lib/utils/schedule-builder';
+import { addResident, loadAllConfigs, loadAllWeeks, loadResidents, localToday, nextWorkday } from '@/lib/utils/schedule-builder';
 import {
   holidayCall, loadCallSwaps, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, saveCallSwaps, saveMasterSchedule, sameName, teamOn, type CallSwap,
 } from '@/lib/utils/master-schedule';
@@ -42,11 +43,6 @@ import { buildWeek, loadTodoDone, saveTodoDone, upcoming, weekAhead, type TodoDo
 import { firstNameFrom, greetingFor, splitWeek, summaryLine, todayNote } from '@/lib/utils/home';
 import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
 import { isListStep, listLinkFor, loadCaseConferenceUrl } from '@/lib/utils/case-conference-link';
-
-function todayIso(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 const addDaysIso = (iso: string, n: number) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
@@ -95,8 +91,7 @@ function Row({ item, today, onToggle, onDelete, listHref }: { item: TodoItem; to
   const soon = !item.done && !overdue && item.due <= addDaysIso(today, 1);
   async function copy() {
     if (!item.email) return;
-    await navigator.clipboard.writeText(item.email.body);
-    toast.success('Copied. Paste it into Outlook.');
+    await copyText(item.email.body);
   }
   return (
     <li className="flex items-start gap-3 py-3.5">
@@ -104,8 +99,8 @@ function Row({ item, today, onToggle, onDelete, listHref }: { item: TodoItem; to
         onClick={onToggle}
         aria-label={item.done ? 'Mark not done' : 'Mark done'}
         className={cn(
-          'mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 transition-colors',
-          item.done ? 'chief-pop text-white' : 'border-[var(--color-border-strong)] hover:border-primary',
+          'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
+          item.done ? 'chief-pop text-background' : 'border-[var(--color-border-strong)] hover:border-primary',
         )}
         style={item.done ? { background: 'var(--ok)', borderColor: 'var(--ok)' } : undefined}
       >
@@ -193,7 +188,7 @@ function SetupStep({ n, done, title, children }: { n: number; done: boolean; tit
 
 function readInput(): WeekInput {
   return {
-    today: todayIso(),
+    today: localToday(),
     myName: loadMyName(),
     master: loadMasterSchedule(),
     weeks: Object.values(loadAllWeeks()),
@@ -250,7 +245,7 @@ export default function ThisWeekPage() {
     setShowAhead(new Date().getDay() === 0);
     setCcUrl(loadCaseConferenceUrl());
     // First run: pull in the coordinator's conference email kept on this Mac.
-    loadSeedConferencesIfEmpty(todayIso()).then((n) => {
+    loadSeedConferencesIfEmpty(localToday()).then((n) => {
       if (n > 0) setInput((cur) => (cur ? { ...cur, conferences: loadConferences() } : cur));
     });
     // The call and coverage calendars, then again whenever she comes back (at most every ten minutes).
@@ -289,7 +284,7 @@ export default function ThisWeekPage() {
     return service ? draftNight(service, nextEmailDay(input.master, nextWorkday()), input.master, loadRotationTeams()) : null;
   }, [input]);
   const bal = useMemo(() => (input ? balance(input.master, input.conferences) : { rows: [], flags: [] }), [input]);
-  const preview = useMemo(() => (pasted.trim() ? parseAssignmentEmail(pasted, todayIso()) : []), [pasted]);
+  const preview = useMemo(() => (pasted.trim() ? parseAssignmentEmail(pasted, localToday()) : []), [pasted]);
   if (!input || !week) return null;
 
   const { today: todayItems, thisWeek } = splitWeek(week.now, input.today);
@@ -439,8 +434,7 @@ export default function ThisWeekPage() {
 
   async function copyAhead() {
     if (!ahead) return;
-    await navigator.clipboard.writeText(ahead.text);
-    toast.success('Copied.');
+    await copyText(ahead.text, 'Copied.');
   }
 
   function hideSetup() {
@@ -529,20 +523,6 @@ export default function ThisWeekPage() {
         ))}
       </div>
 
-      {/* Sunday preview */}
-      {ahead && (
-        <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-5 dark:border-amber-900 dark:bg-amber-950/20">
-          <div className="flex items-start justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-semibold"><Sunset className="h-5 w-5 text-amber-600" />The week ahead</h2>
-            <div className="flex gap-1">
-              <Button size="sm" variant="outline" className="bg-card" onClick={copyAhead}><Copy className="h-3.5 w-3.5" />Copy</Button>
-              <Button size="icon-sm" variant="ghost" onClick={() => setShowAhead(false)} aria-label="Close"><X className="h-4 w-4" /></Button>
-            </div>
-          </div>
-          <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">{ahead.text}</pre>
-        </section>
-      )}
-
       {/* The program's call and coverage calendars: opened from the menu, or by itself when a read fails. */}
       {(showCalendar || calendar?.problem) && calendar && (
         <CalendarLink
@@ -573,7 +553,7 @@ export default function ThisWeekPage() {
           <ol className="space-y-4">
             <SetupStep n={1} done={steps[0]} title="Your name as it reads on the master schedule">
               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); saveName(); }}>
-                <Input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} placeholder="e.g. Tummala" className="max-w-56 bg-card" />
+                <Input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} placeholder="Last name" className="max-w-56 bg-card" />
                 <Button type="submit" size="sm" disabled={!nameDraft.trim()}>Save</Button>
               </form>
             </SetupStep>
@@ -638,6 +618,20 @@ export default function ThisWeekPage() {
             />
           )}
         </Section>
+      )}
+
+      {/* Sunday preview */}
+      {ahead && (
+        <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-5 dark:border-amber-900 dark:bg-amber-950/20">
+          <div className="flex items-start justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-semibold"><Sunset className="h-5 w-5 text-amber-600" />The week ahead</h2>
+            <div className="flex gap-1">
+              <Button size="sm" variant="outline" className="bg-card" onClick={copyAhead}><Copy className="h-3.5 w-3.5" />Copy</Button>
+              <Button size="icon-sm" variant="ghost" onClick={() => setShowAhead(false)} aria-label="Close"><X className="h-4 w-4" /></Button>
+            </div>
+          </div>
+          <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">{ahead.text}</pre>
+        </section>
       )}
 
       <Section emoji="☀️" title="Today" count={restToday.filter((i) => !i.done).length} note={todayNote(restToday, input.today)} delay={120}>

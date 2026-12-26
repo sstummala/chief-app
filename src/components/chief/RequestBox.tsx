@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { copyText } from '@/lib/copy';
 import { AlertTriangle, Check, Copy, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -118,8 +119,7 @@ export function RequestBox({ service, today, master, onSaved }: {
 function DayChange({ day, saved, today }: { day: DayPreview; saved: boolean; today: string }) {
   const body = withPhi(day.after.body, day.dateIso, loadOrPhi(today));
   async function copy() {
-    await navigator.clipboard.writeText(body);
-    toast.success('Copied. Paste it into Outlook.');
+    await copyText(body);
   }
   return (
     <div className="space-y-2 border-t border-border pt-3 text-[13.5px]">

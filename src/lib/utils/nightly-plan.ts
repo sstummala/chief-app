@@ -65,10 +65,34 @@ export function blockService(block: AssignmentBlock, config: Pick<RotationSchedu
   return block.service || servicesOf(config)[0];
 }
 
+/** Nobody and nothing is assigned yet. A day can be empty and still hold a line she typed: `hasTypedText`. */
 export function isEmptyPlan(p: DayPlan): boolean {
   const svc = Object.values(p.services ?? {});
   return p.or.length === 0 && p.clinic.length === 0 && !p.overnightId && !p.roundingAttending
     && svc.every((s) => !s.pagerId && !s.attending && !s.time && !(s.teamIds?.length));
+}
+
+const TEXT_LINES = ['conference', 'roundsNote', 'preRounding', 'floorConsults', 'extraNote'] as const;
+const SERVICE_TEXT = ['census', 'location', 'pagerNote'] as const;
+
+/** Did she type a line on this day (conference, a note, the census …)? */
+export function hasTypedText(p: DayPlan): boolean {
+  return TEXT_LINES.some((k) => p[k]?.trim())
+    || Object.values(p.personNotes ?? {}).some((n) => n.trim())
+    || Object.values(p.services ?? {}).some((s) => SERVICE_TEXT.some((k) => s[k]?.trim()));
+}
+
+/** A day the app filled in, with every line she had already typed kept as she wrote it. */
+export function keepTyped(filled: DayPlan, typed: DayPlan): DayPlan {
+  if (!hasTypedText(typed)) return filled;
+  const out: DayPlan = { ...filled };
+  for (const k of TEXT_LINES) if (typed[k]?.trim()) out[k] = typed[k];
+  if (typed.personNotes) out.personNotes = { ...(filled.personNotes ?? {}), ...typed.personNotes };
+  for (const [svc, s] of Object.entries(typed.services ?? {})) {
+    const own = Object.fromEntries(SERVICE_TEXT.filter((k) => s[k]?.trim()).map((k) => [k, s[k]]));
+    if (Object.keys(own).length) out.services = { ...(out.services ?? {}), [svc]: { ...(out.services?.[svc] ?? {}), ...own } };
+  }
+  return out;
 }
 
 // ── Who is doing what ────────────────────────────────────────────────────────
@@ -306,7 +330,17 @@ export function checkDay(
     const why = holder && unavailableReason(holder, dateIso, unavailability);
     if (holder && why) checks.push({ level: 'warn', text: `${holder.name} holds the ${svc} pager but is ${why}.` });
     if (holder && postCallIds.includes(holder.id)) checks.push({ level: 'warn', text: `${holder.name} holds the ${svc} pager but is post-call today.` });
+    const backup = s.pagerBackupId ? byId.get(s.pagerBackupId) : undefined;
+    const backupWhy = backup && unavailableReason(backup, dateIso, unavailability);
+    if (backup && backupWhy) checks.push({ level: 'warn', text: `${backup.name} is ${svc} pager backup but is ${backupWhy}.` });
+    for (const r of people(s.teamIds ?? [])) {
+      const gone = unavailableReason(r, dateIso, unavailability);
+      if (gone && !placements.has(r.id)) checks.push({ level: 'warn', text: `${r.name} is rounding on ${svc} but is ${gone}.` });
+    }
   }
+  const overnight = plan.overnightId ? byId.get(plan.overnightId) : undefined;
+  const overnightWhy = overnight && unavailableReason(overnight, dateIso, unavailability);
+  if (overnight && overnightWhy) checks.push({ level: 'warn', text: `${overnight.name} is on overnight onc PRN but is ${overnightWhy}.` });
 
   // Continuity clinic and days off print by themselves (standingNotes / dutiesFor).
 
@@ -349,17 +383,20 @@ function callLines(dateIso: string, header: WeekHeader, overnightName?: string):
     if (row.label.trim() && who) out.push(`${row.label.trim()} on call: ${who}`);
   }
   if (overnightName) out.push(`Overnight onc PRN: ${overnightName}`);
-  if (header.nights?.trim()) out.push(`Gyn Nights: ${header.nights.trim()}`);
+  const nights = header.nights?.replace(/^\s*gyn nights\s*:\s*/i, '').trim();
+  if (nights) out.push(`Gyn Nights: ${nights}`);
   if (header.vacation?.trim()) out.push(`Coverage: ${header.vacation.trim()}`);
   if (weekday === 5 && header.weekendCall?.trim()) out.push('', 'Weekend call:', header.weekendCall.trim());
   return out;
 }
 
 /** Each person's repeating half day or day off that falls on this date: "Ross PM continuity clinic", "Heath off". */
-export function standingNotes(residents: ScheduleResident[], dateIso: string, plan: DayPlan): string[] {
+export function standingNotes(residents: ScheduleResident[], dateIso: string, plan: DayPlan, unavailability: UnavailabilityStore = {}): string[] {
   const weekday = weekdayOf(dateIso);
+  const away = unavailableResidentIdsOn(unavailability, dateIso);
   const out: string[] = [];
   for (const r of residents) {
+    if (away.has(r.id)) continue; // someone who is out has no clinic that day
     const last = r.name.trim().split(/\s+/).pop() ?? r.name;
     const listed = (t?: string) => !!t && t.toLowerCase().includes(last.toLowerCase());
     if (r.continuity?.weekday === weekday && !listed(plan.extraNote) && !listed(plan.personNotes?.[r.id])) out.push(`${r.name} ${r.continuity.half} continuity clinic`);
@@ -389,7 +426,7 @@ export function formatNightEmail(
 ): string {
   return config.emailStyle === 'by-person'
     ? formatByPerson(plan, config, dateIso, residents, header, unavailability)
-    : formatSections(plan, config, dateIso, residents, header);
+    : formatSections(plan, config, dateIso, residents, header, unavailability);
 }
 
 /** UUMC GynOnc / Beeper layout. */
@@ -399,6 +436,7 @@ function formatSections(
   dateIso: string,
   residents: ScheduleResident[],
   header: WeekHeader,
+  unavailability: UnavailabilityStore,
 ): string {
   const byId = new Map(residents.map((r) => [r.id, r]));
   const services = servicesOf(config);
@@ -435,7 +473,7 @@ function formatSections(
   const notes = Object.entries(plan.personNotes ?? {}).filter(([id, n]) => byId.has(id) && n.trim());
   if (notes.length > 0) lines.push('', ...notes.map(([id, n]) => `${byId.get(id)!.name}: ${n.trim()}`));
 
-  const standing = standingNotes(residents, dateIso, plan);
+  const standing = standingNotes(residents, dateIso, plan, unavailability);
   if (standing.length > 0) lines.push('', ...standing);
 
   const call = callLines(dateIso, header);
@@ -466,7 +504,7 @@ export function dutiesFor(
     if (s.pagerBackupId === r.id) out.push(`${svc} pager backup`);
   }
   for (const b of [...plan.clinic, ...plan.or]) if (b.residentIds.includes(r.id)) out.push(b.label || 'OR');
-  if (r.continuity?.weekday === weekdayOf(dateIso)) out.push(`${r.continuity.half} continuity clinic`);
+  if (!why && r.continuity?.weekday === weekdayOf(dateIso)) out.push(`${r.continuity.half} continuity clinic`);
   if (plan.overnightId === r.id) out.push('overnight onc PRN');
   const note = plan.personNotes?.[r.id]?.trim();
   if (note) out.push(note);
@@ -546,6 +584,7 @@ export function formatWeekEmail(
   weekdays: string[],
   residents: ScheduleResident[],
   header: WeekHeader = {},
+  unavailability: UnavailabilityStore = {},
 ): string {
   const byId = new Map(residents.map((r) => [r.id, r]));
   const services = servicesOf(config);
@@ -568,7 +607,7 @@ export function formatWeekEmail(
   if (team.length) out.push('', 'Team', ...team);
   for (const date of weekdays) {
     const plan = dayPlans[date];
-    if (!plan || isEmptyPlan(plan)) continue;
+    if (!plan || (isEmptyPlan(plan) && !hasTypedText(plan))) continue;
     const [, m, d] = date.split('-');
     const long = new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
     const lines: string[] = ['', `${long}, ${Number(m)}/${Number(d)}`];
@@ -586,11 +625,11 @@ export function formatWeekEmail(
       lines.push(`   - ${where}: ${names(b.residentIds, byId) || 'Unassigned'}${b.note ? ` (${b.note})` : ''}`);
       for (const c of b.cases ?? []) if (c.trim()) lines.push(`      - ${c.trim()}`);
     }
-    for (const b of plan.clinic) lines.push(`- ${b.label} clinic: ${names(b.residentIds, byId) || 'No resident/student'}${b.note ? ` (${b.note})` : ''}`);
+    for (const b of plan.clinic) lines.push(`- ${b.label}${/\bclinic\b/i.test(b.label) ? '' : ' clinic'}: ${names(b.residentIds, byId) || 'No resident/student'}${b.note ? ` (${b.note})` : ''}`);
     for (const svc of pagers) lines.push(`- Pager${pagers.length > 1 ? ` (${svc})` : ''}: ${pagerLine(serviceDay(plan, svc), byId)}`);
     if (plan.floorConsults?.trim()) lines.push(`- Floor/consults: ${plan.floorConsults.trim()}`);
     if (plan.extraNote?.trim()) lines.push(...plan.extraNote.split(';').map((n) => n.trim()).filter(Boolean).map((n) => `- ${n}`));
-    lines.push(...standingNotes(residents, date, plan).map((n) => `- ${n}`));
+    lines.push(...standingNotes(residents, date, plan, unavailability).map((n) => `- ${n}`));
     out.push(...lines);
   }
   if (header.weekendCall?.trim()) out.push('', 'Weekend team', header.weekendCall.trim());

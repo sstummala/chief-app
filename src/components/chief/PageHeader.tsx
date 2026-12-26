@@ -40,8 +40,8 @@ export function PageHeader({
 }) {
   return (
     <header className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
           {back && (
             <Link href={back.href} className="mb-1 inline-flex items-center gap-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground">
               <ChevronLeft className="h-3 w-3" />{back.label}

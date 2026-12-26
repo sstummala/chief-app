@@ -31,7 +31,8 @@ export function myBlocks(master: MasterSchedule | null, myName: string): MyBlock
   master.weeks.forEach((week, i) => {
     const rot = (me.rotations[i] ?? '').trim();
     const last = out[out.length - 1];
-    if (rot && last && last.rotation === rot && last.end === addDays(week, -1)) last.end = addDays(week, 6);
+    // "ONC" one week and "Onc" the next is one block.
+    if (rot && last && last.rotation.toLowerCase() === rot.toLowerCase() && last.end === addDays(week, -1)) last.end = addDays(week, 6);
     else if (rot) out.push({ rotation: rot, start: week, end: addDays(week, 6) });
   });
   return out;
@@ -66,13 +67,13 @@ function splitNames(text: string | undefined): string[] {
 /** Attendings named in the saved plans between two dates, in first-seen order. */
 export function attendingsIn(weeks: WeekSchedule[], from: string, to: string): string[] {
   const out: string[] = [];
-  const add = (n: string) => { if (n && !/^(tbd|none|n\/a)$/i.test(n) && !out.some((x) => sameName(x, n))) out.push(n); };
+  const add = (n: string) => { if (n && !/^(tbd|none|n\/a|or)$/i.test(n) && !out.some((x) => sameName(x, n))) out.push(n); };
   const items = plansIn(weeks, from, to).sort((a, b) => a.date.localeCompare(b.date));
   for (const { plan } of items) {
     splitNames(plan.roundingAttending).forEach(add);
     for (const s of Object.values(plan.services ?? {})) splitNames(s.attending).forEach(add);
     // OR blocks are labelled "<Attending> OR"
-    for (const b of plan.or) splitNames(b.label.replace(/\s+OR\b.*$/i, '')).forEach(add);
+    for (const b of plan.or) splitNames(b.label.replace(/(^|\s+)OR\b.*$/i, '')).forEach(add);
   }
   for (const w of weeks) {
     if (!w.dayPlans || !Object.keys(w.dayPlans).some((d) => d >= from && d <= to)) continue;

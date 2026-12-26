@@ -14,7 +14,7 @@
  * The team list with phone numbers is skipped: phone numbers are never kept.
  * Case lines are procedures only, as the team writes them.
  */
-import { sameName } from './master-schedule';
+import { bestMatch } from './master-schedule';
 import { emptyDayPlan, type AssignmentBlock, type DayPlan, type ScheduleResident, type WeekHeader } from './schedule-builder';
 import { addressesIn, type AddressBook } from './outlook';
 
@@ -24,6 +24,8 @@ export interface ServiceEmailWeek {
   /** date → plan */
   days: Record<string, DayPlan>;
   addresses: AddressBook;
+  /** The email gave no dates, so next week was assumed: say so. */
+  weekAssumed?: true;
   /** Names in the email not found in the roster. */
   unmatched: string[];
 }
@@ -89,16 +91,18 @@ function clean(line: string): string {
   return line.replace(/^[\s*•·-]+/, '').replace(/\s+/g, ' ').trim();
 }
 
+const lastNameOf = (r: ScheduleResident) => r.name.split(/\s+/).pop() ?? r.name;
+
 function findPerson(name: string, roster: ScheduleResident[]): ScheduleResident | undefined {
   const last = name.trim().split(/\s+/).pop() ?? '';
   if (!last || /^(none|uncovered|coverage|tbd|home)$/i.test(last)) return undefined;
-  return roster.find((r) => sameName(r.name.split(/\s+/).pop() ?? r.name, last));
+  return bestMatch(roster, last, lastNameOf);
 }
 
 /** "Orantes AM > Sato PM", "Stukenberg/Hague", "Hague (with Stukenberg back up)" → roster ids (first named first), plus names not found. */
 function peopleIn(text: string, roster: ScheduleResident[], unmatched: Set<string>): string[] {
   const ids: string[] = [];
-  const words = text.replace(/[()]/g, ' ').split(/[\s\/>,&|-]+/).filter((w) => /^[A-Z][A-Za-z'’]+$/.test(w) && !/^(AM|PM|IMED|IMC|LDS|OR|MFM)$/.test(w));
+  const words = text.replace(/[()]/g, ' ').split(/[\s\/>,&|–]+/).filter((w) => /^[A-Z][A-Za-z'’-]+$/.test(w) && !/^(AM|PM|IMED|IMC|LDS|OR|MFM)$/.test(w));
   for (const w of words) {
     const r = findPerson(w, roster);
     if (r) { if (!ids.includes(r.id)) ids.push(r.id); }
@@ -142,7 +146,7 @@ function namesIn(text: string, roster: ScheduleResident[], unmatched: Set<string
     const tokens = chunk.trim().split(/\s+/).filter((w) => /^[A-Z][A-Za-z'’-]+$/.test(w) && !NOT_NAMES.test(w));
     const w = tokens[0];
     if (!w) continue;
-    const r = roster.find((x) => sameName(x.name.split(/\s+/).pop() ?? x.name, w) || sameName(x.name, tokens.join(' ')));
+    const r = bestMatch(roster, tokens.join(' '), (x) => x.name) ?? bestMatch(roster, w, lastNameOf);
     if (r) { if (!ids.includes(r.id)) ids.push(r.id); } else unmatched.add(w);
   }
   return ids;
@@ -156,10 +160,12 @@ export function parseDayListEmail(text: string, roster: ScheduleResident[], serv
 
   // Week: a dated heading wins; else the subject's "8/24-8/30"; else next Monday.
   let monday = '';
+  let weekAssumed = false;
   const dated = lines.map((l) => l.match(FULL_DAY)).find((m) => m && m[2]);
   if (dated) monday = mondayOf(nearestDate(Number(dated[2]), Number(dated[3]), today));
   else {
     const range = text.match(/(\d{1,2})\/(\d{1,2})\s*[-–]\s*(?:\d{1,2}\/)?\d{1,2}\b/);
+    weekAssumed = !range;
     monday = range ? mondayOf(nearestDate(Number(range[1]), Number(range[2]), today)) : mondayOf(addDays(today, 7));
   }
 
@@ -332,7 +338,7 @@ export function parseDayListEmail(text: string, roster: ScheduleResident[], serv
 
   if (!Object.keys(days).length) return null;
   if (weekend.length) header.weekendCall = weekend.join('\n');
-  return { monday, header, days, addresses, unmatched: [...unmatched] };
+  return { monday, header, days, addresses, ...(weekAssumed ? { weekAssumed: true as const } : {}), unmatched: [...unmatched] };
 }
 
 function parseShortDayEmail(text: string, roster: ScheduleResident[], services: string[], today: string): ServiceEmailWeek | null {

@@ -16,13 +16,14 @@ import { nextEmailDay, nightTeam, serviceForNight, sundayPostCall } from '@/lib/
 import { loadMyName } from '@/lib/utils/conference-prep';
 import {
   addResident, clearUnavailable, loadAllConfigs, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule,
-  mondayOf, nextWorkday, saveWeekSchedule, setUnavailable, personTag,
+  localToday, mondayOf, nextWorkday, saveWeekSchedule, setUnavailable, personTag,
   type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekSchedule,
 } from '@/lib/utils/schedule-builder';
 import {
   dayRoster, loadMasterSchedule, loadSeedMasterIfNeeded, readMasterScheduleFile, sameName, saveMasterSchedule, weekendCallFor, type MasterSchedule,
 } from '@/lib/utils/master-schedule';
 import { refreshCalendar } from '@/lib/utils/call-calendar';
+import { mentionsPatient } from '@/lib/utils/or-paste';
 import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
 import { backupEntries, makeBackup } from '@/lib/utils/backup';
 import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
@@ -131,6 +132,9 @@ export default function NightlyPlanPage() {
   const postCallIds = useMemo(() => (dateIso ? sundayPostCall(master, dateIso, roster) : []), [master, dateIso, roster]);
   const weekendInEmail = !!week?.header?.weekendCall && week.header.weekendCall === weekendText;
 
+  // Shown only when the schedule has something she needs to know or do.
+  const scheduleNews = !master || !team || team.onVacation.length > 0 || teamOnCall.length > 0 || !!today?.callNotes.length || (!!weekendCall && !weekendInEmail);
+
   function chooseService(name: string) {
     setServiceName(name);
     localStorage.setItem(STORAGE_KEYS.SELECTED_SERVICE, name);
@@ -182,7 +186,7 @@ export default function NightlyPlanPage() {
     const blob = new Blob([JSON.stringify(makeBackup(localStorage, window.location.origin), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `chief-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `chief-backup-${localToday()}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
   }
@@ -191,12 +195,16 @@ export default function NightlyPlanPage() {
   const clearOut = useCallback((id: string) => setUnavailabilityState(clearUnavailable(id, dateIso)), [dateIso]);
 
   // The weekly email the team sends (e.g. "IHC Gyn 11/4-12/30"): fills the week for this service.
+  // This reader keeps lines it doesn't know as notes for the day, so it never reads a list with patients in it.
+  const hasPatients = useMemo(
+    () => mentionsPatient(pasted, [...roster, ...(master?.people ?? [])].map((p) => p.name)),
+    [pasted, roster, master],
+  );
   const parsedWeek = useMemo(() => {
     if (!pasted.trim() || !config || !service) return null;
-    const today = new Date();
-    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    return readServiceWeek(pasted, service, { today: todayIso, roster, master });
-  }, [pasted, roster, config, service, master]);
+    if (hasPatients) return null;
+    return readServiceWeek(pasted, service, { today: localToday(), roster, master });
+  }, [pasted, hasPatients, roster, config, service, master]);
 
   function applyServiceEmail() {
     if (!parsedWeek || !service) return;
@@ -259,10 +267,17 @@ export default function NightlyPlanPage() {
           roster={roster}
           onChange={saveRotTeam}
           onRoster={setRoster}
-        />
+        >
+          {team && (
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" checked={showEveryone} onChange={(e) => setShowEveryone(e.target.checked)} />
+              Offer everyone on the roster, not just this team
+            </label>
+          )}
+        </RotationTeamCard>
       )}
 
-      <section className="space-y-1.5 text-sm">
+      {scheduleNews && <section className="space-y-1.5 text-sm">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           <CalendarDays className="h-3.5 w-3.5" /> From the master schedule{master?.away && ' and call calendars'}
         </div>
@@ -275,11 +290,7 @@ export default function NightlyPlanPage() {
           <p className="text-muted-foreground">{shortDate(dateIso)} is outside the master schedule ({shortDate(master.weeks[0])} to {shortDate(master.lastDay ?? lastSunday(master.weeks))}). Everyone on the roster is shown.</p>
         ) : (
           <>
-            <p>
-              <span className="text-muted-foreground">{service.masterRotations.join(' / ')} team, week of {shortDate(mondayOf(dateIso))}: </span>
-              {team.team.length ? team.team.map((t) => `${t.name} (R${t.pgy})`).join(', ') : 'nobody listed'}
-              {team.onVacation.length > 0 && <span className="text-amber-600 dark:text-amber-400"> · On vacation: {team.onVacation.join(', ')}</span>}
-            </p>
+            {team.onVacation.length > 0 && <p className="text-[var(--soon)]">On vacation: {team.onVacation.join(', ')}</p>}
             {teamOnCall.length > 0 && (
               <p className="text-xs">
                 <span className="text-muted-foreground">On call {shortDate(dateIso)}: </span>
@@ -287,30 +298,20 @@ export default function NightlyPlanPage() {
               </p>
             )}
             {today && today.callNotes.length > 0 && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">Call sheet: {today.callNotes.join(' ')}</p>
+              <p className="text-xs text-[var(--soon)]">Call sheet: {today.callNotes.join(' ')}</p>
             )}
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <input type="checkbox" checked={showEveryone} onChange={(e) => setShowEveryone(e.target.checked)} />
-              Offer everyone on the roster, not just this team
-            </label>
           </>
         )}
-        {weekendCall && (
+        {weekendCall && !weekendInEmail && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span>Weekend call for Fri {shortDate(weekendCall.friday)} is on the {weekendCall.fromCalendar ? 'call calendar' : 'call sheet'}.</span>
-            {weekendInEmail
-              ? <span className="text-primary">It is in Friday&apos;s email.</span>
-              : (
-                <>
-                  {week.header?.weekendCall && <span className="text-amber-600 dark:text-amber-400">Friday&apos;s email says something different.</span>}
-                  <Button variant="outline" size="sm" className="h-6 text-xs" onClick={putWeekendCall}>
-                    {week.header?.weekendCall ? 'Replace it with this' : <>Put it in Friday&apos;s email</>}
-                  </Button>
-                </>
-              )}
+            {week.header?.weekendCall && <span className="text-[var(--soon)]">Friday&apos;s email says something different.</span>}
+            <Button variant="outline" size="sm" onClick={putWeekendCall}>
+              {week.header?.weekendCall ? 'Replace it with this' : <>Put it in Friday&apos;s email</>}
+            </Button>
           </div>
         )}
-      </section>
+      </section>}
 
       {pasting && (
         <section className="space-y-2 rounded-2xl border border-border bg-card p-4 shadow-sm">
@@ -330,8 +331,10 @@ export default function NightlyPlanPage() {
                   {Object.keys(parsedWeek.addresses).length ? `, ${Object.keys(parsedWeek.addresses).length} email addresses` : ''}.
                 </span>
                 <Button size="sm" onClick={applyServiceEmail}>Fill that week</Button>
+                {parsedWeek.weekAssumed && <p className="w-full font-medium text-[var(--soon)]">The email gives no dates, so next week is assumed. If that is wrong, add the date to the first day (&ldquo;Monday, 1/4&rdquo;).</p>}
               </div>
-            ) : <p className="text-xs text-muted-foreground">No day headings like &quot;Mon 11/30&quot; found yet.</p>
+            ) : hasPatients ? <p className="text-sm font-medium text-[var(--soon)]">This looks like it has patients in it, so it was not read. For an OR schedule, use Paste from Epic on the OR line below.</p>
+              : <p className="text-xs text-muted-foreground">No day headings like &quot;Mon 11/30&quot; found yet.</p>
           )}
         </section>
       )}

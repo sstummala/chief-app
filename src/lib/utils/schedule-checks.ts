@@ -44,6 +44,9 @@ export function callLine(line: string): { shift: string; names: string[] } | nul
 /** "R2-R3 IMC Saturday" → "R2-R3 IMC". */
 const placeOf = (shift: string) => shift.replace(/\s+\S*day\b.*$/i, '');
 
+/** "R2-R3 UUMC Fri/Sun chief" → "R2-R3 UUMC Fri/Sun". */
+const baseShift = (shift: string) => shift.replace(/ chief$/, '');
+
 /** Who has call each weekend: Friday → names (with the shift each is on). */
 function callByFriday(master: MasterSchedule): Map<string, { name: string; shift: string }[]> {
   const out = new Map<string, { name: string; shift: string }[]>();
@@ -58,6 +61,8 @@ function callByFriday(master: MasterSchedule): Map<string, { name: string; shift
       for (const n of parsed.names) {
         // Interns from other programs share the R1 call calendar; they are not hers to check.
         if (/^R1\b/.test(parsed.shift) && !master.people.some((p) => sameName(p.name, n))) continue;
+        // The chief of a shift who is also listed on it is on that one shift.
+        if (list.some((x) => sameName(x.name, n) && baseShift(x.shift) === baseShift(parsed.shift))) continue;
         if (place && list.some((x) => sameName(x.name, n) && placeOf(x.shift) === place)) continue;
         list.push({ name: n, shift: parsed.shift });
       }
@@ -67,8 +72,14 @@ function callByFriday(master: MasterSchedule): Map<string, { name: string; shift
   return out;
 }
 
+/** Does the Coverage calendar cover this date, so time away is known by the day and not the week? */
+const knowsDays = (master: MasterSchedule, dateIso: string) => !!master.away && master.away.from <= dateIso && dateIso <= master.away.to;
+
+const awayText = (master: MasterSchedule, dateIso: string) => (knowsDays(master, dateIso) ? 'away then' : 'on vacation that week');
+
 function onVacation(master: MasterSchedule, name: string, dateIso: string): boolean {
   if (awayOn(master, dateIso).some((v) => sameName(v, name))) return true;
+  if (knowsDays(master, dateIso)) return false; // the Coverage calendar gives the exact days
   const w = weekIndexOf(master, dateIso);
   if (w < 0) return false;
   return (master.vacations[master.weeks[w]] ?? []).some((v) => sameName(v, name));
@@ -129,7 +140,7 @@ export function scheduleConflicts(master: MasterSchedule | null, conferences: Co
     const seen: string[] = [];
     for (const { name, shift } of list) {
       if (onVacation(master, name, friday)) {
-        out.push({ date: friday, text: `${name} has ${shift} call on ${md(friday)} but is on vacation that week`, fix: swapFix(master, friday, shift, name) });
+        out.push({ date: friday, text: `${name} has ${shift} call on ${md(friday)} but is ${awayText(master, friday)}`, fix: swapFix(master, friday, shift, name) });
       }
       if (seen.some((s) => sameName(s, name))) {
         out.push({ date: friday, text: `${name} is on two call lines the weekend of ${md(friday)}`, fix: swapFix(master, friday, shift, name) });
@@ -157,7 +168,7 @@ export function scheduleConflicts(master: MasterSchedule | null, conferences: Co
       if (onVacation(master, n, e.date)) {
         const listed = e.people.some((p) => sameName(p.name, n));
         out.push({
-          date: e.date, text: `${n} is on ${e.kind} ${md(e.date)} but on vacation that week`,
+          date: e.date, text: `${n} is on ${e.kind} ${md(e.date)} but ${awayText(master, e.date)}`,
           fix: listed ? { kind: 'vacay', eventId: e.id, name: n, label: `Mark ${n} on vacation for it` } : undefined,
         });
       }
@@ -178,7 +189,7 @@ export function balance(master: MasterSchedule | null, conferences: ConferenceEv
   for (const list of callByFriday(master).values()) for (const { name } of list) { const r = find(name); if (r) r.calls++; }
   for (const e of conferences) {
     if (e.replacedBy) continue;
-    for (const p of e.people) { const r = find(p.name); if (r) r.presentations++; }
+    for (const p of e.people) { if (p.onVacation) continue; const r = find(p.name); if (r) r.presentations++; }
     if (e.article) { const r = find(e.article); if (r) r.presentations++; }
   }
 

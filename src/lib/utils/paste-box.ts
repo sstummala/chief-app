@@ -12,7 +12,7 @@
  */
 import { sameName, teamOn, type MasterSchedule } from './master-schedule';
 import { loadConferences, mergeEvents, parseAssignmentEmail, saveConferences, type ConferenceEvent } from './conferences';
-import { isEmptyPlan, servicesOf } from './nightly-plan';
+import { hasTypedText, isEmptyPlan, servicesOf } from './nightly-plan';
 import { draftNight } from './nightly-draft';
 import { loadOrPhi, mentionsPatient, parseOrPaste, saveOrPhi, tagCases, type PastedCase } from './or-paste';
 import { addressesIn, loadAddressBook, saveAddressBook, type AddressBook } from './outlook';
@@ -91,7 +91,7 @@ export function readServiceWeek(text: string, service: ChiefService, ctx: Pick<P
   ];
   const week = parseServiceEmail(text, roster, servicesOf(loadRotationConfig(service.name)), ctx.today);
   if (!week) return null;
-  const days = Object.fromEntries(Object.entries(week.days).filter(([, p]) => !isEmptyPlan(p)));
+  const days = Object.fromEntries(Object.entries(week.days).filter(([, p]) => !isEmptyPlan(p) || hasTypedText(p)));
   if (!Object.keys(days).length && !Object.keys(week.header).length) return null;
   return { ...week, days };
 }
@@ -99,7 +99,7 @@ export function readServiceWeek(text: string, service: ChiefService, ctx: Pick<P
 /** Days this would write over. */
 export function daysReplaced(p: { service: ChiefService; week: ServiceEmailWeek }): string[] {
   const saved = loadWeekSchedule(p.service.name, p.week.monday);
-  return Object.keys(p.week.days).filter((d) => !isEmptyPlan(loadDayPlan(saved, d))).sort();
+  return Object.keys(p.week.days).filter((d) => { const p = loadDayPlan(saved, d); return !isEmptyPlan(p) || hasTypedText(p); }).sort();
 }
 
 export function applyServiceWeek(serviceName: string, week: ServiceEmailWeek): void {

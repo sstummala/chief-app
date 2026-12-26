@@ -15,10 +15,11 @@ function shortDate(iso: string): string {
 /**
  * Who is on the team that day. Residents come from the master schedule by
  * themselves; she adds students and PAs, takes someone off, or sets clinic half
- * days and the repeating week. `team` carries only those changes.
+ * days and the repeating week. `team` carries only those changes. Closed, it is
+ * one line, so the plan and the email stay near the top.
  */
 export function RotationTeamCard({
-  service, team, memberIds, scheduleIds, roster, onChange, onRoster,
+  service, team, memberIds, scheduleIds, roster, onChange, onRoster, children,
 }: {
   service: string;
   team: RotationTeam;
@@ -29,7 +30,10 @@ export function RotationTeamCard({
   roster: ScheduleResident[];
   onChange: (team: RotationTeam) => void;
   onRoster: (roster: ScheduleResident[]) => void;
+  /** More settings, shown when it is open. */
+  children?: React.ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Kind>('MS');
@@ -58,24 +62,40 @@ export function RotationTeamCard({
     setName('');
   }
 
+  if (!open) {
+    return (
+      <section className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2.5 text-sm shadow-sm">
+        <Users className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <p className="min-w-0 flex-1">
+          <span className="font-semibold">Team</span>{' '}
+          {members.length
+            ? members.map((r) => `${r.name} (${personTag(r)})`).join(', ')
+            : <span className="text-muted-foreground">Nobody on the schedule for this day.</span>}
+        </p>
+        <Button size="sm" variant="outline" className="shrink-0" aria-expanded={false} onClick={() => setOpen(true)}>Edit team</Button>
+      </section>
+    );
+  }
+
   return (
     <section className="space-y-2 rounded-2xl border border-border bg-card p-4 shadow-sm">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Users className="h-4 w-4 text-muted-foreground" />
-        <h2 className="font-semibold">{service} team</h2>
-        <label className="flex items-center gap-1 text-xs text-muted-foreground">
+        <h2 className="text-base font-semibold">{service} team</h2>
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
           <input type="date" aria-label="Team starts" value={team.start} onChange={(e) => e.target.value && onChange({ ...team, start: e.target.value })} className="h-6 rounded border border-input bg-transparent px-1 text-xs text-foreground" />
           to
-          <input type="date" aria-label="Team ends" value={team.end} onChange={(e) => e.target.value && onChange({ ...team, end: e.target.value })} className="h-6 rounded border border-input bg-transparent px-1 text-xs text-foreground" />
-        </label>
+          <input type="date" aria-label="Team ends" value={team.end} onChange={(e) => e.target.value && onChange({ ...team, end: e.target.value })} className="h-7 rounded border border-input bg-transparent px-1 text-xs text-foreground" />
+        </span>
+        <Button size="sm" variant="outline" className="ml-auto" aria-expanded onClick={() => setOpen(false)}>Done</Button>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {members.map((r) => (
           <span key={r.id} className="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 text-xs text-primary">
-            <button type="button" onClick={() => setEditing(editing === r.id ? null : r.id)} className="py-0.5 pl-2 pr-1 hover:underline" title="Clinic half day and days off">
+            <button type="button" onClick={() => setEditing(editing === r.id ? null : r.id)} className="min-h-7 py-1 pl-2.5 pr-1 hover:underline" title="Clinic half day and days off">
               {r.name} ({personTag(r)}){scheduleNote(r) ? ` · ${scheduleNote(r)}` : ''}
             </button>
-            <button type="button" aria-label={`Take ${r.name} off the team`} onClick={() => takeOff(r.id)} className="rounded-full p-0.5 pr-1.5 hover:bg-primary/15">
+            <button type="button" aria-label={`Take ${r.name} off the team`} onClick={() => takeOff(r.id)} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-primary/15">
               <X className="h-3 w-3" />
             </button>
           </span>
@@ -114,6 +134,7 @@ export function RotationTeamCard({
         ))}
       </div>
       <p className="text-xs text-muted-foreground">Residents come from the master schedule and change with it. Students and PAs you add stay from {shortDate(team.start)} to {shortDate(team.end)}. Tap a name for their clinic half day and days off; those and the Every lines go into each day&apos;s email by themselves.</p>
+      {children}
     </section>
   );
 }
