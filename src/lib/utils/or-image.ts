@@ -165,8 +165,8 @@ export const within = (w: CellBox, b: CellBox): boolean => { const [x, y] = [(w.
  * How many cells this reading left out, and where the rows start. In a list with
  * each cell centered in its row, a reader that goes line by line loses cells
  * with two lines ("Scheduled" over the OR). `cells` is where they are, and
- * where the ones with a barely legible word are, for the rows with a line above
- * and below. Null when there is no heading row to go by.
+ * where the ones with a barely legible word are, in the row's own
+ * stretch of the picture. Null when there is no heading row to go by.
  */
 export function cellsMissing(words: ImageWord[], breaks: number[] = [], missed: CellBox[] = []): { blanks: number; top: number; cells: CellBox[] } | null {
   const tidied = tidy(words);
@@ -182,14 +182,17 @@ export function cellsMissing(words: ImageWord[], breaks: number[] = [], missed: 
   const right = Math.max(...tidied.map((w) => w.x1));
   let blanks = 0;
   const cells: CellBox[] = [];
-  for (const c of readCases(words, words, [], [], breaks)) {
+  const cases = readCases(words, words, [], [], breaks);
+  for (const [i, c] of cases.entries()) {
     const mid = c.band ? (c.band.y0 + c.band.y1) / 2 : 0;
-    const y0 = breaks.filter((b) => b < mid && b >= top - height).at(-1);
-    const y1 = breaks.find((b) => b > mid);
+    // Without a line between the rows, halfway to the next one.
+    const [above, below] = [cases[i - 1]?.band, cases[i + 1]?.band];
+    const y0 = breaks.filter((b) => b < mid && b >= top - height).at(-1) ?? (c.band && above ? (above.y1 + c.band.y0) / 2 : Math.max(top, (c.band?.y0 ?? 0) - height * 0.8));
+    const y1 = breaks.find((b) => b > mid) ?? (c.band && below ? (c.band.y1 + below.y0) / 2 : (c.band?.y1 ?? 0) + height * 0.8);
     for (const k of [...looked, 'procedure'] as const) {
       const at = head.headings.findIndex((h) => from[k].includes(h.column));
       if (k !== 'procedure' && !c[k]) blanks++;
-      if (at < 0 || y0 === undefined || y1 === undefined) continue;
+      if (at < 0 || !c.band) continue;
       // A time ends under its heading and begins well left of it.
       const box = { x0: Math.max(0, head.headings[at].x0 - height * (k === 'time' ? 4 : 0.7)), x1: (head.headings[at + 1]?.x0 ?? right + height * 2) - height * 0.6, y0: y0 + 1, y1: y1 - 1 };
       if (!c[k] || tidied.some((w) => w.confidence < SURE && within(w, box)) || missed.some((m) => within(m, box))) cells.push(box);
@@ -359,7 +362,7 @@ function roomInStatus(words: ImageWord[]): ImageWord[] {
   const bare = words.map((w) => w.text.replace(/^\W+|\W+$/g, ''));
   // "In Room KFK OR 1", "In OR KFK OR 1": a ROOM or OR without its number is the status, not the place.
   const left = words.filter((w, i) => !STATUS_WORD.test(bare[i]) && !TIME.test(w.text) && !/^[AP]M$/i.test(w.text)
-    && !(/^(room|or)$/i.test(bare[i]) && !/^#?[\dOlI]/.test(bare[i + 1] ?? '') && bare.slice(i + 1).some((b) => /OR/.test(b))));
+    && !(/^(room|or)$/i.test(bare[i]) && !/^#?(?=.*\d|[OlI]{1,2}$)[\dOlI]{1,3}[A-Z]?$/.test(bare[i + 1] ?? '') && bare.slice(i + 1).some((b) => /OR/.test(b))));
   return ROOM.test(roomName(textOf(left)).value) || left.some((w) => /\d/.test(w.text)) ? left : [];
 }
 

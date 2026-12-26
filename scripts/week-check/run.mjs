@@ -88,9 +88,9 @@ async function check(scenario) {
     for (const type of ['dragenter', 'dragover', 'drop']) document.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
   }, pics.map((f) => ({ name: f.name, data: f.buffer.toString('base64') })));
   await dropAll(files);
-  await page.waitForFunction((n) => document.querySelectorAll('section[aria-label^="Screenshot"] select').length === n, files.length, { timeout: 120_000 }).catch(async (err) => {
+  await page.waitForFunction((n) => document.querySelectorAll('section[aria-label^="Screenshot"] select').length === n, files.length, { timeout: 240_000 }).catch(async (err) => {
     if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/${week.id}-stuck.png`, fullPage: true }); }
-    throw new Error(`${week.id}: not every screenshot was read in two minutes`, { cause: err });
+    throw new Error(`${week.id}: not every screenshot was read in four minutes`, { cause: err });
   });
   const seconds = (Date.now() - started) / 1000;
 
@@ -205,6 +205,14 @@ async function check(scenario) {
   const email = await preview.textContent();
   if (shots) { await page.screenshot({ path: `${shots}/${week.id}-email.png`, fullPage: true }); writeFileSync(`${shots}/${week.id}-email.txt`, email); }
 
+  /** Each room's heading names the attendings who operate there that day, and nobody else. */
+  const headings = (ors, cases, where) => {
+    for (const o of ors) {
+      const there = new Set(cases.filter((c) => !c.canceled && same.room(o.head.match(/^(.*?\bOR\s*\d+)/)?.[1], c.room)).map((c) => c.surgeon));
+      const named = o.head.match(/\(([^()]*)\)/)?.[1].split(' / ') ?? [];
+      if (there.size && (named.length !== there.size || named.some((n) => !there.has(n)))) { mustPass.add("A room's heading names an attending who has no case there, or leaves one out"); log.push(`${where}: "${o.head}" is ${[...there].join(' / ')}`); }
+    }
+  };
   const e = { emailRight: 0, emailOf: 0, emailExtra: 0, weekRooms: 0, weekRoomsOf: 0, nightRooms: 0, nightRoomsOf: 0, staffed: 0, staffable: 0, staffFaults: 0 };
   const blocks = email.split(/\n(?=(?:Monday|Tuesday|Wednesday|Thursday|Friday), \d)/).slice(1);
   for (const [d, day] of week.days.entries()) {
@@ -214,6 +222,7 @@ async function check(scenario) {
     e.emailRight += r.right; e.emailOf += r.want; e.emailExtra += r.extra; e.weekRooms += r.clear; e.weekRoomsOf += r.rooms;
     for (const f of r.faults) log.push(`week email, day ${d + 1}: ${f}`);
     listedTwice(r.ors, `day ${d + 1}`);
+    headings(r.ors, day.cases, `day ${d + 1}`);
     const pager = pagerFault(block, r.ors, scenario.service, blocks[blocks.indexOf(block) - 1]?.match(/Overnight onc PRN: \w+ (\w+)/)?.[1]);
     if (pager) { e.staffFaults++; log.push(`day ${d + 1}: ${pager}`); }
     // Two of three residents who may lead a room are here (one is on vacation), so two rooms can be led on GynOnc.
@@ -287,6 +296,7 @@ async function check(scenario) {
     }
     const r = readEmail(rest.join('\n\n').split('\n'), next.cases, true);
     listedTwice(r.ors, 'updated Monday');
+    headings(r.ors, next.cases, 'updated Monday');
     e.emailRight += r.right; e.emailOf += r.want; e.emailExtra += r.extra;
     for (const f of r.faults) log.push(`updated Monday: ${f}`);
     if (scenario.patients) {

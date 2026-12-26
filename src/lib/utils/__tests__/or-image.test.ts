@@ -143,7 +143,7 @@ assert.deepEqual(doctors('Anna Quill, MD', 'Colin R Marsh, MD').map((c) => [c.su
 const strayed = [...heading, ...row(30, { ...doe, procedure: 'HYSTERECTOMY, Quill, TOTAL' }), ...row(70, roe)];
 assert.equal(readCases(strayed, strayed)[0].state.procedure, 'check');
 // "In Room KFK OR 1" and "In OR KFK OR 1" are KFK OR 1.
-for (const [status, want] of [['In Room KFK OR 1', 'KFK OR 1'], ['In OR KFK OR 1', 'KFK OR 1'], ['In Recovery HCH OR 07', 'HCH OR 07'], ['Scheduled Area E OR 4', 'Area E OR 4']]) {
+for (const [status, want] of [['In Room KFK OR 1', 'KFK OR 1'], ['In OR KFK OR 1', 'KFK OR 1'], ['In Room IMC OR 11', 'IMC OR 11'], ['In Recovery HCH OR 07', 'HCH OR 07'], ['Scheduled Area E OR 4', 'Area E OR 4']]) {
   const S = { status: 0, time: 230, patient: 330, mrn: 500, procedure: 620, surgeon: 1000 };
   const line = (y: number, c: Record<string, string>) => Object.entries(c).flatMap(([k, t]) => put(S[k as keyof typeof S], y, t));
   const p = [...line(0, { status: 'Status', time: 'Time', patient: 'Patient', mrn: 'MRN', procedure: 'Procedure', surgeon: 'Provider' }),

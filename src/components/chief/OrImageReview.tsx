@@ -432,6 +432,8 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
                         {g.rows.map(({ row: r, n: i }) => {
                           const trouble = problem(r);
                           const open = r.editing ? fields : fields.filter((k) => r.shown.includes(k));
+                          /** Only the name is open: it goes beside the time, so more cases fit on the screen. */
+                          const nameOnly = open.length === 1 && open[0] === 'procedure';
                           const drop = <Button size="icon-sm" variant="ghost" onClick={(e) => { nextRow(e.currentTarget)?.focus({ preventScroll: true }); setRows(s.key, (all) => all.filter((x) => x.id !== r.id)); }} aria-label={`Remove case ${i}`} title="Remove this case"><X className="h-4 w-4" /></Button>;
                           if (repeats.has(r.id)) {
                             return (
@@ -455,7 +457,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
                             >
                               {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i} in your screenshot`} from={r.procedureStart} until={r.procedureEnd} onScroll={scrollAll} />}
                               <div className="flex items-start gap-1">
-                                <div className="min-w-0 flex-1">
+                                <div className={cn('min-w-0 flex-1', nameOnly && 'sm:flex sm:items-end sm:gap-3')}>
                                   {open.length < fields.length ? (
                                     <p className="py-1">
                                       {fields.filter((k) => !open.includes(k) && r[k].trim() && k !== 'room').map((k, at) => (
@@ -464,11 +466,12 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
                                       {!open.includes('time') && !r.time.trim() && <span className="text-muted-foreground"> · no time</span>}
                                     </p>
                                   ) : <p className="py-1 font-semibold">Case {i}</p>}
+                                  {nameOnly && <div className="flex min-w-0 flex-1"><Field k="procedure" row={r} onChange={(v) => edit(s.key, r.id, 'procedure', v)} /></div>}
                                 </div>
                                 {!r.editing && open.length < fields.length && <Button size="icon-sm" variant="ghost" onClick={() => { change(s.key, r.id, (x) => ({ ...x, editing: true })); requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-row="${r.id}"] input`)?.focus()); }} aria-label={`Change case ${i}`} title="Change"><Pencil className="h-3.5 w-3.5" /></Button>}
                                 {drop}
                               </div>
-                              {open.length > 0 && <div className="flex flex-wrap gap-2">{open.map((k) => <Field key={k} k={k} row={r} onChange={(v) => edit(s.key, r.id, k, v)} />)}</div>}
+                              {open.length > 0 && !nameOnly && <div className="flex flex-wrap gap-2">{open.map((k) => <Field key={k} k={k} row={r} onChange={(v) => edit(s.key, r.id, k, v)} />)}</div>}
                               {(r.cut || r.typing || r.state.procedure !== 'ok' || r.procedure.includes(UNREADABLE)) && <NameIdeas row={r} saved={saved} settled={settled} onPick={(name) => pick(s.key, r.id, name)} />}
                               {r.canceled && <p className={cn(warn, 'text-[13px]')}>Epic says this case is canceled. Remove it if it isn&apos;t happening.</p>}
                               {r.twoCases && unsureOf(r).length > 0 && <p className={cn(warn, 'text-[13px]')}>This may be two cases: two patients were read in this row. Keep the first one here and add the other with “Add a case it missed”.</p>}
@@ -524,14 +527,14 @@ function NamePicks({ ideas, onPick }: { ideas: NameSuggestion[]; onPick: (name: 
   if (!ideas.length) return null;
   return (
     <div role="group" aria-label="Suggested names" className="space-y-1">
-      <p className="text-[12px] text-muted-foreground">Is it one of these?</p>
+      <p className="text-[12px] text-muted-foreground">Is it one of these? If not, type the rest of the name.</p>
       <div className="flex flex-wrap gap-1.5">
         {ideas.map((x) => (
           <button
             key={x.name} type="button" data-suggestion={x.name} onClick={() => onPick(x.name)}
             className="min-h-8 rounded-lg border border-dashed border-primary/60 bg-card px-2.5 py-1 text-left text-[13px] leading-snug hover:border-solid hover:bg-primary/10"
           >
-            <span className="font-medium">{x.name}</span> <span className="text-[12px] text-muted-foreground">{x.why}</span>
+            <span className="font-medium">{x.name}</span>{x.label && <span className="font-semibold text-primary"> = {x.label}</span>} <span className="text-[12px] text-muted-foreground">{x.why}</span>
           </button>
         ))}
       </div>

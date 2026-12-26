@@ -8,17 +8,21 @@
  *   2. names she has already completed in the screenshots being checked
  *   3. ordinary OB/GYN procedure names (COMMON). Written from general use, not
  *      copied from Epic's list, so they are labeled "common name".
+ *      With them: the names and labels of the case conference app (case-labels.ts).
+ *      One in the field this attending mostly works in comes first, and says so.
  *   4. the text itself with a cut or misread word completed
  * All in the browser: no AI, no server call.
  */
 import { editDistance } from './master-schedule';
+import { APP_NAMES, LIST_NAMES, fieldOf, labelFor, usualField } from './case-labels';
 import { COMMON, VOCABULARY } from './gyn-words';
 import { scrubProcedure } from './or-paste';
 import { attendingsOf, loadAllWeeks, type WeekSchedule } from './schedule-builder';
 
 /** A name she has used, whose it was and how often. */
 export interface UsedName { name: string; by: Record<string, number>; count: number; /** Completed in these screenshots, not saved yet. */ now?: boolean }
-export interface NameSuggestion { name: string; why: string }
+/** `label` is how her conference lists write it ("TLH, BS"), when that is shorter. */
+export interface NameSuggestion { name: string; why: string; label?: string }
 
 const plain = (s: string) => s.toLowerCase().replace(/(\.{2,}|…)/g, ' ').replace(/[^a-z0-9&?]+/g, ' ').trim();
 const wordsIn = (s: string) => plain(s).split(' ').filter(Boolean);
@@ -188,16 +192,25 @@ export function suggestNames(text: string, surgeon: string, used: UsedName[], cu
     if (his) offer(u.name, `${surgeon.trim()}, ${his === 1 ? 'once' : `${his} times`}${u.now ? ' here' : ''}`, 0, his, apart);
     else offer(u.name, u.now ? 'in these screenshots' : 'in your plans', 1, u.count, apart);
   }
-  for (const name of COMMON) { const apart = fits(name, text, cut); if (apart !== null) offer(name, 'common name', 2, 0, apart); }
+  const field = whose ? usualField(used.filter((u) => u.by[whose]).map((u) => ({ name: u.name, count: u.by[whose] }))) : null;
+  const general = (name: string, why: string) => {
+    const apart = fits(name, text, cut);
+    if (apart === null) return;
+    // What the rest of their list says about them: a hint for the order, never a reason to leave a name out.
+    if (field && fieldOf(name) === field) offer(name, `${why}, ${surgeon.trim()} mostly does ${field}`, 1.9, 0, apart);
+    else offer(name, why, 2, 0, apart);
+  };
+  for (const name of COMMON) general(name, 'common name');
+  for (const name of [...APP_NAMES, ...LIST_NAMES]) general(name, 'in your case conference app');
   if (!text.includes('[?]')) repaired(text, cut, used).forEach((name, i) => offer(name, cut ? 'word completed, the rest is not shown' : 'close match, check the picture', cut ? 3 : 1.5, -i, 0));
   const sorted = [...out.values()].sort((a, b) => a.apart - b.apart || a.rank - b.rank || b.count - a.count || a.name.length - b.name.length);
   // "LAPAROSCOP…" can be LAPAROSCOPY or LAPAROSCOPIC: one kind of common name doesn't take every place.
   const kinds = new Map<string, number>();
   const later = new Set(sorted.filter((s) => {
     const first = wordsIn(s.name)[0];
-    kinds.set(first, (kinds.get(first) ?? 0) + (s.rank >= 2 ? 1 : 0));
-    return s.rank >= 2 && kinds.get(first)! > 3;
+    kinds.set(first, (kinds.get(first) ?? 0) + (s.rank >= 1.9 ? 1 : 0));
+    return s.rank >= 1.9 && kinds.get(first)! > 3;
   }));
   return [...sorted.filter((s) => !later.has(s)), ...later]
-    .slice(0, 5).map(({ name, why }) => ({ name, why }));
+    .slice(0, 5).map(({ name, why }) => { const label = labelFor(name); return { name, why, ...(label ? { label } : {}) }; });
 }

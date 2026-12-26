@@ -21,7 +21,7 @@ function html(day, week) {
   const rows = day.cases.map((c, i) => `
     <div class="row${week.selected && i === 1 ? ' sel' : ''}">
       ${cell('time', esc(c.time), 'time')}
-      ${cell('status', `<div>${c.canceled ? 'Canceled' : week.centered ? STATUSES[i % STATUSES.length] : 'Scheduled'}</div><div>${esc(c.room)}</div>`)}
+      ${cell('status', `<div>${c.canceled ? 'Canceled' : week.statuses ? STATUSES[i % STATUSES.length] : 'Scheduled'}</div><div>${esc(c.room)}</div>`)}
       ${cell('patient', `<div>${esc(`${c.last}, ${c.first}`)}</div><div>${c.age} y.o. / F</div>`)}
       ${cell('mrn', c.mrn)}
       ${cell('procedure', `<div class="proc ${week.cut ? 'cut' : ''}">${esc(c.procedure)}</div>`)}

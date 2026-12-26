@@ -1,4 +1,6 @@
 /** The words and names of OB/GYN operations: to suggest a case name (case-names.ts) and to tell one from a person's name (or-paste.ts). */
+import { APP_NAMES } from './case-labels';
+
 /** Ordinary OB/GYN procedure names. Written from general use, not copied from Epic's list. */
 export const COMMON = `
 HYSTERECTOMY, TOTAL, LAPAROSCOPIC
@@ -133,5 +135,5 @@ urethropexy reduction injection colpotomy bulking botox botulinum augmentation m
 destruction ovary ovaries ovoid ovoids tandem hysteropexy gland glands cyst cysts polyp polyps fibroids myoma cesarean delivery cerclage bartholin skin graft flap urethrolysis colostomy ileostomy colotomy enterotomy neurectomy dilatation cystostomy nephrostomy gastrostomy vaginotomy trachelorrhaphy vulvoscopy vaginoscopy proctoscopy sigmoidoscopy metroplasty salpingoplasty fimbrioplasty tuboplasty neovagina uterine uterosacral uterus vagina vaginal vesicovaginal vulvar washings wound
 `.trim().split(/\s+/);
 
-/** Every word above, in small letters. */
-export const VOCABULARY = new Set([...WORDS, ...COMMON.flatMap((n) => n.toLowerCase().split(/[^a-z0-9&]+/).filter(Boolean))]);
+/** Every word above, in small letters, with the case conference app's longer ones (a short one can be a surname). */
+export const VOCABULARY = new Set([...WORDS, ...APP_NAMES.flatMap((n) => n.toLowerCase().split(/[^a-z]+/)).filter((w) => w.length >= 7), ...COMMON.flatMap((n) => n.toLowerCase().split(/[^a-z0-9&]+/).filter(Boolean))]);

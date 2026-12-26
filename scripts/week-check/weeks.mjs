@@ -25,9 +25,9 @@ export const SCENARIOS = [
   { id: 'narrow-cut', what: "Her column widths: long names cut off with …", service: 'onc', seed: 11, layout: 'narrow', cut: true, scale: 2 },
   { id: 'narrow-wrap', what: 'Her column widths: long names wrapped, then Monday copied from Epic as text', service: 'beeper', seed: 22, layout: 'narrow', cut: false, scale: 2, dated: true, text: true },
   { id: 'wide', what: 'Procedure column pulled wide, two attendings sharing a room, then an updated list for Monday', service: 'onc', seed: 33, layout: 'wide', cut: false, scale: 2, shared: true, canceled: true, update: true },
-  { id: 'patients', what: 'IHC rooms, initials and MRN switched on, a selected row, then an updated list for Monday', service: 'ihc', seed: 44, layout: 'wide', cut: true, scale: 2, patients: true, selected: true, canceled: true, update: true },
+  { id: 'patients', what: 'IHC rooms, "In Room" and other statuses, initials and MRN switched on, a selected row, then an updated list for Monday', service: 'ihc', seed: 44, layout: 'wide', cut: true, scale: 2, statuses: true, patients: true, selected: true, canceled: true, update: true },
   { id: 'small', what: 'A low-resolution screenshot, then Monday copied from Epic as text', service: 'beeper', seed: 55, layout: 'wide', cut: false, scale: 1.5, dated: true, text: true },
-  { id: 'centered', what: 'Cells centered in their row, long names wrapped, "In Room" and other statuses, and nothing in her plans yet', service: 'onc', seed: 66, layout: 'narrow', cut: false, scale: 2, centered: true, newHere: true },
+  { id: 'centered', what: 'Cells centered in their row, long names wrapped, "In Room" and other statuses, and nothing in her plans yet', service: 'onc', seed: 66, layout: 'narrow', cut: false, scale: 2, centered: true, statuses: true, newHere: true },
 ];
 
 const clock = (min) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, '0')} ${min < 720 ? 'AM' : 'PM'}`;

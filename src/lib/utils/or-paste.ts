@@ -34,7 +34,7 @@ export interface PastedCase {
 }
 
 /** "KFK OR 02", "Area E OR 5", "L&D OR 1", "OR 12B". A status or half of a time in front is not part of the place. */
-export const ROOM = /\b((?:(?!(?:AM|PM|Sch|Sched|Scheduled|Confirmed|Posted|Cancell?ed|Arrived|Completed|Unscheduled)\b)[A-Z][A-Za-z]{0,5}\s+)?(?:(?!(?:AM|PM|Sch|Sched|Scheduled|Confirmed|Posted|Cancell?ed|Arrived|Completed|Unscheduled)\b)(?:L&D|[A-Z][A-Za-z]{0,11})\s+)?OR\s*0?\d{1,2}[A-Z]?)\b/;
+export const ROOM = /\b((?:(?!(?:AM|PM|Sch|Sched|Scheduled|Confirmed|Posted|Cancell?ed|Arrived|Completed|Unscheduled|In|Room|Recovery|Progress|Holding|Pre-?[Oo]p|PACU|Phase|Ready|Started)\b)[A-Z][A-Za-z]{0,5}\s+)?(?:(?!(?:AM|PM|Sch|Sched|Scheduled|Confirmed|Posted|Cancell?ed|Arrived|Completed|Unscheduled|In|Room|Recovery|Progress|Holding|Pre-?[Oo]p|PACU|Phase|Ready|Started)\b)(?:L&D|[A-Z][A-Za-z]{0,11})\s+)?OR\s*0?\d{1,2}[A-Z]?)\b/;
 const DATES = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}\b/gi;
 export const TIME = /\b((?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AP]M)?|(?:[01]\d|2[0-3])[0-5]\d)\b/i;
 const MRN = /\b(?:MRN[:#\s]*)?(\d{7,10})\b/i;
@@ -399,19 +399,19 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
     const old = before.get(b);
     const was = /\d/.test(c.room) ? old?.lines.find((l) => sameCase(l, old.attendings, c, true)) : undefined;
     const earlier = was === undefined ? -1 : b.cases.findIndex((l) => withoutAttending(l, whose) === withoutAttending(was, whose));
-    if (earlier >= 0) {
-      const from = whose.length > 1 ? whose.find((a) => b.cases[earlier].endsWith(` (${a})`)) : undefined;
-      b.cases[earlier] = line;
-      // Whoever had only that case in this room isn't in it any more.
-      if (from && c.surgeon && !same(from, c.surgeon) && !b.cases.some((l) => l.endsWith(` (${from})`))) {
-        const left = whose.filter((a) => a !== from);
-        b.label = `${left.join(' / ')} OR`;
-        if (left.length === 1) b.cases = b.cases.map((l) => withoutAttending(l, left));
-      }
-    }
+    if (earlier >= 0) b.cases[earlier] = line;
     else b.cases.push(line);
   }
-  for (const b of changed) b.cases = inOrder(b.cases);
+  for (const b of changed) {
+    b.cases = inOrder(b.cases);
+    // Whoever had this room on another day, or only a case that is gone, isn't in it now.
+    const whose = attendingsOf(b);
+    const by = b.cases.filter((l) => l.trim()).map((l) => whose.find((a) => l.trim().endsWith(` (${a})`)));
+    const left = whose.filter((a) => by.includes(a));
+    if (whose.length < 2 || !by.every(Boolean) || left.length === whose.length) continue;
+    b.label = `${left.join(' / ')} OR`;
+    if (left.length === 1) b.cases = b.cases.map((l) => withoutAttending(l, left));
+  }
   return oneBlockPerRoom(out, true).filter((b) => b.cases.length || !emptied.has(b)).sort((a, b) => Number(!a.room) - Number(!b.room) || (a.room ?? '').localeCompare(b.room ?? '', undefined, { numeric: true }));
 }
 

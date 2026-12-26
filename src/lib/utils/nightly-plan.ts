@@ -22,7 +22,7 @@
  */
 
 import {
-  loadWeekSchedule, mondayOf, previousWorkdays, unavailableResidentIdsOn, emptyDayPlan, orName, personTag,
+  attendingsOf, loadWeekSchedule, mondayOf, previousWorkdays, unavailableResidentIdsOn, emptyDayPlan, orName, personTag,
   type DayPlan, type AssignmentBlock, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from './schedule-builder';
@@ -390,7 +390,7 @@ export function checkDay(
       const twice = timed.find((t, i) => t.at && timed.findIndex((x) => x.at === t.at) < i);
       if (twice) checks.push({ level: 'warn', text: `${name} has two cases at ${twice.at}. Check that one isn't the same case twice.` });
     }
-    const onc = isOncService(blockService(block, config));
+    const onc = needsSenior(block, config);
     if (team.length === 0) { checks.push({ level: 'warn', text: `${name} has no one assigned.` }); continue; }
     if (onc) {
       if (!team.some(isSenior)) checks.push({ level: 'warn', text: `${name} has no R3 or R4.` });
@@ -405,6 +405,14 @@ export function checkDay(
         checks.push(big ? { level: 'warn', text: `${name} has only an R1, and "${big.trim()}" is not a basic case.` } : { level: 'info', text: `${name} has only an R1. Fine for basic hysteroscopy, basic laparoscopy or robot bedside assist — check the case list.` });
       }
     }
+  }
+
+  // An attending in the heading with no case in that room.
+  for (const b of plan.or) {
+    const whose = attendingsOf(b);
+    const lines = (b.cases ?? []).map((c) => c.trim()).filter(Boolean);
+    if (whose.length < 2 || !lines.length || !lines.every((l) => whose.some((a) => l.endsWith(` (${a})`)))) continue;
+    for (const a of whose) if (!lines.some((l) => l.endsWith(` (${a})`))) checks.push({ level: 'warn', text: `${orName(b)}: ${a} has no case there. Take the name out if they aren't operating in that room.` });
   }
 
   // One OR or one case listed twice.

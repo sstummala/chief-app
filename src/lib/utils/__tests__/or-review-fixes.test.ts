@@ -176,3 +176,15 @@ assert.equal(freePagers(carried, gyn, '2027-01-12', [person('r4', 4), person('r2
 // A case whose OR isn't known yet waits until the real rooms have someone.
 const nowhereYet = { ...emptyDayPlan(), or: [{ ...pair, id: 'x', room: 'OR', residentIds: [], cases: ['7:30 AM HYSTERECTOMY, RADICAL'] }, { ...pair, residentIds: [] }] };
 assert.deepEqual(suggestDay(nowhereYet, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [person('r2', 2)], {}, new Map()).plan.or.map((b) => b.residentIds), [[], ['r2']]);
+
+// ── Sixth review ──
+assert.deepEqual(read(`7:30 AM\tIn Room\nIMC OR 11\t\tRoe, Mia\n42 y.o. / F\t11112224\t\tLEEP\tQuill, Anna, MD\nIMC SURGERY\t`).map((c) => c[0]), ['IMC OR 11']);
+assert.deepEqual(readOrPaste([head, row('7:30 AM', 'In Recovery HCH OR 07', 'Roe, Mia', '11112224', 'LEEP', 'Quill, Anna, MD')].join('\n')).cases.map((c) => c.room), ['HCH OR 07']);
+// A room started from a shared day only names who operates there today.
+const stale: AssignmentBlock = { id: 's', label: 'Quill / Okafor / Hsu OR', room: 'KFK OR 04', residentIds: ['r4'], cases: [] };
+assert.deepEqual(addCases([stale], [handed[0]]).map((b) => [b.label, b.cases]), [['Quill OR', ['7:30 AM LEEP']]]);
+assert.deepEqual(addCases([stale], handed).map((b) => b.label), ['Quill / Okafor OR']);
+assert.ok(checkDay({ ...emptyDayPlan(), or: [{ ...stale, cases: ['7:30 AM LEEP (Quill)'] }] }, gyn, '2027-01-12', people, {}).some((c) => /Hsu has no case there/.test(c.text)));
+// At IHC a room nobody placed is not known to be GynOnc.
+const two2services = { services: ['IMED Onc', 'IMED Benign'], pagers: [] } as never;
+assert.ok(!checkDay({ ...emptyDayPlan(), or: [{ ...pair, room: 'IMC OR 11', residentIds: ['r2'] }] }, two2services, '2027-01-12', people, {}).some((c) => /no R3 or R4|only one person/.test(c.text)));
