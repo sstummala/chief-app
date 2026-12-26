@@ -185,10 +185,11 @@ export function NightlyPlanner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rotationName, dateIso, residents, week],
   );
+  const postCallKey = postCallIds.join('|');
   const postCall = useMemo(
     () => postCallOn(rotationName, dateIso, postCallIds),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rotationName, dateIso, postCallIds.join('|'), week],
+    [rotationName, dateIso, postCallKey, week],
   );
   const checks = checkDay({ ...plan, conference: plan.conference || standing?.[weekday] }, config, dateIso, residents, unavailability, postCall);
   const email = whole
