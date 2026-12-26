@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -34,7 +35,7 @@ import { loadPeopleNotes, type PeopleNotes } from '@/lib/utils/people-notes';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { PeopleSection } from '@/components/chief/PeopleSection';
 import { mentionsPatient } from '@/lib/utils/or-paste';
-import { pastedImage } from '@/lib/utils/or-image-reader';
+import { ChooseScreenshots, DropHint, useScreenshots } from '@/components/chief/OrImageReview';
 import { loadAddressBook, missingAddresses } from '@/lib/utils/outlook';
 import { looksPasted } from '@/lib/utils/paste-box';
 import { requestProblem } from '@/lib/utils/request-schema';
@@ -226,8 +227,9 @@ export default function ThisWeekPage() {
   const [quick, setQuick] = useState('');
   /** Text pasted into the box, held only while its preview is open. */
   const [boxPaste, setBoxPaste] = useState<string | null>(null);
-  /** A pasted screenshot, held only while it is checked. */
-  const [boxImage, setBoxImage] = useState<File | null>(null);
+  /** Screenshots pasted or dropped anywhere on the page, held only while they are checked. */
+  const shots = useScreenshots(() => setBoxPaste(null));
+  const router = useRouter();
   const [setupHidden, setSetupHidden] = useState(true);
   const [hour, setHour] = useState(12);
   const xlsx = useRef<HTMLInputElement>(null);
@@ -278,20 +280,6 @@ export default function ThisWeekPage() {
       window.removeEventListener('focus', refresh);
     };
   }, []);
-
-  // A screenshot can be pasted anywhere on the page; one at a time, so checked rows are never lost.
-  useEffect(() => {
-    const onPaste = (e: ClipboardEvent) => {
-      const image = pastedImage(e.clipboardData);
-      if (!image) return;
-      e.preventDefault();
-      if (boxImage) { toast('Add or cancel the screenshot you are checking first.'); return; }
-      setBoxPaste(null);
-      setBoxImage(image);
-    };
-    document.addEventListener('paste', onPaste);
-    return () => document.removeEventListener('paste', onPaste);
-  }, [boxImage]);
 
   const week = useMemo(() => (input ? buildWeek(input) : null), [input]);
   const conflicts = useMemo(() => (input ? scheduleConflicts(input.master, input.conferences, input.today) : []), [input]);
@@ -599,7 +587,7 @@ export default function ThisWeekPage() {
             e.preventDefault();
             setBoxPaste(t);
           }}
-          placeholder="Type a to-do, or paste an email, OR list or screenshot"
+          placeholder="Type a to-do, or paste an email or OR list"
           aria-label="Type a to-do, or paste an email, a schedule or a screenshot of one"
           className="h-12 rounded-full bg-card px-5 text-[15px] shadow-[var(--shadow-card)]"
         />
@@ -614,12 +602,23 @@ export default function ThisWeekPage() {
         />
       )}
 
-      {boxImage && (
+      {!shots.files.length && (
+        <p className="-mt-2 flex flex-wrap items-center gap-x-1.5 px-5 text-[13px] text-muted-foreground">
+          <span>Week&apos;s OR schedule: drop your Epic screenshots anywhere here, one per day, or</span>
+          <ChooseScreenshots onFiles={shots.add}>choose them</ChooseScreenshots>
+        </p>
+      )}
+      <DropHint show={shots.dragging} />
+      {shots.files.length > 0 && (
         <ImagePaste
-          file={boxImage} today={input.today} master={input.master} services={input.services}
+          files={shots.files} onFiles={shots.add} today={input.today} master={input.master} services={input.services}
           service={usualService(tonightsService(input), input.services, (monday) => (input.master ? myServices(input.master, input.services, input.myName, monday) : []), input.today)}
-          dateIso={nextEmailDay(input.master, nextWorkday())}
-          onAdded={() => { setBoxImage(null); setInput(readInput()); }} onCancel={() => setBoxImage(null)}
+          onAdded={(service, days) => {
+            shots.clear();
+            // On to the email they fill, written out.
+            router.push(`/nightly?${new URLSearchParams({ service: service.name, day: days[0], ...(days.length > 1 ? { email: 'week' } : {}) })}`);
+          }}
+          onCancel={shots.clear}
         />
       )}
 

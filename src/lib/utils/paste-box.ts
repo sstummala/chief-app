@@ -18,7 +18,7 @@ import { loadOrPhi, mentionsPatient, parseOrPaste, saveOrPhi, tagCases, type Pas
 import { addressesIn, loadAddressBook, saveAddressBook, type AddressBook } from './outlook';
 import type { RotationTeam } from './rotation-team';
 import {
-  addResident, loadDayPlan, loadResidents, loadRotationConfig, loadWeekSchedule, mondayOf, saveWeekSchedule,
+  addResident, loadAllWeeks, loadDayPlan, loadResidents, loadRotationConfig, loadWeekSchedule, mondayOf, saveWeekSchedule,
   type ScheduleResident,
 } from './schedule-builder';
 import { parseServiceEmail, type ServiceEmailWeek } from './service-email';
@@ -126,6 +126,34 @@ export function applyConferences(events: ConferenceEvent[]): void {
   saveConferences(mergeEvents(loadConferences(), events));
 }
 
+/** Monday to Friday of the week a date is in. */
+export function workdaysFrom(dateIso: string): string[] {
+  const monday = Date.parse(mondayOf(dateIso) + 'T12:00:00Z');
+  return [0, 1, 2, 3, 4].map((i) => new Date(monday + i * 86_400_000).toISOString().slice(0, 10));
+}
+
+/** Mondays a week of screenshots can be for: this week until Friday, then the next three. */
+export function weeksToFill(today: string): string[] {
+  const at = (n: number) => new Date(Date.parse(today + 'T12:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+  const first = [0, 6].includes(new Date(today + 'T12:00:00Z').getUTCDay()) ? mondayOf(at(2)) : mondayOf(today);
+  return [0, 7, 14, 21].map((n) => new Date(Date.parse(first + 'T12:00:00Z') + n * 86_400_000).toISOString().slice(0, 10));
+}
+
+/** Last names of attendings in her saved plans, to check a screenshot's surgeons against. */
+export function knownSurgeons(): string[] {
+  const found = new Set<string>();
+  const add = (s?: string) => { for (const w of s?.match(/\b[A-Z][A-Za-z'’-]{2,}/g) ?? []) if (!/^(OR|AM|PM|Dr|Gyn|Onc|Room|Clinic|Area|Robot\w*|Add|Case|TBD|None|Unassigned)$/i.test(w)) found.add(w); };
+  for (const w of Object.values(loadAllWeeks())) {
+    Object.values(w.header?.roundingByWeekday ?? {}).forEach(add);
+    for (const p of Object.values(w.dayPlans ?? {})) {
+      add(p.roundingAttending);
+      Object.values(p.services ?? {}).forEach((s) => add(s.attending));
+      for (const b of p.or) if (/\S\s+OR$/.test(b.label)) add(b.label.replace(/\s+OR$/, ''));
+    }
+  }
+  return [...found];
+}
+
 /** The one workday in the next two weeks the text names, if there is exactly one. Birth dates are in the past. */
 export function dateIn(text: string, today: string): string | null {
   const last = new Date(Date.parse(today + 'T12:00:00Z') + 14 * 86_400_000).toISOString().slice(0, 10);
@@ -140,13 +168,19 @@ export function dateIn(text: string, today: string): string | null {
   for (const m of text.matchAll(/\b(?:mon|tue|wed|thu|fri)[a-z]*\.?,?\s+(\d{1,2})\/(\d{1,2})\b(?!\/)/gi)) {
     for (const y of [Number(today.slice(0, 4)), Number(today.slice(0, 4)) + 1]) add(y, m[1], m[2]);
   }
+  // "January 5, 2027", "Tue Jan 5"
+  for (const m of text.matchAll(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4})\b)?/gi)) {
+    const month = String(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[1].toLowerCase()) + 1);
+    for (const y of m[3] ? [Number(m[3])] : [Number(today.slice(0, 4)), Number(today.slice(0, 4)) + 1]) add(y, month, m[2]);
+  }
   return found.size === 1 ? [...found][0] : null;
 }
 
 /**
  * Put Epic's cases on a day. On a day with no plan yet, the app's draft becomes
  * the plan, rooms carried over that have no case today go, and rooms with
- * nobody are staffed. On a planned day only the cases are added.
+ * nobody are staffed. On a planned day the cases are added, and only a room
+ * that is new to the day is staffed.
  */
 export function applyOrCases(
   service: ChiefService, dateIso: string, cases: PastedCase[],

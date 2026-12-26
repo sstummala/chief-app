@@ -228,7 +228,12 @@ export function draftNight(
       const r = suggestOvernight(name, dateIso, people, unavailability, tally);
       if (r) { plan = { ...plan, overnightId: r.id }; picked.push(`Overnight onc PRN: ${r.name}`); }
     }
-  } else if (cases) plan = { ...plan, or: addCases(plan.or, cases) };
+  } else if (cases) {
+    const had = new Set(plan.or.map((b) => b.id));
+    plan = { ...plan, or: addCases(plan.or, cases) };
+    const staffed = suggestDay(plan, config, dateIso, people, unavailability, tallyRecent(name, dateIso, people), postCall).plan.or;
+    plan = { ...plan, or: plan.or.map((b) => (had.has(b.id) ? b : staffed.find((s) => s.id === b.id) ?? b)) };
+  }
 
   const standing = rotTeam?.standing;
   const emailHeader = { ...header, standing };

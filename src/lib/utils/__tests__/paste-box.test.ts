@@ -126,6 +126,11 @@ async function main() {
   const or = pb.readPaste(epic, ctx)[0];
   assert.ok(or.kind === 'or');
   assert.equal(pb.dateIn(epic, '2027-01-05'), null);
+  assert.equal(pb.dateIn('Schedule for Friday, January 8, 2027', '2027-01-05'), '2027-01-08');
+  assert.equal(pb.dateIn('Jan 5 - Jan 8, 2027', '2027-01-04'), null, 'a range names no one day');
+  assert.deepEqual(pb.weeksToFill('2026-12-26')[0], '2026-12-28', 'on a weekend, the coming week');
+  assert.deepEqual(pb.weeksToFill('2026-12-30')[0], '2026-12-28');
+  assert.deepEqual(pb.workdaysFrom('2027-01-06'), ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08']);
   assert.equal(pb.dateIn('Schedule for 1/8/2027\nDoe, Jane 01/02/1980', '2027-01-05'), '2027-01-08', 'the schedule date, not a birth date');
   const opts = { master, teams: [], today: '2027-01-05', withPatients: false };
   pb.applyOrCases(onc, '2027-01-06', or.cases, opts);

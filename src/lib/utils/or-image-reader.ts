@@ -1,8 +1,9 @@
 /**
- * Finds the words on a pasted screenshot, in this browser. The reader and its
- * language file are served by the app itself (public/ocr, copied from
- * node_modules by scripts/copy-reader.mjs), so the picture never leaves the page:
- * no server call, nothing written to storage. Layout is or-image.ts.
+ * Finds the words on a pasted screenshot, on this computer only. Two readers:
+ * the Mac's own (through this app's server on the same Mac, in memory) and
+ * Tesseract in the browser, whose files the app serves itself (public/ocr, from
+ * scripts/copy-reader.mjs). Nothing is written to storage and nothing leaves the
+ * Mac. Layout is or-image.ts.
  */
 import type { ImageWord } from './or-image';
 
@@ -12,10 +13,10 @@ const MAX_PIXELS = 26_000_000;
 
 export const isImage = (f: File | null | undefined): f is File => !!f && f.type.startsWith('image/');
 
-/** A picture on the clipboard. Text wins when both are there (Excel copies both). */
-export function pastedImage(data: DataTransfer | null): File | null {
-  if (!data || data.getData('text/plain').trim()) return null;
-  return [...data.files].find(isImage) ?? null;
+/** The pictures in a paste or a drop. In a paste, text wins when both are there (Excel copies both). */
+export function imagesIn(data: DataTransfer | null, pasted: boolean): File[] {
+  if (!data || (pasted && data.getData('text/plain').trim())) return [];
+  return [...data.files].filter(isImage);
 }
 
 /** Gray, and dark on white everywhere: also in a dark theme, a title bar and a selected (blue) row, which is otherwise not seen at all. */
@@ -53,8 +54,54 @@ function prepare(image: ImageBitmap, wanted: number): { canvas: HTMLCanvasElemen
 
 export interface Reading { first: ImageWord[]; second: ImageWord[] }
 
-/** Read the picture twice, at two sizes. Throws when it isn't a picture this browser can open. */
-export async function readWords(image: ImageBitmap): Promise<Reading> {
+/**
+ * The Mac's own text reader (/api/read-image), or null when it isn't there. The
+ * picture goes to the app's server on this same Mac and nowhere else. It reads
+ * small letters poorly, so it gets the picture enlarged. It says it is sure of
+ * everything, misread words too, so what it finds still needs the second
+ * reading to agree.
+ */
+async function readOnMac(image: ImageBitmap): Promise<ImageWord[] | null> {
+  const once = async (wanted: number) => {
+    const scale = Math.min(wanted, Math.sqrt(MAX_PIXELS / (image.width * image.height)));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const png = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
+    canvas.width = canvas.height = 0;
+    const res = png && await fetch('/api/read-image', { method: 'POST', body: png, cache: 'no-store' });
+    if (!res || !res.ok) return null;
+    const { words } = await res.json() as { words: Omit<ImageWord, 'confidence'>[] };
+    // Its boxes stand a little above and below the letters.
+    return words.map((w) => {
+      const pad = (w.y1 - w.y0) * 0.1;
+      return { text: w.text, confidence: 90, x0: w.x0 / scale, x1: w.x1 / scale, y0: (w.y0 + pad) / scale, y1: (w.y1 - pad) / scale };
+    });
+  };
+  try {
+    const words = await once(2);
+    if (!words?.length) return null;
+    const heights = words.map((w) => w.y1 - w.y0).sort((a, b) => a - b);
+    const best = LETTER_HEIGHT / heights[Math.floor(heights.length / 2)];
+    return best > 2.4 ? await once(Math.min(4, best)) ?? words : words;
+  } catch { return null; }
+}
+
+/** One picture at a time, however many were dropped. */
+let line: Promise<unknown> = Promise.resolve();
+
+/** Read the picture twice: with the Mac's reader and Tesseract, or with Tesseract at two sizes. `wanted` is asked when its turn comes. */
+export function readWords(image: ImageBitmap, wanted: () => boolean = () => true): Promise<Reading | null> {
+  const mine = line.then(() => (wanted() ? readNow(image) : null));
+  line = mine.catch(() => {});
+  return mine;
+}
+
+async function readNow(image: ImageBitmap): Promise<Reading> {
+  const onMac = await readOnMac(image);
   const { createWorker, PSM } = await import('tesseract.js');
   const worker = await createWorker('eng', 1, {
     workerPath: '/ocr/worker.min.js', corePath: '/ocr', langPath: '/ocr',
@@ -73,8 +120,9 @@ export async function readWords(image: ImageBitmap): Promise<Reading> {
     };
     const probe = await read(2);
     const heights = probe.words.filter((w) => /[A-Z0-9]{2}/.test(w.text)).map((w) => w.y1 - w.y0).sort((a, b) => a - b);
-    if (!heights.length) return { first: [], second: [] };
+    if (!heights.length) return { first: onMac ?? [], second: [] };
     const best = Math.min(4, Math.max(1, LETTER_HEIGHT / heights[Math.floor(heights.length / 2)]));
+    if (onMac) return { first: onMac, second: Math.abs(best / probe.scale - 1) > 0.15 ? (await read(best)).words : probe.words };
     const first = await read(best);
     // Two readings at the same size would always agree.
     const second = Math.abs(first.scale / probe.scale - 1) > 0.15 ? probe : await read(first.scale * 0.8);

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardPaste, Download, FileSpreadsheet, FolderInput, Mail, Users } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
-import { applyServiceWeek, daysReplaced, readServiceWeek } from '@/lib/utils/paste-box';
+import type { DayCases } from '@/components/chief/OrImageReview';
+import { applyOrCases, applyServiceWeek, daysReplaced, readServiceWeek } from '@/lib/utils/paste-box';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/chief/PageHeader';
@@ -51,6 +52,7 @@ export default function NightlyPlanPage() {
   const [week, setWeek] = useState<WeekSchedule | null>(null);
   const [showRoster, setShowRoster] = useState(false);
   const [showEveryone, setShowEveryone] = useState(false);
+  const [startWhole, setStartWhole] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState('');
   const [rotationTeams, setRotationTeams] = useState<RotationTeam[]>([]);
@@ -74,8 +76,15 @@ export default function NightlyPlanPage() {
     const saved = loadMasterSchedule();
     const day = nextEmailDay(saved, nextWorkday());
     const mine = serviceForNight(chiefServices(Object.keys(loadAllConfigs())), day, saved, loadMyName(), loadRotationTeams(), localStorage.getItem(STORAGE_KEYS.SELECTED_SERVICE));
-    if (mine) setServiceName(mine.name);
-    setDateIso(day);
+    // From the screenshots on This week: the service and day they filled.
+    const asked = new URLSearchParams(window.location.search);
+    const askedDay = asked.get('day');
+    const askedService = asked.get('service');
+    if (askedService) setServiceName(askedService); else if (mine) setServiceName(mine.name);
+    setStartWhole(asked.get('email') === 'week');
+    // Once only: a reload later opens on tonight again.
+    if (askedDay) window.history.replaceState(null, '', window.location.pathname);
+    setDateIso(askedDay && /^\d{4}-\d{2}-\d{2}$/.test(askedDay) ? askedDay : day);
     setMounted(true);
   }, []);
 
@@ -205,6 +214,15 @@ export default function NightlyPlanPage() {
     if (hasPatients) return null;
     return readServiceWeek(pasted, service, { today: localToday(), roster, master });
   }, [pasted, hasPatients, roster, config, service, master]);
+
+  function addDays(days: DayCases[], withPatients: boolean) {
+    if (!service || !days.length) return;
+    for (const d of days) applyOrCases(service, d.date, d.cases, { master, teams: rotationTeams, today: localToday(), withPatients });
+    setRoster(loadResidents());
+    const show = days.some((d) => d.date === dateIso) ? dateIso : days[0].date;
+    setDateIso(show);
+    setWeek(loadWeekSchedule(service.name, mondayOf(show)));
+  }
 
   function applyServiceEmail() {
     if (!parsedWeek || !service) return;
@@ -368,6 +386,8 @@ export default function NightlyPlanPage() {
         standing={rotTeam?.standing}
         tonight={nextEmailDay(master, nextWorkday())}
         postCallIds={postCallIds}
+        startWhole={startWhole}
+        onAddDays={addDays}
       />
     </div>
   );

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { mondayOfIso } from '@/lib/utils/chief-emails';
 import { nextWorkday, type ScheduleResident } from '@/lib/utils/schedule-builder';
 import type { MasterSchedule } from '@/lib/utils/master-schedule';
-import { OrImageReview } from '@/components/chief/OrImageReview';
+import { OrImagesReview } from '@/components/chief/OrImageReview';
 import { caseLine } from '@/lib/utils/or-paste';
 import {
   applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, readPaste, type Paste,
@@ -168,39 +168,28 @@ export function PastePreview({ text, today, roster, master, services, service: u
   );
 }
 
-/** A pasted screenshot of the Epic OR schedule: pick the service and day, check the cases, add them. */
-export function ImagePaste({ file, today, master, services, service: usual, dateIso: tonight, onAdded, onCancel }: {
-  file: File; today: string; master: MasterSchedule | null; services: ChiefService[]; service: ChiefService; dateIso: string;
-  onAdded: () => void; onCancel: () => void;
+/** Screenshots of the Epic OR schedule, one per day: pick the service, check the cases, add them. `onAdded` gets the service and the days filled. */
+export function ImagePaste({ files, onFiles, today, master, services, service: usual, onAdded, onCancel }: {
+  files: File[]; onFiles: (files: File[]) => void; today: string; master: MasterSchedule | null; services: ChiefService[]; service: ChiefService;
+  onAdded: (service: ChiefService, days: string[]) => void; onCancel: () => void;
 }) {
   const [pickedService, setPickedService] = useState<string | null>(null);
-  const [pickedDay, setPickedDay] = useState<string | null>(null);
-  const [found, setFound] = useState<string | null>(null);
   const service = services.find((s) => s.name === pickedService) ?? usual;
-  const date = pickedDay ?? found ?? tonight;
   return (
-    <section aria-label="The screenshot you pasted" className="space-y-3 rounded-[22px] border border-primary/30 bg-card p-5 shadow-[var(--shadow-card)]">
-      <h2 className="text-[16px] font-bold">OR schedule from a screenshot</h2>
-      <OrImageReview
-        file={file} today={today} expected={date} addTo={day(date)} onDate={setFound} onCancel={onCancel}
+    <section aria-label="Your screenshots" className="space-y-3 rounded-[22px] border border-primary/30 bg-card p-5 shadow-[var(--shadow-card)]">
+      <h2 className="text-[16px] font-bold">OR schedule from {files.length === 1 ? 'a screenshot' : `${files.length} screenshots`}</h2>
+      <OrImagesReview
+        files={files} onFiles={onFiles} today={today} onCancel={onCancel}
         controls={
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2">For
-              <select className={selectClass} value={service.name} onChange={(e) => setPickedService(e.target.value)}>
-                {services.map((s) => <option key={s.name}>{s.name}</option>)}
-              </select>
-            </label>
-            <label className="flex items-center gap-2">on
-              <select className={selectClass} value={date} onChange={(e) => setPickedDay(e.target.value)}>
-                {dayChoices(tonight, found).map((d) => <option key={d} value={d}>{day(d)}</option>)}
-              </select>
-            </label>
-          </div>
+          <label className="flex items-center gap-2">For
+            <select className={selectClass} value={service.name} onChange={(e) => setPickedService(e.target.value)}>
+              {services.map((s) => <option key={s.name}>{s.name}</option>)}
+            </select>
+          </label>
         }
-        onAdd={(cases, withPatients) => {
-          applyOrCases(service, date, cases, { master, teams: loadRotationTeams(), today, withPatients });
-          toast.success(`Added ${many(cases.length, 'case')} to ${day(date)}.`, { description: 'Check them against Epic.' });
-          onAdded();
+        onAdd={(days, withPatients) => {
+          for (const d of days) applyOrCases(service, d.date, d.cases, { master, teams: loadRotationTeams(), today, withPatients });
+          onAdded(service, days.map((d) => d.date));
         }}
       />
     </section>
