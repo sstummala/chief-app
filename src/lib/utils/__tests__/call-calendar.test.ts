@@ -1,6 +1,6 @@
 // The call and coverage calendars over the master schedule. Made-up names and dates.
 import assert from 'node:assert/strict';
-import { loadCalendar, refreshCalendar, saveCalendar,
+import { loadCalendar, copyIsOld, refreshCalendar, saveCalendar,
   applyCalendar, calendarDifferences, calendarKind, callFriday, mergeSnapshot, missingCalendars, readAwayTitle, readCalendars, readCallTitle,
   type CalendarSnapshot,
 } from '../call-calendar';
@@ -142,6 +142,14 @@ async function copyTest() {
   g.fetch = async () => ({ ok: true, json: async () => answer });
   assert.deepEqual(await refreshCalendar(), { linked: false, copyFrom: '2026-12-25T00:00:00.000Z' });
   assert.equal(loadCalendar()!.calendars.length, snap.calendars.length);
+  // A copy saved minutes ago is still a copy, not a link.
+  const now = new Date().toISOString();
+  answer = { linked: false, copy: { fetchedAt: now, calendars: snap.calendars } };
+  await refreshCalendar();
+  assert.deepEqual(await refreshCalendar(), { linked: false, copyFrom: now });
+  assert.equal(copyIsOld('2026-12-25T00:00:00.000Z', Date.parse('2026-12-27T00:00:00.000Z')), false);
+  assert.equal(copyIsOld('2026-12-25T00:00:00.000Z', Date.parse('2026-12-29T00:00:00.000Z')), true);
+  answer = { linked: false, copy: { fetchedAt: '2026-12-25T00:00:00.000Z', calendars: snap.calendars } };
   saveCalendar({ ...snap, fetchedAt: '2026-12-28T00:00:00.000Z' });
   assert.equal((await refreshCalendar(true)).copyFrom, '2026-12-28T00:00:00.000Z');
   saveCalendar(null);

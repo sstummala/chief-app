@@ -28,6 +28,8 @@ export interface CalendarSnapshot {
   /** When the calendars were last read (ISO time). */
   fetchedAt: string;
   calendars: { name: string; events: CalEvent[] }[];
+  /** From data/calendar-copy.json, not read through her link. */
+  copy?: true;
 }
 
 type Series = 'R4' | 'R2-R3' | 'R1';
@@ -300,11 +302,14 @@ export interface CalendarStatus {
 }
 
 const FRESH_MS = 10 * 60_000;
+/** After this, This week says when the copy was read, since later changes are not in it. */
+const COPY_STALE_MS = 3 * 24 * 60 * 60_000;
+export const copyIsOld = (copyFrom: string, now = Date.now()) => now - Date.parse(copyFrom) > COPY_STALE_MS;
 
 /** Reads the calendars again unless the copy is under ten minutes old. The last good copy stays when it can't. */
 export async function refreshCalendar(force = false): Promise<CalendarStatus> {
   const prev = loadCalendar();
-  if (!force && prev && Date.now() - Date.parse(prev.fetchedAt) < FRESH_MS) return { linked: true };
+  if (!force && prev && Date.now() - Date.parse(prev.fetchedAt) < FRESH_MS && !prev.copy) return { linked: true };
   try {
     const res = await fetch('/api/calendar', { cache: 'no-store' });
     const json = await res.json() as { linked?: boolean; error?: string; copy?: { fetchedAt: string } | null };
@@ -312,7 +317,7 @@ export async function refreshCalendar(force = false): Promise<CalendarStatus> {
       const copy = json.copy ? readCalendars(json.copy) : null;
       if (!copy || !json.copy || Number.isNaN(Date.parse(json.copy.fetchedAt))) return { linked: false };
       // Never over a later reading she had from the link.
-      if (!prev || prev.fetchedAt < json.copy.fetchedAt) saveCalendar({ fetchedAt: json.copy.fetchedAt, calendars: copy });
+      if (!prev || prev.fetchedAt < json.copy.fetchedAt) saveCalendar({ fetchedAt: json.copy.fetchedAt, calendars: copy, copy: true });
       return { linked: false, copyFrom: loadCalendar()!.fetchedAt };
     }
     const calendars = res.ok ? readCalendars(json) : null;

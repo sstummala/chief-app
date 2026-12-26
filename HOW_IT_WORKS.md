@@ -1,6 +1,6 @@
 # How the chief app works
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-26_
 
 Shilpa's plain-language description of the app. No patient information goes in this file.
 
@@ -57,14 +57,14 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *No evaluations for a holiday week,* and the teaching topic shown is only for the service she is on (on a weekend, the coming week's).
   - *Nightly email opens in the right place:* on the service she is on that day, and on the next working day, whatever tab she used last.
   - *Quieter.* Missing email addresses are said once instead of under every email, and the fairness notes moved from Heads-up into the Balance card.
-  - *Call and vacation before the link:* if a copy of the call and coverage calendars has been put on her Mac, the app uses it until she links them, and says which day the copy is from. A link always wins, and later changes to the calendars only arrive through the link.
+  - *Call and vacation without the link (2026-12-26, she asked for an easier way):* she does not need to set anything up. Claude reads the four calendars and saves a copy on her Mac, which the app uses. Later changes to the calendars show up once Claude refreshes the copy; she can ask for that any time. If the copy is more than three days old, This week says so. The Google link below is optional; it reads the calendars every few minutes, and it wins over the copy.
 - **Fewer clicks (2026-12-25, her pick: the fixes plus one paste box):**
   - *The team fills itself in.* On every service, the residents come from the schedule for that date, so there is no "Set the team" step and a change in the middle of a block shows by itself. She only adds what the schedule doesn't have: students and PAs, clinic half days, days off and the repeating week. If she takes a resident off with the ×, they stay off for that team's dates.
   - *Only her emails.* This week lists weekly and start-of-rotation emails only for the service she is on. Weeks on OB Days, OB Nights, Gyn Nights and Clinics have none. Each one is addressed to the whole team except her, and says who has no email address yet.
   - *One box for typing or pasting.* The box on This week still takes a to-do on one line. Paste something longer and the app says what it is: the coordinator's conference email, a service's weekly email, an OR schedule from Epic, or names with email addresses. It shows what it read, she can change the service or day, and nothing is saved until she presses Add. It warns before replacing a day already planned. If it can't tell what the text is, it says so and saves nothing. It is read on her Mac only, with no AI.
   - *Epic cases* pasted on a day with no plan yet also fill the rest of that day the way "Ready for you" does, drop yesterday's rooms that have no case, and suggest people for new rooms. On a day she already planned, only the cases are added. Patient names and MRNs are taken out; the box to include initials and MRN is off unless she ticks it.
   - *A to-do that looks like it has patient details* (a record number, birth date or phone number) is not saved. A bare patient name can't be recognised, so never type one.
-  - *Until the calendars are linked,* one line on This week says vacation and call come from the master schedule, which may be out of date, with a button to link them.
+  - *When there is neither a link nor a copy,* one line on This week says vacation and call come from the master schedule, which may be out of date, with a button to link them.
 - **Opens as its own app (2026-12-24):** Chief can be installed from Chrome into the Dock, and an open window offers a Reload after an update. Steps are in section 2.
 - **Call and vacation from Google Calendar (2026-12-24, her ask):** once linked, the app reads the four "UT ObGyn" calendars when This week or Nightly email opens and whenever she comes back to This week (at most every ten minutes). It only reads; it never changes a calendar.
   - *Linking it, once:* This week, ⋯ menu, "Call and vacation calendars". It gives her a small script to paste into Google Apps Script in the Google account that has the calendars, and she pastes back the link Google makes. Anyone who has that link could see the names and dates on those calendars, so it stays on her Mac and she should not share it. "Unlink" goes back to the master schedule; to switch the link itself off, archive the deployment in Google Apps Script.
