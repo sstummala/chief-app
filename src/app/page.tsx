@@ -27,7 +27,7 @@ import { ReadyNight } from '@/components/chief/ReadyNight';
 import { PastePreview, usualService } from '@/components/chief/PastePreview';
 import { RequestBox } from '@/components/chief/RequestBox';
 import { CalendarLink } from '@/components/chief/CalendarLink';
-import { refreshCalendar, type CalendarStatus } from '@/lib/utils/call-calendar';
+import { copyIsOld, refreshCalendar, type CalendarStatus } from '@/lib/utils/call-calendar';
 import { nightKeyFor } from '@/lib/utils/plan-request';
 import { balance, scheduleConflicts, type ConflictFix } from '@/lib/utils/schedule-checks';
 import { loadPeopleNotes, type PeopleNotes } from '@/lib/utils/people-notes';
@@ -531,12 +531,12 @@ export default function ThisWeekPage() {
         />
       )}
 
-      {calendar && !calendar.linked && !calendar.problem && !showCalendar && input.master && (
+      {calendar && !calendar.linked && !calendar.problem && !showCalendar && input.master && (!calendar.copyFrom || copyIsOld(calendar.copyFrom)) && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[18px] border border-border bg-card px-4 py-3 text-[14px]">
           <span className="min-w-0 flex-1">{calendar.copyFrom
-            ? `Call and vacation are a copy of the calendars from ${new Date(calendar.copyFrom).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Later changes need the link.`
+            ? `The call and vacation calendars were last checked ${new Date(calendar.copyFrom).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Ask Claude to refresh them.`
             : 'Vacation and call come from the master schedule, which may be out of date.'}</span>
-          <Button size="sm" variant="outline" onClick={() => setShowCalendar(true)}><CalendarSync className="h-3.5 w-3.5" />Link the calendars</Button>
+          <Button size="sm" variant="outline" onClick={() => setShowCalendar(true)}><CalendarSync className="h-3.5 w-3.5" />{calendar.copyFrom ? 'Details' : 'Link the calendars'}</Button>
         </p>
       )}
 
