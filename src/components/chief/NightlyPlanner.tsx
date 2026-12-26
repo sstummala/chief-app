@@ -191,7 +191,7 @@ export function NightlyPlanner({
     ? withPhiWeek(formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader, unavailability), days.map((d) => d.dateIso), phi)
     : withPhi(withWeekChanges(formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability), rotationName, config, dateIso, residents, emailHeader, unavailability), dateIso, phi);
   const pastedText = useMemo(() => readOrPaste(orPaste ?? ''), [orPaste]);
-  const [pastedCases, pickName] = usePickedNames(pastedText.cases);
+  const [pastedCases, fixCase] = usePickedNames(pastedText.cases);
   const pastedOver = pastedCases.length ? casesNotIn(plan.or, pastedCases) : [];
   const phiCount = Object.keys(phi.tags[dateIso] ?? {}).length;
 
@@ -313,7 +313,7 @@ export function NightlyPlanner({
   }
 
   function suggestTeam(blockId: string) {
-    const ids = suggestOrTeam(plan, blockId, config, dateIso, rested, unavailability, tally);
+    const ids = suggestOrTeam(plan, blockId, config, dateIso, rested, unavailability, tally, true);
     if (ids.length === 0) { toast.message('No one free to suggest for this room.'); return; }
     patch({ or: plan.or.map((b) => (b.id === blockId ? { ...b, residentIds: ids } : b)) });
   }
@@ -335,7 +335,7 @@ export function NightlyPlanner({
   }
 
   function suggestWholeDay() {
-    const r = suggestDay(plan, config, dateIso, residents, unavailability, tally, postCall);
+    const r = suggestDay(plan, config, dateIso, residents, unavailability, tally, postCall, true);
     if (!r.filled.length) { toast.message('Nothing empty to fill: every room and pager has someone.'); return; }
     patch(r.plan);
     toast.success('Suggested, fairly by the last two weeks:', { description: r.filled.join(' · ') });
@@ -566,7 +566,7 @@ export function NightlyPlanner({
                   <span>Add patient initials and MRN to this day&apos;s email (for the encrypted team email). Kept in this browser only, never in a backup, and erased after this week.</span>
                 </label>
                 {pastedCases.length > 0 && (
-                  <div className="max-h-72 overflow-auto rounded-md bg-card p-2 text-[13px]" role="group" aria-label="Cases that will be added"><PastedCases cases={pastedCases} withPatients={orPhiOn} onName={pickName} /></div>
+                  <div className="max-h-72 overflow-auto rounded-md bg-card p-2 text-[13px]" role="group" aria-label="Cases that will be added"><PastedCases cases={pastedCases} withPatients={orPhiOn} onFix={fixCase} /></div>
                 )}
                 <PasteLeftOut paste={pastedText} />
                 {pastedOver.length > 0 && <AlreadyThere date={dateIso} cases={pastedOver} value={orReplace} onChange={setOrReplace} />}

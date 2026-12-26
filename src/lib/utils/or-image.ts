@@ -37,6 +37,8 @@ export interface CaseDraft extends Record<CaseField, string> {
   procedureStart?: number;
   procedureEnd?: number;
   procedureWraps?: boolean;
+  /** Ends at the edge where Epic cut other names, with no "…" seen: whole or cut, hers to say. */
+  maybeCut?: boolean;
   /** Takes this row's own patient out of what she types. A function, so the name itself is never in the row's data. */
   withoutPatient?: (text: string) => string;
   /** The status says the case is canceled. */
@@ -626,7 +628,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
 function atTheEdge(cases: CaseDraft[], height: number): CaseDraft[] {
   const edge = Math.max(0, ...cases.filter((c) => c.cut).map((c) => c.procedureEnd ?? 0));
   return cases.map((c) => (edge && !c.cut && !c.procedureWraps && (c.procedureEnd ?? 0) > edge - height * 2.2
-    ? { ...c, cut: true, state: { ...c.state, procedure: 'check' as const } } : c));
+    ? { ...c, maybeCut: true, state: { ...c.state, procedure: 'check' as const } } : c));
 }
 
 /**

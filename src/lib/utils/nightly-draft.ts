@@ -238,7 +238,7 @@ export function draftNight(
     const guessed = (b: DayPlan['or'][number]) => !b.note && before.some((x) => x.label === b.label && (x.room ?? '') === (b.room ?? ''));
     const guesses = new Set(plan.or.filter(guessed).map((b) => b.id));
     plan = { ...plan, or: addCases(plan.or, cases, replace).filter((b) => b.cases?.some((c) => c.trim()) || !guesses.has(b.id)) };
-    const staffed = suggestDay(plan, config, dateIso, people, unavailability, tallyRecent(name, dateIso, people), postCall).plan.or;
+    const staffed = suggestDay(plan, config, dateIso, people, unavailability, tallyRecent(name, dateIso, people), postCall, true).plan.or;
     plan = { ...plan, or: plan.or.map((b) => (had.has(b.id) ? b : staffed.find((s) => s.id === b.id) ?? b)) };
   }
 

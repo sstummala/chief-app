@@ -22,6 +22,9 @@ import { sameName } from './master-schedule';
 import { attendingsOf, type AssignmentBlock } from './schedule-builder';
 import { STORAGE_KEYS } from './storage-keys';
 
+/** What `unsure` says when the row names no room. */
+export const NO_ROOM = 'no OR listed';
+
 export interface PastedCase {
   room: string;
   surgeon?: string;
@@ -276,7 +279,7 @@ export function readOrPaste(text: string): OrPaste {
     if (caseLike && !time) unsure.push('no time');
     if (caseLike && !surgeon) unsure.push('no attending');
     const where = roomHere ?? room;
-    if (!where) unsure.push('no OR listed');
+    if (!where) unsure.push(NO_ROOM);
     const found: PastedCase = { room: where || 'OR', surgeon, time, procedure, ...(initials ? { initials } : {}), ...(mrn ? { mrn } : {}), ...(unsure.length ? { unsure } : {}) };
     (CANCELED.test(line) ? out.canceled : out.cases).push(found);
   }

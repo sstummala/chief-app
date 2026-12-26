@@ -232,6 +232,8 @@ export function suggestOrTeam(
   residents: ScheduleResident[],
   unavailability: UnavailabilityStore,
   tally: Map<string, Tally>,
+  /** A room added to a day that is already planned: whoever holds a pager is asked last. */
+  keepPagersFree = false,
 ): string[] {
   const block = plan.or.find((b) => b.id === blockId);
   const busy = new Set([
@@ -241,7 +243,8 @@ export function suggestOrTeam(
   const weekday = weekdayOf(dateIso);
   const free = residents.filter((r) =>
     !busy.has(r.id) && !unavailableReason(r, dateIso, unavailability) && r.continuity?.weekday !== weekday);
-  const orDays = (r: ScheduleResident) => tally.get(r.id)?.or ?? 0;
+  const holding = new Set(keepPagersFree ? Object.values(plan.services ?? {}).map((s) => s.pagerId) : []);
+  const orDays = (r: ScheduleResident) => (tally.get(r.id)?.or ?? 0) + (holding.has(r.id) ? 1000 : 0);
 
   if (block && needsSenior(block, config)) {
     const lead = fewest(free.filter(isSenior), orDays);
@@ -251,7 +254,10 @@ export function suggestOrTeam(
     return [lead, second].filter((r): r is ScheduleResident => !!r).map((r) => r.id);
   }
   const unsure = !!block && isOncService(blockService(block, config));
-  const lead = (unsure && fewest(free.filter(isSenior), orDays)) || (block && !basicRoom(block) && fewest(free.filter((r) => isResident(r) && r.pgyLevel >= 2), orDays)) || fewest(free.filter(isResident), orDays);
+  const bigger = !!block && !basicRoom(block);
+  const leadFrom = (who: ScheduleResident[], anyone: boolean) => (unsure && fewest(who.filter(isSenior), orDays)) || (bigger && fewest(who.filter((r) => isResident(r) && r.pgyLevel >= 2), orDays)) || (anyone ? fewest(who.filter(isResident), orDays) : null);
+  // Someone without a pager who can lead this room, before the pager holder.
+  const lead = leadFrom(free.filter((r) => !holding.has(r.id)), !bigger) || leadFrom(free, true);
   if (!lead) return [];
   const student = fewest(free.filter((r) => r.role === 'student'), orDays);
   return [lead, student].filter((r): r is ScheduleResident => !!r).map((r) => r.id);
@@ -370,7 +376,16 @@ export function checkDay(
     if (!serviceDay(plan, svc).pagerId) checks.push({ level: 'warn', text: `No one is holding the ${svc} pager.` });
     else if (holder) {
       const free = betterPager(plan, svc, dateIso, residents.filter((r) => !postCallIds.includes(r.id)), unavailability, new Map());
-      if (free) checks.push({ level: 'warn', text: `${holder.name} has the ${svc} pager and is in the OR. ${free.name} is not in an OR.` });
+      const operating = plan.or.some((b) => b.residentIds.includes(holder.id));
+      const busy = operating ? 'is in the OR' : holder.continuity?.weekday === weekday ? `has ${holder.continuity.half} continuity clinic` : '';
+      if (free && busy) checks.push({ level: 'warn', text: `${holder.name} has the ${svc} pager and ${busy}. ${free.name} is ${operating ? 'not in an OR' : 'free'}.` });
+      else if (operating) {
+        // Free, but not someone the app would give this pager to (an R1 and the Onc pager): she decides.
+        const taken = new Set([...plan.or, ...plan.clinic].flatMap((b) => b.residentIds));
+        const spare = residents.filter((r) => isResident(r) && !taken.has(r.id) && !postCallIds.includes(r.id) && r.continuity?.weekday !== weekday
+          && !unavailableReason(r, dateIso, unavailability) && !Object.values(plan.services ?? {}).some((s) => s.pagerId === r.id));
+        if (spare.length) checks.push({ level: 'warn', text: `${holder.name} has the ${svc} pager and is in the OR. ${spare.map((r) => `${r.name} (R${r.pgyLevel})`).join(' and ')} ${spare.length > 1 ? 'have' : 'has'} no OR or clinic.` });
+      }
     }
   }
   if (config.overnight && !plan.overnightId) checks.push({ level: 'warn', text: 'No R3/R4 on overnight onc PRN.' });
@@ -809,17 +824,18 @@ export function freePagers(
   return { plan: p, filled };
 }
 
-/** Someone suitable for the pager when its holder is in an OR (then only someone who isn't), or is post-call or away: `residents` are the ones who can work. */
+/** Someone suitable for the pager when its holder is in an OR or has continuity clinic that day (then only someone who has neither), or is post-call or away: `residents` are the ones who can work. */
 function betterPager(plan: DayPlan, svc: string, dateIso: string, residents: ScheduleResident[], unavailability: UnavailabilityStore, tally: Map<string, Tally>): ScheduleResident | null {
   const inOr = idsIn(plan.or);
   const holder = serviceDay(plan, svc).pagerId;
   if (!holder) return null;
   const there = residents.find((x) => x.id === holder);
   const away = !there || !!unavailableReason(there, dateIso, unavailability);
-  if (!away && !inOr.has(holder)) return null;
+  const atClinic = (r: ScheduleResident) => r.continuity?.weekday === weekdayOf(dateIso);
+  if (!away && !inOr.has(holder) && !atClinic(there!)) return null;
   const inClinic = idsIn(plan.clinic);
   const r = suggestPager(plan, svc, dateIso, residents.filter((x) => !inClinic.has(x.id)), unavailability, tally);
-  return r && (away || !inOr.has(r.id)) ? r : null;
+  return r && (away || (!inOr.has(r.id) && !atClinic(r))) ? r : null;
 }
 
 /**
@@ -837,6 +853,7 @@ export function suggestDay(
   unavailability: UnavailabilityStore,
   tally: Map<string, Tally>,
   postCallIds: string[] = [],
+  keepPagersFree = false,
 ): { plan: DayPlan; filled: string[] } {
   const pool = residents.filter((r) => !postCallIds.includes(r.id));
   let p: DayPlan = { ...plan, or: plan.or.map((b) => ({ ...b, residentIds: [...b.residentIds] })) };
@@ -846,7 +863,7 @@ export function suggestDay(
   const nowhere = (b: AssignmentBlock) => Number(!!b.cases?.length && !/\d/.test(b.room ?? ''));
   for (const b of [...p.or].sort((x, y) => nowhere(x) - nowhere(y) || Number(basicRoom(x)) - Number(basicRoom(y)) || roomSize(y) - roomSize(x))) {
     if (b.residentIds.length) continue;
-    const ids = suggestOrTeam(p, b.id, config, dateIso, pool, unavailability, tally);
+    const ids = suggestOrTeam(p, b.id, config, dateIso, pool, unavailability, tally, keepPagersFree);
     if (ids.length) { b.residentIds = ids; filled.push(`${orName(b)}: ${ids.map(nameOf).join(', ')}`); }
   }
   for (const svc of pagerServicesOf(config)) {
@@ -892,7 +909,7 @@ export function removedLines(before: string, after: string): string[] {
   const keys = new Set(now.map((l) => l.key));
   const rooms = new Set(now.map((l) => l.room));
   const gone = was.filter((l) => l.room && !rooms.has(l.room) && !l.isCase).map((l) => `Removed: ${l.text.split(': ')[0]}`);
-  return [...gone, ...was.filter((l) => l.isCase && rooms.has(l.room) && !keys.has(l.key)).map((l) => `Removed from ${l.text}`)];
+  return [...gone, ...was.filter((l) => l.isCase && !keys.has(l.key)).map((l) => `Removed from ${l.text}`)];
 }
 
 interface EmailLine { text: string; key: string; room?: string; isCase?: boolean; /** The case's attending. */ by?: string; /** More than one attending in its room. */ shared?: boolean }

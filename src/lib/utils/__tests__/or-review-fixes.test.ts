@@ -120,7 +120,8 @@ const wasMail = mail([{ ...hsu, cases: ['7:30 AM LEEP'] }, { id: 'q', label: 'Qu
 const nowMail = mail([{ ...hsu, cases: ['7:30 AM D&C'] }, { id: 'q', label: 'Quill OR', room: 'KFK OR 06', residentIds: ['r4'], cases: ['7:30 AM D&C'] }]);
 assert.deepEqual(changedLines(wasMail, nowMail), ['KFK OR 04: 7:30 AM D&C', 'KFK OR 06: 7:30 AM D&C']);
 assert.deepEqual(removedLines(wasMail, nowMail), ['Removed from KFK OR 04: 7:30 AM LEEP', 'Removed from KFK OR 06: 7:30 AM LEEP']);
-assert.deepEqual(removedLines(wasMail, mail([])), ['Removed: KFK OR 04 (Hsu)', 'Removed: KFK OR 06 (Quill)']);
+// A whole room that goes still names each case that went with it.
+assert.deepEqual(removedLines(wasMail, mail([])), ['Removed: KFK OR 04 (Hsu)', 'Removed: KFK OR 06 (Quill)', 'Removed from KFK OR 04: 7:30 AM LEEP', 'Removed from KFK OR 06: 7:30 AM LEEP']);
 const tagged = tagCases({ tags: {}, include: {} }, '2027-01-11', [{ room: 'KFK OR 04', time: '7:30 AM', procedure: 'D&C', mrn: '11111111' }, { room: 'KFK OR 06', time: '7:30 AM', procedure: 'D&C', mrn: '22222222' }]);
 const told = withPhi(`Changes:\n- ${changedLines(wasMail, nowMail).join('\n- ')}\n- ${removedLines(nowMail, wasMail).join('\n- ')}\n\n${nowMail}`, '2027-01-11', tagged);
 for (const l of told.split('\n')) if (/^- KFK/.test(l)) assert.ok(l.endsWith(/OR 04/.test(l) ? '— 11111111' : '— 22222222'), l);
@@ -188,3 +189,22 @@ assert.ok(checkDay({ ...emptyDayPlan(), or: [{ ...stale, cases: ['7:30 AM LEEP (
 // At IHC a room nobody placed is not known to be GynOnc.
 const two2services = { services: ['IMED Onc', 'IMED Benign'], pagers: [] } as never;
 assert.ok(!checkDay({ ...emptyDayPlan(), or: [{ ...pair, room: 'IMC OR 11', residentIds: ['r2'] }] }, two2services, '2027-01-12', people, {}).some((c) => /no R3 or R4|only one person/.test(c.text)));
+
+// ── Seventh review ──
+// A room added to a planned day goes to someone free before the pager holder; a pager holder with clinic hands it on.
+const paged = { ...emptyDayPlan(), or: [{ ...pair, residentIds: [] }], services: { 'Benign Gyn': { pagerId: 'r2' } } };
+const duo = [person('r2', 2), person('r3', 3)];
+assert.deepEqual(suggestDay(paged, gyn, '2027-01-12', duo, {}, new Map([['r3', { or: 9, clinic: 0, pager: 0, night: 0, days: 9 }]]), [], true).plan.or[0].residentIds, ['r3']);
+assert.deepEqual(suggestDay(paged, gyn, '2027-01-12', [duo[0]], {}, new Map(), [], true).plan.or[0].residentIds, ['r2'], 'no one else');
+const tuesday = { ...person('r2', 2), continuity: { weekday: 2 as const, half: 'PM' as const } };
+const idle = { ...paged, or: [] };
+assert.ok(checkDay(idle, gyn, '2027-01-12', [tuesday, duo[1]], {}).some((c) => /has the Benign Gyn pager and has PM continuity clinic/.test(c.text)));
+assert.equal(freePagers(idle, gyn, '2027-01-12', [tuesday, duo[1]], {}, new Map()).plan.services!['Benign Gyn'].pagerId, 'r3');
+assert.ok(!checkDay(idle, gyn, '2027-01-13', [tuesday, duo[1]], {}).some((c) => /continuity/.test(c.text)));
+// The Onc pager isn't given to an R1, but she is told one is free.
+const oncDay = { ...emptyDayPlan(), or: [{ ...pair, residentIds: ['r4'] }], services: { GynOnc: { pagerId: 'r4' } } };
+assert.ok(checkDay(oncDay, { services: ['GynOnc'], pagers: ['GynOnc'] } as never, '2027-01-12', [person('r4', 4), person('r1', 1)], {}).some((c) => c.level === 'warn' && /\(R1\) has no OR or clinic/.test(c.text)));
+// Unfinished names get no label, and unlikely ends are not offered.
+assert.ok(suggestNames('PORT PLACEMENT, INTRA…', '', [], true).every((s) => !/INTRAUTERINE/.test(s.name)));
+assert.ok(suggestNames('VAGINAL HYSTERECTOMY WITH UTEROS…', '', [], true).every((s) => !s.why.startsWith('word completed') || !s.label));
+assert.ok(offered('VAGINAL HYSTERECTOMY WITH UTEROS…').some((n) => /SUSPENSION$/.test(n)));

@@ -96,8 +96,9 @@ function endings(word: string, before: string, vocabulary: Set<string>): string[
   if (/\bovar(y|ian)\W*$/i.test(before)) likely.sort((a, b) => Number(b === 'cystectomy') - Number(a === 'cystectomy'));
   // "DIAGNOSTIC LAPAR…" ends in the noun.
   if (/\b(diagnostic|operative)\W*$/i.test(before)) likely.sort((a, b) => Number(/scopy$/.test(b)) - Number(/scopy$/.test(a)));
+  if (/\b(port|catheter|chemo\w*)\b/i.test(before) && 'intraperitoneal'.startsWith(word)) return ['intraperitoneal'];
   if (word.length < 4) return likely.slice(0, 3);
-  return [...new Set([...likely, ...[...vocabulary].filter((v) => v.startsWith(word))])].slice(0, 3);
+  return [...new Set([...likely, ...[...vocabulary].filter((v) => v.startsWith(word) && !v.endsWith('ally'))])].slice(0, 3);
 }
 
 /** The line with each misread word put right, and a cut last word completed. */
@@ -212,5 +213,5 @@ export function suggestNames(text: string, surgeon: string, used: UsedName[], cu
     return s.rank >= 1.9 && kinds.get(first)! > 3;
   }));
   return [...sorted.filter((s) => !later.has(s)), ...later]
-    .slice(0, 5).map(({ name, why }) => { const label = labelFor(name); return { name, why, ...(label ? { label } : {}) }; });
+    .slice(0, 5).map(({ name, why }) => { const label = why.startsWith('word completed') ? null : labelFor(name); return { name, why, ...(label ? { label } : {}) }; });
 }

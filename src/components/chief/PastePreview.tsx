@@ -59,7 +59,7 @@ export function PastePreview({ text, today, roster, master, services, service: u
     [text, today, roster, master, services, usual, forced],
   );
   const paste = found.find((p) => p.kind === pickedKind) ?? found[0];
-  const [cases, pickName] = usePickedNames(paste?.kind === 'or' ? paste.cases : NONE);
+  const [cases, fixCase] = usePickedNames(paste?.kind === 'or' ? paste.cases : NONE);
   const service = forced ?? (paste?.kind === 'service' ? paste.service : usual);
   const date = pickedDay ?? (paste?.kind === 'or' ? paste.date : null) ?? tonight;
 
@@ -155,7 +155,7 @@ export function PastePreview({ text, today, roster, master, services, service: u
               </select>
             </label>
           </div>
-          <PastedCases cases={cases} withPatients={withPatients} onName={pickName} />
+          <PastedCases cases={cases} withPatients={withPatients} onFix={fixCase} />
           <PasteLeftOut paste={paste} />
           <label className="flex items-start gap-2 text-[13px]">
             <input type="checkbox" checked={withPatients} onChange={(e) => setWithPatients(e.target.checked)} className="mt-0.5 size-[18px] shrink-0" />

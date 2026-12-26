@@ -12,7 +12,7 @@ import {
 } from '@/lib/utils/or-image';
 import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
 import { CUT, loadUsedNames, looksMisread, suggestNames, withThisWeek, type NameSuggestion, type UsedName } from '@/lib/utils/case-names';
-import { caseLine, type OrPaste, type PastedCase } from '@/lib/utils/or-paste';
+import { NO_ROOM, caseLine, type OrPaste, type PastedCase } from '@/lib/utils/or-paste';
 import { dateIn, knownPlaces, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
 
 const ALL_FIELDS: CaseField[] = ['room', 'time', 'surgeon', 'initials', 'mrn', 'procedure'];
@@ -283,11 +283,11 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
   const edit = (key: string, id: string, k: CaseField, value: string) =>
     change(key, id, (r) => ({
       ...r, [k]: value, state: { ...r.state, [k]: 'ok' }, shown: r.shown.includes(k) ? r.shown : [...r.shown, k],
-      ...(k === 'procedure' ? { cut: CUT.test(value), typing: true } : {}),
+      ...(k === 'procedure' ? { cut: CUT.test(value), maybeCut: false, typing: true } : {}),
     }));
   // A name she picked is hers: the row closes again.
   const pick = (key: string, id: string, name: string) => {
-    change(key, id, (r) => ({ ...r, procedure: name, cut: false, typing: false, state: { ...r.state, procedure: 'ok' }, shown: r.shown.filter((k) => k !== 'procedure') }));
+    change(key, id, (r) => ({ ...r, procedure: name, cut: false, maybeCut: false, typing: false, state: { ...r.state, procedure: 'ok' }, shown: r.shown.filter((k) => k !== 'procedure') }));
     focusRow(id);
   };
   const looksRight = (key: string, id: string) => {
@@ -515,8 +515,9 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
 /** Full names to pick from, each with where it comes from. A pick is hers: nothing is filled in without one. */
 function NameIdeas({ row, saved, settled, onPick }: { row: Row; saved: UsedName[]; settled: string; onPick: (name: string) => void }) {
   const { procedure, surgeon } = row;
-  const part = !!(row.cut || row.typing);
+  const part = !!(row.cut || row.maybeCut || row.typing);
   const ideas = useMemo(() => suggestNames(procedure, surgeon, withThisWeek(saved, JSON.parse(settled) as { procedure: string; surgeon: string }[]), part), [procedure, surgeon, saved, settled, part]);
+  if (row.maybeCut) return <><p className="text-[13px] text-muted-foreground">This ends where Epic cut other names, so it may go on. If it is whole, it looks right.</p>{ideas.length > 0 && <NamePicks ideas={ideas} onPick={onPick} />}</>;
   if (!ideas.length) {
     return row.cut ? <p className="text-[13px] text-muted-foreground">No name you have used, and no common one, starts this way. Type the rest from Epic.</p> : null;
   }
@@ -575,16 +576,38 @@ function repeated(shots: { date: string | null; rows: Row[] }[]): Set<string> {
   return out;
 }
 
+/** What she fixed on a copied case before adding it. */
+type PastedFix = Partial<Pick<PastedCase, 'procedure' | 'room'>>;
+
 /** Copied cases with the names she picked for the ones that were cut off or misspelled. */
-export function usePickedNames(cases: PastedCase[]): [PastedCase[], (c: PastedCase, name: string) => void] {
-  const [names, setNames] = useState<Record<string, string>>({});
+export function usePickedNames(cases: PastedCase[]): [PastedCase[], (c: PastedCase, fix: PastedFix) => void] {
+  const [fixed, setFixed] = useState<Record<string, PastedFix>>({});
   const key = (c: PastedCase) => [c.room, c.time, c.surgeon, c.procedure].join('|');
-  const picked = useMemo(() => cases.map((c) => (names[key(c)] ? { ...c, procedure: names[key(c)] } : c)), [cases, names]);
-  return [picked, (c, name) => setNames((cur) => ({ ...cur, [key(cases[picked.indexOf(c)] ?? c)]: name }))];
+  const picked = useMemo(() => cases.map((c) => {
+    const f = fixed[key(c)];
+    if (!f) return c;
+    const unsure = f.room ? c.unsure?.filter((u) => u !== NO_ROOM) : c.unsure;
+    return { ...c, ...f, unsure: unsure?.length ? unsure : undefined };
+  }), [cases, fixed]);
+  return [picked, (c, fix) => setFixed((cur) => { const k = key(cases[picked.indexOf(c)] ?? c); return { ...cur, [k]: { ...cur[k], ...fix } }; })];
+}
+
+/** One field of a copied case, taken over on Enter or when she leaves it: the case can move to another heading, so not while she types. */
+function FixLine({ label, value, placeholder, onDone }: { label: string; value: string; placeholder?: string; onDone: (value: string) => void }) {
+  const done = (v: string) => { if (v.trim() && v.trim() !== value) onDone(v.trim()); };
+  return (
+    <label className="mt-1 flex max-w-xl items-center gap-2 text-[12px] text-muted-foreground">
+      <span className="shrink-0">{label}</span>
+      <Input
+        key={value} defaultValue={value} placeholder={placeholder} className="h-8 min-w-0 flex-1 text-[13px] text-foreground"
+        onBlur={(e) => done(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done(e.currentTarget.value); } }}
+      />
+    </label>
+  );
 }
 
 /** Copied text: the cases under their ORs, with what to check beside each. */
-export function PastedCases({ cases, withPatients, onName }: { cases: PastedCase[]; withPatients: boolean; onName: (c: PastedCase, name: string) => void }) {
+export function PastedCases({ cases, withPatients, onFix }: { cases: PastedCase[]; withPatients: boolean; onFix: (c: PastedCase, fix: PastedFix) => void }) {
   const [saved] = useState(loadUsedNames);
   const rooms = [...new Set(cases.map((c) => c.room))];
   return (
@@ -602,11 +625,13 @@ export function PastedCases({ cases, withPatients, onName }: { cases: PastedCase
               {here.map((c, i) => (
                 <li key={i}>
                   {[caseLine(c), rooms.length < cases.length && new Set(here.map((x) => x.surgeon)).size > 1 && c.surgeon, withPatients && ([c.initials, c.mrn].filter(Boolean).join(' ') || 'no initials or MRN found')].filter(Boolean).join(' · ')}
-                  {!!c.unsure?.length && <span className={cn(warn, 'text-[13px]')}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{c.unsure.join('; ')}. Fix it on the day after adding.</span>}
+                  {!!c.unsure?.length && <span className={cn(warn, 'text-[13px]')}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{c.unsure.join('; ')}.{c.unsure.some((u) => u !== NO_ROOM) && ' Fix it on the day after adding.'}</span>}
+                  {!named && <FixLine label="OR for this case" value="" placeholder="KFK OR 04" onDone={(room) => onFix(c, { room })} />}
                   {(CUT.test(c.procedure) || looksMisread(c.procedure, saved)) && (
                     <div className="mt-1 space-y-1">
                       <p className={cn(warn, 'text-[13px]')}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />This name looks cut off or misspelled.</p>
-                      <NamePicks ideas={suggestNames(c.procedure, c.surgeon ?? '', saved, CUT.test(c.procedure))} onPick={(name) => onName(c, name)} />
+                      <NamePicks ideas={suggestNames(c.procedure, c.surgeon ?? '', saved, CUT.test(c.procedure))} onPick={(procedure) => onFix(c, { procedure })} />
+                      <FixLine label="Case name" value={c.procedure} onDone={(procedure) => onFix(c, { procedure })} />
                     </div>
                   )}
                 </li>
@@ -664,7 +689,7 @@ function Field({ k, row, onChange }: { k: CaseField; row: Row; onChange: (value:
   return (
     <label className={cn('block', WIDTH[k])}>
       <span className="mb-0.5 flex gap-1 whitespace-nowrap text-[12px] text-muted-foreground">
-        {LABEL[k]}{state !== 'ok' && <span className="font-semibold text-[var(--soon)]">{k === 'procedure' && row.cut ? 'cut off' : state === 'check' ? 'check' : 'not read'}</span>}
+        {LABEL[k]}{state !== 'ok' && <span className="font-semibold text-[var(--soon)]">{k === 'procedure' && row.cut ? 'cut off' : k === 'procedure' && row.maybeCut ? 'check, may be cut off' : state === 'check' ? 'check' : 'not read'}</span>}
       </span>
       {k === 'procedure' ? (
         <Textarea
