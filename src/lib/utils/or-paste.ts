@@ -30,19 +30,19 @@ export interface PastedCase {
   mrn?: string;
 }
 
-const ROOM = /\b((?:[A-Z][A-Za-z]{0,5}\s+){0,2}OR\s*0?\d{1,2})\b/;
-const TIME = /\b((?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AP]M)?|(?:[01]\d|2[0-3])[0-5]\d)\b/i;
+export const ROOM = /\b((?:[A-Z][A-Za-z]{0,5}\s+){0,2}OR\s*0?\d{1,2})\b/;
+export const TIME = /\b((?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AP]M)?|(?:[01]\d|2[0-3])[0-5]\d)\b/i;
 const MRN = /\b(?:MRN[:#\s]*)?(\d{7,10})\b/i;
 // "Doe, Jane" / "Doe, Jane A": both parts in mixed case (procedure shorthand like "TLH, BS" is capitals).
 const PATIENT = /\b([A-Z][a-z'’-]+(?:[A-Z][a-z'’-]+)?),\s*([A-Z][a-z'’-]+)(?:\s+[A-Z]\.?(?![A-Za-z]))?/;
 const SURGEON = /(?:\bDr\.?\s+([A-Z][A-Za-z'’-]+))|(?:\b([A-Z][A-Za-z'’-]+),\s*[A-Z][A-Za-z'’-]+(?:\s+[A-Z]\.?(?![A-Za-z]))?,?\s+(?:MD|DO)\b)|(?:surgeon:?\s*([A-Z][A-Za-z'’-]+))/;
-const PROCEDURE_HINT = /\b(lsc|laparoscop|hyst|tlh|tah|tvh|bso|uso|bs\b|d&c|ectomy|otomy|plasty|scopy|ablation|biopsy|debulk|staging|repair|tvt|sling|iud|leep|cone|excision|resection|cyst|myom|exam under|eua|robotic|ra-|xl\b|ex lap|cerclage|cesarean|c-section|removal|placement|insertion)/i;
+export const PROCEDURE_HINT = /\b(?:lsc|laparoscop|hyst|tlh|tah|tvh|bso|uso|bs\b|d&c|d&e|ablation|biopsy|debulk|staging|repair|tvt|sling|iud|leep|cone|excision|resection|cyst|myom|exam under|eua|robotic|ra-|xl\b|ex lap|cerclage|cesarean|c-section|removal|placement|insertion|coniz)|\b[a-z-]*(?:ectomy|otomy|ostomy|plasty|scopy|rrhaphy|pexy|cleisis|centesis|suspension)\b/i;
 
 // Epic often prints names in capitals: "DOE,JANE A".
 const PATIENT_CAPS = /\b([A-Z][A-Z'’-]+),\s*([A-Z][A-Z'’-]+)(?:\s+[A-Z]\.?(?![A-Za-z]))?(?![A-Za-z])/;
 const NOT_A_NAME = /^(OR|AM|PM|MD|DO|LOA|HIPEC|PALND|PPALND|USLS|EUA|ERAS)$/;
 /** Ordinary words of a procedure line that a name must not be mistaken for. */
-const PLAIN_WORD = /^(total|bilateral|unilateral|left|right|with|without|and|or|the|of|for|to|via|possible|poss|planned|diagnostic|operative|exploratory|vaginal|abdominal|pelvic|radical|simple|modified|open|partial|complete|anterior|posterior|endometrial|endometriosis|cervical|uterine|ovarian|fallopian|tubal|vulvar|vulva|lymph|node|nodes|sentinel|mapping|washings|frozen|lysis|adhesions|assisted|supracervical|minimally|invasive|general|mac|spinal|room|surgeon|attending|patient|procedure|stage|level|sterilization|omentum|peritoneal|bowel|bladder|ureteral|ureter|stent|stents|suction|sharp|dilation|curettage|dilatation|evacuation|mesh|colpopexy|prolapse|incision|drainage|abscess|bartholin|mirena|nexplanon|foley)$/i;
+const PLAIN_WORD = /^(total|bilateral|unilateral|left|right|with|without|and|or|the|of|for|to|via|possible|poss|planned|diagnostic|operative|exploratory|vaginal|abdominal|pelvic|radical|simple|modified|open|partial|complete|anterior|posterior|endometrial|endometriosis|cervical|uterine|ovarian|fallopian|tubal|vulvar|vulva|lymph|node|nodes|sentinel|mapping|washings|frozen|lysis|adhesions|assisted|supracervical|minimally|invasive|general|mac|spinal|room|surgeon|attending|patient|procedure|stage|level|sterilization|omentum|interval|primary|secondary|revision|bilat|robotic|peritoneal|bowel|bladder|ureteral|ureter|stent|stents|suction|sharp|dilation|curettage|dilatation|evacuation|mesh|colpopexy|prolapse|incision|drainage|abscess|bartholin|mirena|nexplanon|foley)$/i;
 const PARTICLE = /^(de|del|la|las|los|van|von|der|den|di|da|dos|du|el|al|st\.?|san|santa|le|mac|bin|ibn|abu)$/i;
 /** A word that could be a name in mixed case: not a procedure word or a plain one. */
 const mixedName = (w: string) => !PROCEDURE_HINT.test(w) && !PLAIN_WORD.test(w);
@@ -130,6 +130,9 @@ export function parseOrPaste(text: string): PastedCase[] {
     let procedure = procCell;
     if (cells.length === 1) {
       procedure = procedure.replace(ROOM, '').replace(TIME, '').replace(SURGEON, '');
+    } else {
+      // A cell can hold more than the procedure: "KFK OR 02 0730 Doe, Jane TLH".
+      procedure = procedure.replace(ROOM, '').replace(new RegExp(`^\\W*${TIME.source}`, 'i'), '');
     }
     procedure = scrubProcedure(procedure.replace(SURGEON, ''));
     if (!procedure) continue;

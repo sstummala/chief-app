@@ -1,0 +1,77 @@
+// Made-up patients, MRNs and surgeons only. Words are placed as a screenshot reader reports them.
+import assert from 'node:assert/strict';
+import { caseProblem, emptyCase, readCases, toCases, UNREADABLE, type ImageWord } from '../or-image';
+import { caseLine, scrubProcedure } from '../or-paste';
+
+/** Text at x,y: 10 px a letter, letters 10 px tall. A trailing ~40 sets the confidence of a word. */
+function put(x: number, y: number, text: string): ImageWord[] {
+  let at = x;
+  return text.split(' ').map((t) => {
+    const [word, sure] = t.split('~');
+    const w = { text: word, confidence: sure ? Number(sure) : 95, x0: at, y0: y, x1: at + word.length * 10, y1: y + 10 };
+    at = w.x1 + 5;
+    return w;
+  });
+}
+const X = { room: 0, time: 150, patient: 250, mrn: 420, procedure: 550, surgeon: 1000 };
+const row = (y: number, c: Partial<Record<keyof typeof X, string>>) => (Object.keys(c) as (keyof typeof X)[]).flatMap((k) => put(X[k], y, c[k]!));
+const heading = row(0, { room: 'Room', time: 'Time', patient: 'Patient', mrn: 'MRN', procedure: 'Procedure', surgeon: 'Primary Surgeon' });
+const doe = { room: 'KFK OR 02', time: '0730', patient: 'Doe, Jane A', mrn: '01234567', procedure: 'EXPLORATORY LAPAROTOMY, INTERVAL', surgeon: 'Quill, Anna, MD' };
+const roe = { room: 'HCH OR 7', time: '1115', patient: 'Roe, Mary', mrn: '07654321', procedure: 'TVH, USLS', surgeon: 'Sage, Priya, DO' };
+
+// Columns, a procedure over two lines, and nothing of the patient but initials and MRN.
+const page = [...heading, ...row(30, doe), ...put(X.procedure, 44, 'DEBULKING'), ...row(74, roe)];
+const two = readCases(page, page);
+assert.deepEqual(two.map((c) => [c.room, c.time, c.surgeon, c.procedure, c.initials, c.mrn]), [
+  ['KFK OR 02', '0730', 'Quill', 'EXPLORATORY LAPAROTOMY, INTERVAL DEBULKING', 'JD', '01234567'],
+  ['HCH OR 7', '1115', 'Sage', 'TVH, USLS', 'MR', '07654321'],
+]);
+assert.ok(two.every((c) => Object.values(c.state).every((s) => s === 'ok')));
+assert.ok(!/Doe|Jane|Roe|Mary/i.test(JSON.stringify(two)), 'a name never leaves the reader');
+
+// Text in the middle of the row: procedure lines above and below the time.
+const middle = [...heading, ...put(X.procedure, 20, 'ROBOTIC TLH,'), ...row(34, { ...doe, procedure: 'BSO,' }), ...put(X.procedure, 48, 'SLND'), ...row(90, roe)];
+assert.deepEqual(readCases(middle, middle).map((c) => c.procedure), ['ROBOTIC TLH, BSO, SLND', 'TVH, USLS']);
+
+// The two readings disagree on a digit: left blank, not guessed. An unsure word becomes [?].
+const other = page.map((w) => (w.text === '01234567' ? { ...w, text: '01234667' } : w.text === '0730' ? { ...w, text: '0780' } : w.text === 'TVH,' ? { ...w, text: 'TYH,' } : w));
+const differ = readCases(page.map((w) => (w.text === 'TVH,' ? { ...w, confidence: 30 } : w)), other);
+assert.deepEqual([differ[0].mrn, differ[0].state.mrn, differ[0].time, differ[0].state.time], ['', 'unread', '', 'unread']);
+assert.deepEqual([differ[1].procedure, differ[1].state.procedure], [`${UNREADABLE} USLS`, 'check']);
+assert.match(caseProblem(differ[1])!, /Replace/);
+
+// A letter read as a digit is put right but marked; a room unlike the others is marked.
+const odd = [...heading, ...row(30, { ...doe, time: 'O730' }), ...row(60, { ...roe, room: 'KEK OR 05' }), ...row(90, { ...roe, room: 'KFK OR 05', time: '1300', mrn: '02345678' })];
+const o = readCases(odd, odd);
+assert.deepEqual([o[0].time, o[0].state.time, o[1].room, o[1].state.room], ['0730', 'check', 'KEK OR 05', 'check']);
+
+// A row it could not see at all shows as an empty one, where the hole is.
+const hole = [...heading, ...row(30, doe), ...row(55, roe), ...row(80, { ...roe, time: '1200' }), ...row(130, { ...roe, time: '1500' })];
+const h = readCases(hole, hole);
+assert.deepEqual(h.map((c) => c.time), ['0730', '1115', '1200', '', '1500']);
+assert.equal(caseProblem(h[3]), 'Type the procedure, or remove this case.');
+
+// "To follow" begins a case of its own.
+const follow = [...heading, ...row(30, doe), ...put(X.time, 60, 'TF'), ...put(X.room, 60, 'KFK OR 02'), ...put(X.procedure, 60, 'LEEP')];
+assert.deepEqual(readCases(follow, follow).map((c) => [c.time, c.procedure]), [['0730', 'EXPLORATORY LAPAROTOMY, INTERVAL'], ['', 'LEEP']]);
+
+// No heading row, cases under a room line.
+const list = [...put(0, 0, 'KFK OR 02'), ...put(20, 30, '0730 Doe, Jane (01234567) TLH, BSO - Quill, Anna, MD'), ...put(0, 60, 'HCH OR 7'), ...put(20, 90, '0745 Roe, Mary (07654321) VULVECTOMY - Sage, Priya, DO')];
+assert.deepEqual(readCases(list, list).map((c) => [c.room, c.time, c.surgeon, c.procedure, c.initials, c.mrn]), [
+  ['KFK OR 02', '0730', 'Quill', 'TLH, BSO', 'JD', '01234567'], ['HCH OR 7', '0745', 'Sage', 'VULVECTOMY', 'MR', '07654321'],
+]);
+
+assert.deepEqual(readCases([], []), []);
+assert.deepEqual(readCases(put(0, 0, 'Printed 12/28/2026 at noon'), []), []);
+
+// What she adds: patient tags only when asked, and a name typed into a procedure is taken out.
+const typed = { ...emptyCase('KFK OR 1'), procedure: 'DOE,JANE TLH', initials: 'jd', mrn: '1234567' };
+assert.deepEqual(toCases([typed], false).map((c) => ({ line: caseLine(c), mrn: c.mrn, initials: c.initials })), [{ line: 'TLH', mrn: undefined, initials: undefined }]);
+assert.equal(toCases([typed], true)[0].initials, 'JD');
+assert.equal(caseProblem(typed), null);
+assert.match(caseProblem({ ...typed, mrn: '12345' })!, /MRN/);
+assert.match(caseProblem({ ...typed, time: '9999' })!, /time/);
+
+// These used to lose words in a text paste too: taken for a patient's name.
+for (const keep of ['EXPLORATORY LAPAROTOMY, INTERVAL DEBULKING', 'VULVECTOMY, SKINNING', 'COLPOCLEISIS, PERINEORRHAPHY']) assert.equal(scrubProcedure(keep), keep);
+console.log('or-image ok');

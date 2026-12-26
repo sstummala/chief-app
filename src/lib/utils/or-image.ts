@@ -1,0 +1,394 @@
+/**
+ * Read an Epic OR schedule from a screenshot (2026-12-26, her ask). This file is
+ * the layout half: it turns the words found on the picture, with their places,
+ * into cases for her to check. or-image-reader.ts finds the words, in the
+ * browser. The picture holds patient names and MRNs, so neither half sends or
+ * saves anything, and a patient's name never leaves this file (only initials).
+ *
+ * The picture is read twice at different sizes. Where the two readings disagree,
+ * or the reader was unsure, the field is marked `check`, and a time or MRN is
+ * left blank (`unread`): a wrong digit there is worse than a missing one. A word
+ * that can't be made out in a procedure becomes "[?]". Nothing is guessed.
+ *
+ * Columns come from the heading row ("Room | Time | Patient | … | Procedure |
+ * Surgeon") when there is one, else from the gaps between words, and then the
+ * pasted-text reader (or-paste.ts) tells the parts apart.
+ */
+import { parseOrPaste, PROCEDURE_HINT, ROOM, scrubProcedure, TIME, type PastedCase } from './or-paste';
+
+/** One word on the picture, in the picture's own pixels. */
+export interface ImageWord { text: string; confidence: number; x0: number; y0: number; x1: number; y1: number }
+
+export type FieldState = 'ok' | 'check' | 'unread';
+export const CASE_FIELDS = ['room', 'time', 'surgeon', 'procedure', 'initials', 'mrn'] as const;
+export type CaseField = (typeof CASE_FIELDS)[number];
+
+/** A case as read, for her to correct. */
+export interface CaseDraft extends Record<CaseField, string> {
+  state: Record<CaseField, FieldState>;
+  /** Where it is on the picture: top and bottom, in pixels. Null for one she adds. */
+  band: { y0: number; y1: number } | null;
+}
+
+export const UNREADABLE = '[?]';
+/** Below this the reader is guessing; below SURE it is worth a look. */
+const GUESS = 45;
+const SURE = 75;
+
+interface Line { words: ImageWord[]; y0: number; y1: number }
+type Column = CaseField | 'patient' | 'other';
+interface Heading { x0: number; column: Column }
+
+const textOf = (words: ImageWord[]) => words.map((w) => w.text).join(' ');
+const letters = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+const median = (n: number[]) => [...n].sort((a, b) => a - b)[Math.floor(n.length / 2)] ?? 0;
+
+/** Grid lines come out as bars and dashes. */
+function tidy(words: ImageWord[]): ImageWord[] {
+  return words
+    .map((w) => ({ ...w, text: w.text.replace(/^[|¦\[\]{}_~—]+|[|¦\[\]{}_~—]+$/g, '') }))
+    .filter((w) => /[A-Za-z0-9&]/.test(w.text));
+}
+
+function toLines(words: ImageWord[], height: number): Line[] {
+  const lines: (Line & { mid: number })[] = [];
+  for (const w of [...words].sort((a, b) => a.y0 + a.y1 - b.y0 - b.y1)) {
+    const mid = (w.y0 + w.y1) / 2;
+    const line = lines.find((l) => Math.abs(l.mid - mid) < height * 0.45);
+    if (!line) { lines.push({ words: [w], y0: w.y0, y1: w.y1, mid }); continue; }
+    line.words.push(w);
+    line.mid = line.words.reduce((n, x) => n + (x.y0 + x.y1) / 2, 0) / line.words.length;
+    line.y0 = Math.min(line.y0, w.y0);
+    line.y1 = Math.max(line.y1, w.y1);
+  }
+  for (const l of lines) l.words.sort((a, b) => a.x0 - b.x0);
+  return lines.sort((a, b) => a.mid - b.mid);
+}
+
+/** Runs of words with no wide gap between them. */
+function cellsOf(words: ImageWord[], gap: number): ImageWord[][] {
+  const out: ImageWord[][] = [];
+  for (const w of words) {
+    const last = out.at(-1);
+    if (last && w.x0 - last.at(-1)!.x1 < gap) last.push(w); else out.push([w]);
+  }
+  return out;
+}
+
+function columnFor(label: string): Column {
+  const l = label.toLowerCase().replace(/[^a-z ]/g, '').trim();
+  if (/\bmrn\b|medical record/.test(l)) return 'mrn';
+  if (/\b(age|sex|dob|birth|class|type|status|id|number|comment|comments|notes?|anes\w*|length|duration|end|stop|arriv\w*|date)\b/.test(l)) return 'other';
+  if (/\bprocedures?\b|^(case|surgery|operation)$/.test(l)) return 'procedure';
+  if (/surgeon|physician|provider|attending/.test(l)) return 'surgeon';
+  if (/\bpatient\b|^(pt|name|pt name)$/.test(l)) return 'patient';
+  if (/\broom\b|^(or|rm|location|or rm)$/.test(l)) return 'room';
+  if (/\btime\b|\bstart\b/.test(l)) return 'time';
+  return 'other';
+}
+
+const HEADING_WORD = /^(surgeons?|primary|name|time|start|sched\w*|provider|procedures?|room|patient|or|date|status|age|sex|mrn|physician|attending|location)$/i;
+
+/** The heading row, with a second line of it ("Primary / Surgeon") folded in. */
+function findHeading(lines: Line[], height: number): { headings: Heading[]; last: number } | null {
+  const read = (l: Line) => cellsOf(l.words, height * 1.1).map((c) => ({ x0: c[0].x0, text: textOf(c) }));
+  for (let i = 0; i < Math.min(lines.length, 15); i++) {
+    if (lines[i].words.some((w) => /\d{3}/.test(w.text))) continue;
+    const cells = read(lines[i]);
+    const kinds = new Set(cells.map((c) => columnFor(c.text)));
+    kinds.delete('other');
+    if (!kinds.has('procedure') || kinds.size < 3) continue;
+    let last = i;
+    for (const j of [i - 1, i + 1]) {
+      const next = lines[j];
+      if (!next || !next.words.every((w) => HEADING_WORD.test(w.text.replace(/\W/g, '')))) continue;
+      for (const c of read(next)) {
+        const over = cells.find((x) => Math.abs(x.x0 - c.x0) < height);
+        if (over) over.text = j < i ? `${c.text} ${over.text}` : `${over.text} ${c.text}`; else cells.push(c);
+      }
+      last = Math.max(last, j);
+    }
+    // The first column of each kind counts: "Procedure" before "Procedure notes".
+    const seen = new Set<Column>();
+    const headings = cells.sort((a, b) => a.x0 - b.x0).map((c) => {
+      const column = columnFor(c.text);
+      if (column === 'other' || seen.has(column)) return { x0: c.x0, column: 'other' as const };
+      seen.add(column);
+      return { x0: c.x0, column };
+    });
+    return { headings, last };
+  }
+  return null;
+}
+
+const DATE = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g;
+const isMrn = (w: ImageWord) => /^\W*\d{6,10}\W*$/.test(w.text);
+const hasTime = (words: ImageWord[]) => TIME.test(fixDigits(textOf(words)).replace(DATE, ''));
+
+/** Each heading's own words. A word belongs to the last heading that begins at or before it. */
+function intoColumns(words: ImageWord[], columns: Heading[], height: number): ImageWord[][] {
+  const cells = columns.map(() => [] as ImageWord[]);
+  for (const w of words) cells[Math.max(0, columns.findLastIndex((h) => h.x0 <= w.x0 + height * 0.7))].push(w);
+  return cells;
+}
+
+/** Does a line begin a case? It holds a record number or a start time ("To follow" counts in a time column). */
+function startsWith(headings: Heading[] | undefined, height: number): (l: Line) => boolean {
+  if (!headings) return (l) => l.words.some(isMrn) || hasTime(l.words);
+  const at = headings.findIndex((h) => h.column === 'time');
+  return (l) => {
+    if (l.words.some(isMrn)) return true;
+    const time = at < 0 ? l.words : intoColumns(l.words, headings, height)[at];
+    return hasTime(time) || (at >= 0 && /\b(tf|tbd|to|follow\w*)\b/i.test(textOf(time)));
+  };
+}
+
+/** "O730", "l015": letters the reader mistakes for digits, inside something that is otherwise a number. */
+function fixDigits(s: string): string {
+  return s.replace(/(?<![A-Za-z0-9])(?=[OolI:\d]*\d)[OolI:\d]{3,5}(?![A-Za-z0-9])/g, (t) => t.replace(/[Oo]/g, '0').replace(/[lI]/g, '1'));
+}
+
+/**
+ * Lines that belong to one case. Between two starting lines the break is at the
+ * widest gap, which fits rows whose text sits at the top or in the middle.
+ */
+function groupLines(lines: Line[], height: number, starts: (l: Line) => boolean, underHeading: boolean): Line[][] {
+  const at = lines.flatMap((l, i) => (starts(l) ? [i] : []));
+  const gap = (i: number) => lines[i + 1].y0 - lines[i].y1;
+  const out: Line[][] = [];
+  // Under a heading row, everything above the first starting line is that case's too.
+  let from = underHeading ? 0 : at[0] ?? 0;
+  while (from > 0 && gap(from - 1) < height * 0.2) from--;
+  for (let k = 0; k < at.length; k++) {
+    let to = at[k];
+    if (k + 1 < at.length) {
+      for (let i = at[k], widest = -Infinity; i < at[k + 1]; i++) if (gap(i) >= widest) { widest = gap(i); to = i; }
+    } else {
+      while (to + 1 < lines.length && gap(to) < height * 1.1) to++;
+    }
+    out.push(lines.slice(from, to + 1));
+    from = to + 1;
+  }
+  return out;
+}
+
+/** What the second reading saw where these words are. */
+function secondReading(words: ImageWord[], second: ImageWord[]): string {
+  return letters(second.filter((b) => words.some((a) => {
+    const x = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+    const y = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+    return x > 0.5 * Math.min(a.x1 - a.x0, b.x1 - b.x0) && y > 0.5 * Math.min(a.y1 - a.y0, b.y1 - b.y0);
+  })).map((w) => w.text).join(''));
+}
+
+function surgeonName(text: string): string {
+  const t = text.split(/[;/]/)[0].replace(/\b(MD|DO|PhD|MPH|MBBS|FACOG|FACS|Dr)\b\.?/gi, ' ').replace(/\s+/g, ' ').replace(/(\s*,\s*)+/g, ', ').replace(/^[\s,.]+|[\s,.]+$/g, '');
+  if (!t) return '';
+  return t.includes(',') ? t.split(',')[0].trim() : t.split(' ').pop()!;
+}
+
+function initialsOf(text: string): string {
+  const m = text.match(/^\W*([A-Za-z][A-Za-z'’ -]*?)\s*[,.;]\s*([A-Za-z])/);
+  return m ? `${m[2]}${m[1]}`.slice(0, 2).toUpperCase() : '';
+}
+
+function roomName(text: string): { value: string; sure: boolean } {
+  const t = text.replace(/\s+/g, ' ').trim();
+  // Spaces drop out ("Area EOR 5", "HCHOR 11"), and "OR O2" is "OR 02".
+  const fixed = t
+    .replace(/(?<![A-Za-z])(Area)(?=[A-Z])/, '$1 ')
+    .replace(/(?<=[A-Z])(?<!\b(?:FLO|DO))OR(?=\s*\d)/, ' OR')
+    .replace(/\bOR\s*([O0-9lI]{1,2})\b/, (_, n: string) => `OR ${n.replace(/O/g, '0').replace(/[lI]/g, '1')}`);
+  return { value: fixed.match(ROOM)?.[1] ?? fixed, sure: ROOM.test(fixed) && letters(fixed) === letters(t) };
+}
+
+const blank = (): CaseDraft => ({
+  room: '', time: '', surgeon: '', procedure: '', initials: '', mrn: '', band: null,
+  state: { room: 'unread', time: 'unread', surgeon: 'unread', procedure: 'unread', initials: 'unread', mrn: 'unread' },
+});
+
+/** An empty row for a case the reader missed. */
+export const emptyCase = (room = ''): CaseDraft => ({ ...blank(), room, state: { ...blank().state, room: room ? 'check' : 'unread' } });
+
+/** The words of a procedure, with the ones that can't be made out as "[?]". */
+function procedureText(words: ImageWord[], second: ImageWord[]): { value: string; state: FieldState } {
+  let state: FieldState = 'ok';
+  const value = scrubProcedure(words.map((w) => {
+    const agrees = !letters(w.text) || secondReading([w], second) === letters(w.text);
+    if (w.confidence < GUESS && !agrees) { state = 'check'; return UNREADABLE; }
+    if (w.confidence < GUESS || !agrees) state = 'check';
+    return w.text;
+  }).join(' ').replace(/([A-Za-z]-) (?=[A-Za-z])/g, '$1'));
+  return { value, state: value ? state : 'unread' };
+}
+
+/**
+ * The cases on the picture, top to bottom. `first` is the better reading,
+ * `second` the one it is checked against.
+ */
+export function readCases(first: ImageWord[], second: ImageWord[]): CaseDraft[] {
+  const words = tidy(first);
+  const other = tidy(second);
+  if (!words.length) return [];
+  const height = median(words.map((w) => w.y1 - w.y0));
+  const all = toLines(words, height);
+  const head = findHeading(all, height);
+  const hasRoomColumn = head?.headings.some((h) => h.column === 'room');
+  const starts = startsWith(head?.headings, height);
+  const body = head ? all.slice(head.last + 1) : all;
+
+  // A room on a line of its own ("KFK OR 02") is for the cases under it.
+  const isRoomLine = (l: Line) => {
+    const t = roomName(textOf(l.words)).value;
+    return !hasRoomColumn && ROOM.test(t) && !starts(l) && !PROCEDURE_HINT.test(t);
+  };
+  const roomLines = body.filter(isRoomLine);
+  const groups = groupLines(body.filter((l) => !isRoomLine(l)), height, starts, !!head);
+
+  const out: CaseDraft[] = [];
+  let lastRoom = '';
+  for (const lines of groups) {
+    const y0 = Math.min(...lines.map((l) => l.y0));
+    const y1 = Math.max(...lines.map((l) => l.y1));
+    const c = blank();
+    c.band = { y0, y1 };
+
+    // Which words are in which column. Without a heading row, the columns are the line's own cells.
+    const main = lines.find(starts) ?? lines[0];
+    const columns: Heading[] = head?.headings ?? cellsOf(main.words, height * 1.6).map((cell) => ({ x0: cell[0].x0, column: 'other' }));
+    const cells = intoColumns(lines.flatMap((l) => l.words), columns, height);
+    const cell = (k: Column) => cells[columns.findIndex((h) => h.column === k)] ?? [];
+
+    const from: Partial<Record<CaseField, ImageWord[]>> = {};
+    let read: Partial<PastedCase> = {};
+    if (head) {
+      const proc = procedureText(cell('procedure'), other);
+      c.procedure = proc.value;
+      c.state.procedure = proc.state;
+      read = {
+        room: roomName(textOf(cell('room'))).value,
+        time: fixDigits(textOf(cell('time'))).match(TIME)?.[1],
+        surgeon: surgeonName(textOf(cell('surgeon'))),
+        initials: initialsOf(textOf(cell('patient'))),
+        mrn: textOf(cell('mrn')).match(/\d{6,10}/)?.[0],
+      };
+      // Two patients in one row: two cases ran together.
+      if ((textOf(cell('patient')).match(/,/g) ?? []).length > 1 && c.procedure) c.state.procedure = 'check';
+      from.initials = cell('patient').filter((w) => /[A-Za-z]/.test(w.text));
+      from.surgeon = cell('surgeon').filter((w) => letters(w.text) && letters(read.surgeon ?? '').includes(letters(w.text)));
+      from.mrn = cell('mrn');
+      from.time = cell('time');
+      from.room = cell('room');
+    } else {
+      // What is before the time is the room, when there is anything.
+      const start = cells[0].slice(0, Math.max(0, cells[0].findIndex((w) => hasTime([w]))));
+      const roomWords = start.length ? start : cells.length > 2 && !hasTime(cells[0]) && !cells[0].some(isMrn) && !PROCEDURE_HINT.test(textOf(cells[0])) && !/,/.test(textOf(cells[0])) ? cells[0] : [];
+      const text = cells.map((ws) => fixDigits(textOf(ws === cells[0] ? ws.filter((w) => !roomWords.includes(w)) : ws))).filter(Boolean).join('\t');
+      const found = parseOrPaste(text)[0];
+      if (!found) {
+        // A patient is there but the procedure isn't one the app knows: an empty row for her to fill, never a silent miss.
+        if (lines.some((l) => l.words.some(isMrn))) out.push(c);
+        continue;
+      }
+      read = { ...found, room: roomWords.length ? roomName(textOf(roomWords)).value : found.room === 'OR' ? '' : found.room, mrn: found.mrn ?? text.match(/(?<!\d)\d{6,10}(?!\d)/)?.[0] };
+      // The unsure words, looked up in the cleaned procedure, so nothing taken out comes back.
+      const inProcedure = lines.flatMap((l) => l.words).filter((w) => found.procedure.includes(w.text));
+      c.procedure = found.procedure;
+      for (const w of inProcedure) if (procedureText([w], other).value === UNREADABLE) c.procedure = c.procedure.replace(w.text, UNREADABLE);
+      c.state.procedure = procedureText(inProcedure, other).state;
+      const wordsWith = (v?: string) => (v ? lines.flatMap((l) => l.words).filter((w) => letters(w.text) && (letters(v).includes(letters(w.text)) || letters(fixDigits(w.text)).includes(letters(v)))) : []);
+      from.surgeon = wordsWith(found.surgeon);
+      from.time = wordsWith(found.time);
+      from.mrn = wordsWith(read.mrn);
+      from.room = roomWords.length ? roomWords : wordsWith(read.room);
+    }
+
+    for (const k of ['room', 'time', 'surgeon', 'initials', 'mrn'] as const) {
+      const value = read[k];
+      if (!value) continue;
+      const ws = from[k] ?? [];
+      const agrees = ws.length > 0 && secondReading(ws, other) === letters(textOf(ws));
+      const confidence = ws.length ? Math.min(...ws.filter((w) => letters(w.text)).map((w) => w.confidence)) : k === 'initials' ? 0 : SURE;
+      if ((k === 'mrn' || k === 'time') && !agrees) { c.state[k] = 'unread'; continue; }
+      if (ws.length && confidence < GUESS && !agrees) continue;
+      c[k] = value;
+      c.state[k] = agrees && confidence >= SURE ? 'ok' : 'check';
+    }
+    if (c.time && letters(c.time) !== letters(textOf(from.time ?? []).match(TIME)?.[1] ?? '')) c.state.time = 'check';
+    if (c.room && from.room?.length && !roomName(textOf(from.room)).sure) c.state.room = 'check';
+
+    // No room on its own row: the heading above it, else the row above (to check).
+    if (!textOf(from.room ?? [])) {
+      const above = roomLines.filter((l) => l.y0 < y0).at(-1);
+      if (above) {
+        c.room = roomName(textOf(above.words)).value.match(ROOM)?.[1] ?? '';
+        c.state.room = secondReading(above.words, other) === letters(textOf(above.words)) ? 'ok' : 'check';
+      } else if (lastRoom) { c.room = lastRoom; c.state.room = 'check'; }
+    }
+    if (c.room) lastRoom = c.room;
+
+    // A footer or a totals line has neither a procedure nor a patient.
+    if (!c.procedure && !c.mrn && !c.initials) continue;
+    out.push(c);
+  }
+  return withGaps(oddRooms(out), roomLines, height);
+}
+
+/** "KEK OR 05" among several "KFK" rooms is more likely misread than a real room. */
+function oddRooms(cases: CaseDraft[]): CaseDraft[] {
+  const place = (c: CaseDraft) => c.room.replace(/\s*OR\s*\d+$/, '');
+  const count = (p: string) => cases.filter((c) => place(c) === p).length;
+  return cases.map((c) => {
+    const p = place(c);
+    const near = cases.some((x) => {
+      const q = place(x);
+      return q !== p && q.length === p.length && [...q].filter((ch, i) => ch !== p[i]).length === 1 && count(q) >= count(p);
+    });
+    return near ? { ...c, state: { ...c.state, room: 'check' } } : c;
+  });
+}
+
+/** A hole between two cases big enough for another one: show it as a row that could not be read. */
+function withGaps(cases: CaseDraft[], roomLines: Line[], height: number): CaseDraft[] {
+  return cases.flatMap((c, i) => {
+    const next = cases[i + 1];
+    if (!c.band || !next?.band) return [c];
+    const y0 = c.band.y1 + height * 0.4;
+    const y1 = next.band.y0 - height * 0.4;
+    const heading = roomLines.some((l) => l.y1 > y0 && l.y0 < y1);
+    const usual = median(cases.slice(1).map((x, k) => (x.band?.y0 ?? 0) - (cases[k].band?.y1 ?? 0)));
+    return heading || y1 - y0 < height * 1.6 || y1 - y0 < usual * 2 ? [c] : [c, { ...blank(), band: { y0, y1 } }];
+  });
+}
+
+/** How tall the letters are on the picture, in its pixels. */
+export const letterHeight = (words: ImageWord[]): number => median(tidy(words).map((w) => w.y1 - w.y0));
+
+/** All the text, line by line, to look for the schedule's date. Never shown or kept. */
+export function imageText(words: ImageWord[]): string {
+  const w = tidy(words);
+  return toLines(w, median(w.map((x) => x.y1 - x.y0))).map((l) => textOf(l.words)).join('\n');
+}
+
+/** What still stops a row from being added, in her words. */
+export function caseProblem(c: CaseDraft): string | null {
+  if (!c.procedure.trim()) return 'Type the procedure, or remove this case.';
+  if (c.procedure.includes(UNREADABLE)) return `Replace ${UNREADABLE} with the word in the picture.`;
+  if (!c.room.trim()) return 'Type the room.';
+  if (c.time.trim() && !new RegExp(`^${TIME.source}$`, 'i').test(c.time.trim())) return 'The time should look like 0730 or 7:30.';
+  if (c.mrn.trim() && !/^\d{6,10}$/.test(c.mrn.trim())) return 'The MRN should be 6 to 10 digits.';
+  if (!scrubProcedure(c.procedure)) return 'That procedure looks like a name or number.';
+  return null;
+}
+
+/** The checked rows as cases. The procedure is cleaned again, in case she typed a name into it. */
+export function toCases(drafts: CaseDraft[], withPatients: boolean): PastedCase[] {
+  return drafts.map((c) => ({
+    room: c.room.trim(),
+    surgeon: c.surgeon.trim() || undefined,
+    time: c.time.trim() || undefined,
+    procedure: scrubProcedure(c.procedure),
+    ...(withPatients && c.initials.trim() ? { initials: c.initials.trim().toUpperCase() } : {}),
+    ...(withPatients && c.mrn.trim() ? { mrn: c.mrn.trim() } : {}),
+  }));
+}
