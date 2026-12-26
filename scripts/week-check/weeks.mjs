@@ -88,15 +88,19 @@ export function updatedMonday(week) {
   return { date: day.date, dept: day.dept, cases, pictures: [cases.slice(0, half + 1), cases.slice(half - 1)] };
 }
 
+/** A case that has no OR yet: the app has to say so, not give it the room above. */
+export const NO_ROOM = 'DILATION AND EVACUATION';
+
 /** That updated Monday copied from Epic as text instead, with a canceled case and one that has no procedure yet. */
 export function copiedMonday(week) {
   const { cases } = updatedMonday(week);
-  const row = (c, status = 'Scheduled') => ['', c.time, `${status} ${c.room}`, '', `${c.last}, ${c.first}`, c.mrn, '', c.procedure, `${c.surgeon}, Ana, MD`, ''].join('\t');
+  // The other low-resolution week comes from a view with a Date column.
+  const row = (c, status = 'Scheduled') => [week.id === 'small' ? '1/11/2027' : '', c.time, `${status} ${c.room}`, '', `${c.last}, ${c.first}`, c.mrn, '', c.procedure, `${c.surgeon}, Ana, MD`, ''].join('\t');
   const other = { ...cases[0], last: 'Yates', first: 'Cleo', mrn: '80808080' };
   return {
     cases,
     text: ['Monday, January 11, 2027', ['C', 'Time', 'Status', 'C', 'Patient', 'MRN', 'Notes', 'Procedure', 'Provider/Dep', 'C'].join('\t'),
-      ...cases.map((c) => row(c)), row({ ...other, time: '4:45 PM', procedure: 'CYSTOSCOPY' }, 'Canceled'), row({ ...other, time: '5:30 PM', procedure: '' })].join('\n'),
+      ...cases.map((c) => row(c)), row({ ...other, time: '4:45 PM', procedure: 'CYSTOSCOPY' }, 'Canceled'), row({ ...other, time: '5:30 PM', procedure: '' }), row({ ...other, room: '', time: '6:15 PM', procedure: NO_ROOM })].join('\n'),
   };
 }
 

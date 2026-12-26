@@ -92,13 +92,15 @@ function stretchesOf(image: ImageBitmap, letters: number): Stretch[] {
 }
 
 /** The part of the screenshot between two heights, at a size she can read. `full` keeps the blank stretches. */
-function Strip({ picture, y0, y1, label, full, until, onScroll }: { picture: Picture; y0: number; y1: number; label: string; full?: boolean; /** Start scrolled so that this much of the row shows. */ until?: number; onScroll?: (left: number) => void }) {
+function Strip({ picture, y0, y1, label, full, from, until, onScroll }: { picture: Picture; y0: number; y1: number; label: string; full?: boolean; /** Start scrolled so that this stretch of the row shows, its beginning first. */ from?: number; until?: number; onScroll?: (left: number) => void }) {
   const { url, width, height, zoom } = picture;
   const parts = full ? [{ x0: 0, x1: width }] : picture.stretches;
-  const end = until === undefined ? 0 : parts.reduce((n, p) => n + Math.max(0, Math.min(p.x1, until) - p.x0), 0) * zoom;
+  const shownAt = (x: number) => parts.reduce((n, p) => n + Math.max(0, Math.min(p.x1, x) - p.x0), 0) * zoom;
+  const end = until === undefined ? 0 : shownAt(until);
+  const begin = from === undefined ? undefined : shownAt(from);
   // On a narrow screen the case name is off to the right, and it is what she checks most.
   const strip = useRef<HTMLDivElement>(null);
-  useEffect(() => { const el = strip.current; if (el && end > el.clientWidth) el.scrollLeft = end - el.clientWidth + 24; }, [end]);
+  useEffect(() => { const el = strip.current; if (el && end > el.clientWidth) el.scrollLeft = Math.min(begin === undefined ? Infinity : begin - 8, end - el.clientWidth + 24); }, [end, begin]);
   return (
     <div ref={strip} {...(full ? {} : { 'data-strip': '' })} className="overflow-x-auto rounded-md border border-border bg-white" tabIndex={0} role="group" aria-label={label} onScroll={(e) => onScroll?.(e.currentTarget.scrollLeft)}>
       <div className="flex w-max">
@@ -434,7 +436,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
                               key={r.id} data-row={r.id} tabIndex={-1} aria-label={`Case ${i}`} className="space-y-1.5 rounded-lg border border-border bg-card p-2"
                               onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) settle(s.key, r.id); }}
                             >
-                              {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i} in your screenshot`} until={r.procedureEnd} onScroll={scrollAll} />}
+                              {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i} in your screenshot`} from={r.procedureStart} until={r.procedureEnd} onScroll={scrollAll} />}
                               <div className="flex items-start gap-1">
                                 <div className="min-w-0 flex-1 space-y-1.5">
                                   {open.length < fields.length && (
@@ -475,7 +477,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
       {reading === 0 && others.map((o) => <AlreadyThere key={o.date} date={o.date} cases={o.cases} value={replace[o.date]} onChange={(v) => setReplace((cur) => ({ ...cur, [o.date]: v }))} />)}
 
       <label className="flex items-start gap-2 text-[13px]">
-        <input type="checkbox" checked={withPatients} onChange={(e) => setWithPatients(e.target.checked)} className="mt-0.5" />
+        <input type="checkbox" checked={withPatients} onChange={(e) => setWithPatients(e.target.checked)} className="mt-0.5 size-[18px] shrink-0" />
         <span>Include initials and MRN in the email (for the encrypted team email). Check every digit. Kept in this browser only, never in a backup, and erased after that week.</span>
       </label>
       <p className="text-[13px] text-muted-foreground">Screenshots are read on this Mac only: no AI, nothing sent, and they are not kept. No patient name should be in the lines above.</p>
@@ -495,7 +497,7 @@ function NameIdeas({ row, saved, settled, onPick }: { row: Row; saved: UsedName[
   const part = !!(row.cut || row.typing);
   const ideas = useMemo(() => suggestNames(procedure, surgeon, withThisWeek(saved, JSON.parse(settled) as { procedure: string; surgeon: string }[]), part), [procedure, surgeon, saved, settled, part]);
   if (!ideas.length) {
-    return row.cut ? <p className="text-[13px] text-muted-foreground">No case name you have used starts this way. Type the rest from Epic.</p> : null;
+    return row.cut ? <p className="text-[13px] text-muted-foreground">No name you have used, and no common one, starts this way. Type the rest from Epic.</p> : null;
   }
   return (
     <div role="group" aria-label="Suggested names" className="space-y-1">
@@ -545,6 +547,35 @@ function repeated(shots: { date: string | null; rows: Row[] }[]): Set<string> {
     }
   }
   return out;
+}
+
+/** Copied text: the cases under their ORs, with what to check beside each. */
+export function PastedCases({ cases, withPatients }: { cases: PastedCase[]; withPatients: boolean }) {
+  const rooms = [...new Set(cases.map((c) => c.room))];
+  return (
+    <div className="space-y-2.5">
+      {rooms.map((room) => {
+        const here = cases.filter((c) => c.room === room);
+        const named = /\d/.test(room);
+        return (
+          <section key={room} data-or={room}>
+            <h3 className="font-sans flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className={cn('rounded-md px-2 py-0.5 text-[15px] font-bold leading-tight', named ? 'bg-primary text-primary-foreground' : 'border border-[var(--soon)] text-[var(--soon)]')}>{named ? room : 'Which OR?'}</span>
+              <span className="text-[14px] font-semibold">{[...new Set(here.map((c) => c.surgeon).filter(Boolean))].join(' / ')}</span>
+            </h3>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {here.map((c, i) => (
+                <li key={i}>
+                  {[caseLine(c), rooms.length < cases.length && new Set(here.map((x) => x.surgeon)).size > 1 && c.surgeon, withPatients && ([c.initials, c.mrn].filter(Boolean).join(' ') || 'no initials or MRN found')].filter(Boolean).join(' · ')}
+                  {!!c.unsure?.length && <span className={cn(warn, 'text-[13px]')}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{c.unsure.join('; ')}. Fix it on the day after adding.</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 /** Copied text: what is not being added, and why. Never skip a line without saying so. */

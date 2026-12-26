@@ -43,6 +43,7 @@ function orsIn(lines) {
   for (const l of lines) {
     const m = l.match(/^[\s\-•*]*(.*?\bOR\s*\d+.*?):\s*(.*)$/);
     if (m && !/^\s*\d{1,2}:\d\d/.test(l.replace(/^[\s\-•*]+/, ''))) out.push({ head: m[1], who: m[2], cases: [] });
+    else if (/^[\s\-•*]*OR \(.*?\):/.test(l)) out.push({ head: '', who: '', cases: [], end: true }); // a case with no OR yet
     else if (out.length && /^\s{2,}/.test(l) && l.trim()) out.at(-1).cases.push(l.replace(/^[\s\-•*]+/, '')); 
     else if (l.trim() && !/^\s/.test(l) && out.length) out.push({ head: '', who: '', cases: [], end: true });
   }

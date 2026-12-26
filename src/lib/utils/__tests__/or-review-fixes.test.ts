@@ -1,8 +1,8 @@
 // What the second independent review found (2026-12-26). Made-up patients, MRNs and surgeons only.
 import assert from 'node:assert/strict';
-import { addCases, casesNotIn, initialsOf, readOrPaste } from '../or-paste';
-import { looksMisread } from '../case-names';
-import { restPostCall, spreadResidents } from '../nightly-plan';
+import { addCases, casesNotIn, initialsOf, readOrPaste, scrubKnown, scrubProcedure } from '../or-paste';
+import { looksMisread, suggestNames } from '../case-names';
+import { basicCase, suggestDay, restPostCall, spreadResidents } from '../nightly-plan';
 import { emptyDayPlan, type AssignmentBlock, type ScheduleResident } from '../schedule-builder';
 
 // Initials: a dot inside a surname is not the comma.
@@ -60,3 +60,42 @@ assert.deepEqual(spreadResidents(rested, config, people).or.map((b) => b.residen
 for (const p of ['LABIAL REDUCTION', 'TRIGGER POINT INJECTION', 'COLPOTOMY']) assert.equal(looksMisread(p, []), false, p);
 assert.equal(looksMisread('HYSTERECTOWY', []), true);
 assert.equal(looksMisread('TRACHELECTON VAGINAL', []), true, 'two letters off, and no operation ends that way');
+
+// ── Third review ──
+// The name filter leaves operations alone.
+for (const p of ['CYSTOSCOPY, WITH INJECTION, BULKING AGENT, URETHRA', 'TUBAL LIGATION, FILSHIE CLIP', 'CHEMOTHERAPY, INTRAPERITONEAL, HYPERTHERMIC', 'DESTRUCTION, LESION, VULVA', 'CLOSURE, WOUND, ABDOMEN',
+  'VAPORIZATION, LASER, CERVIX', 'LIGATION, TUBE, POSTPARTUM', 'ASPIRATION, UTERUS', 'COMPLETE VAGINECTOMY']) assert.equal(scrubProcedure(p), p);
+for (const p of ['HOOD, JANE HYSTEROSCOPY', 'Hood, Jane HYSTEROSCOPY', 'DOE, JANE A HYSTEROSCOPY']) assert.equal(scrubProcedure(p), 'HYSTEROSCOPY', p);
+assert.deepEqual(scrubKnown('LIGATION, HULKA', 'Doe, Jane'), { value: 'LIGATION, HULKA', odd: true });
+assert.deepEqual(scrubKnown('TLH Doe, Jane', 'Doe, Jane A'), { value: 'TLH', odd: false });
+assert.deepEqual(scrubKnown('TLH, BS - Jane Doe', 'Doe, Jane'), { value: 'TLH, BS', odd: false });
+
+// Copied text: a missing OR is not guessed, a date is not a time, and a note is not the operation.
+const t = readOrPaste([head,
+  row('7:30 AM', 'Scheduled L&D OR 1', 'Roe, Mia', '11112224', 'CERCLAGE', 'Quill, Anna, MD'),
+  row('8:30 AM', 'Scheduled', 'Poe, Lily', '11112225', 'DILATION AND EVACUATION', 'Nguyen, Bao'),
+  row('9:30 AM', 'Scheduled Huntsman OR 12B', 'Moe, Kay', '11112226', 'COMPLETE VAGINECTOMY', 'Quill, Anna, MD')].join('\n'));
+assert.deepEqual(t.cases.map((c) => [c.room, c.surgeon, c.procedure, c.unsure]), [
+  ['L&D OR 1', 'Quill', 'CERCLAGE', undefined], ['OR', 'Nguyen', 'DILATION AND EVACUATION', ['no OR listed']], ['Huntsman OR 12B', 'Quill', 'COMPLETE VAGINECTOMY', undefined]]);
+assert.deepEqual(addCases([], t.cases).map((b) => [b.room, b.label]), [['Huntsman OR 12B', 'Quill OR'], ['L&D OR 1', 'Quill OR'], ['OR', 'Nguyen OR']]);
+const dated = readOrPaste('1/11/2027\t7:30 AM\tKFK OR 03\tDoe, Jane\t11112222\tTLH, BS\tQuill, Anna, MD').cases[0];
+assert.deepEqual([dated.time, dated.room, dated.procedure], ['7:30 AM', 'KFK OR 03', 'TLH, BS']);
+const noted = readOrPaste(['7:30 AM\tKFK OR 03\tDoe, Jane\t11112222\tJane asks for IUD removal at same time, Spanish interpreter\tTLH, BS\tQuill, Anna, MD',
+  '9:30 AM\tKFK OR 03\tRoe, Mia\t11112223\t\tHYSTEROSCOPY\tQuill, Anna, MD'].join('\n'));
+assert.deepEqual(noted.cases.map((c) => c.procedure), ['TLH, BS', 'HYSTEROSCOPY']);
+
+// The usual endings of a cut name come first.
+const offered = (s: string) => suggestNames(s, 'Quill', [], true).map((x) => x.name);
+assert.ok(offered('LAPAROSCOPIC SUPRACERVICAL HYSTERECTOMY, BILATERAL SALP…')[0].endsWith('SALPINGECTOMY'));
+assert.ok(offered('LAPAROSCOPIC SUPRACERVICAL HYSTERECTOMY, BILATERAL SAL…').some((n) => n.endsWith('SALPINGO-OOPHORECTOMY')));
+assert.ok(offered('LAPAROSCOPIC OVARIAN CYST…').some((n) => n.endsWith('CYSTECTOMY')));
+assert.ok(offered('ROBOTIC ASSISTED LAPAROSCOPIC MYO…').some((n) => n.endsWith('MYOMECTOMY')));
+assert.ok(offered('TLH WITH BSO, CYSTO…')[0].endsWith('CYSTOSCOPY'));
+assert.ok(offered('TLH, BILATERAL SALPINGO-OOPH…')[0].endsWith('SALPINGO-OOPHORECTOMY'));
+
+// An R1 is not suggested for a bigger case while someone older is free.
+assert.deepEqual(['HYSTEROSCOPY, D&C', 'LAPAROSCOPY, DIAGNOSTIC', 'TLH, BS', 'ROBOTIC SACROCOLPOPEXY', 'SLING, MIDURETHRAL'].map(basicCase), [true, true, false, false, false]);
+const two = { ...emptyDayPlan(), or: [{ ...room('1', []), cases: ['7:30 AM HYSTEROSCOPY'] }, { ...room('2', []), cases: ['7:30 AM SLING, MIDURETHRAL'] }] };
+const put = suggestDay(two, { ...config, pagers: [] }, '2027-01-12', [person('r1', 1), person('r2', 2)], {}, new Map());
+assert.deepEqual(put.plan.or.map((b) => b.residentIds), [['r1'], ['r2']]);
+assert.equal(scrubProcedure('REPAIR, WOUND DEHISCENCE, ABDOMEN'), 'REPAIR, WOUND DEHISCENCE, ABDOMEN');

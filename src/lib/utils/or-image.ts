@@ -19,7 +19,7 @@
  * (or-paste.ts) tells the parts apart.
  */
 import { editDistance } from './master-schedule';
-import { initialsOf, parseOrPaste, PROCEDURE_HINT, ROOM, scrubProcedure, TIME, type PastedCase } from './or-paste';
+import { initialsOf, patientIn, parseOrPaste, PROCEDURE_HINT, ROOM, scrubKnown, scrubProcedure, TIME, type PastedCase } from './or-paste';
 
 /** One word on the picture, in the picture's own pixels. */
 export interface ImageWord { text: string; confidence: number; x0: number; y0: number; x1: number; y1: number }
@@ -33,9 +33,12 @@ export interface CaseDraft extends Record<CaseField, string> {
   state: Record<CaseField, FieldState>;
   /** Epic cut the procedure off with "…". */
   cut?: boolean;
-  /** Where the procedure ends on the picture, and whether it runs over more lines than one. */
+  /** Where the procedure starts and ends on the picture, and whether it runs over more lines than one. */
+  procedureStart?: number;
   procedureEnd?: number;
   procedureWraps?: boolean;
+  /** Takes this row's own patient out of what she types. A function, so the name itself is never in the row's data. */
+  withoutPatient?: (text: string) => string;
   /** The status says the case is canceled. */
   canceled?: boolean;
   /** Where it is on the picture: top and bottom, in pixels. Null for one she adds. */
@@ -277,15 +280,16 @@ function knownSurgeon(name: string, known: string[]): { value: string; exact: bo
 }
 
 /** The words of a procedure, with the ones that can't be made out as "[?]". */
-function procedureText(words: ImageWord[], second: ImageWord[]): { value: string; state: FieldState } {
+function procedureText(words: ImageWord[], second: ImageWord[], patient = ''): { value: string; state: FieldState; } {
   let state: FieldState = 'ok';
-  const value = scrubProcedure(words.map((w) => {
+  const scrubbed = scrubKnown(words.map((w) => {
     const agrees = !letters(w.text) || secondReading([w], second) === letters(w.text);
     if (w.confidence < GUESS && !agrees) { state = 'check'; return UNREADABLE; }
     if (w.confidence < GUESS || !agrees) state = 'check';
     return w.text;
-  }).join(' ').replace(/([A-Za-z]-) (?=[A-Za-z])/g, '$1'));
-  return { value, state: value ? state : 'unread' };
+  }).join(' ').replace(/([A-Za-z]-) (?=[A-Za-z])/g, '$1'), patient);
+  if (scrubbed.odd) state = 'check';
+  return { value: scrubbed.value, state: scrubbed.value ? state : 'unread' };
 }
 
 /**
@@ -375,18 +379,23 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
     const from: Partial<Record<CaseField, ImageWord[]>> = {};
     let read: Partial<PastedCase> = {};
     if (head) {
-      const proc = procedureText(cell('procedure'), other);
+      // "lvy" is "Ivy": a name doesn't start with a small L.
+      const patient = textOf(cell('patient').filter((w) => /[A-Za-z]/.test(w.text))).replace(/(^|[\s,])[l1|](?=[a-z])(?!(?:a|as|os|e)\b)/g, '$1I').replace(/\s*\d.*$/, '');
+      const guessedI = patient !== textOf(cell('patient').filter((w) => /[A-Za-z]/.test(w.text))).replace(/\s*\d.*$/, '');
+      const proc = procedureText(cell('procedure'), other, patient);
       c.procedure = proc.value;
       c.state.procedure = proc.state;
+      if (/,/.test(patient)) c.withoutPatient = (text) => scrubKnown(text, patient).value;
       // The notes sometimes say what the procedure column cuts off or leaves out.
       const CUT = /\s*(?:\.{2,}|…)\W*$/;
       const words = cell('procedure');
+      if (words.length) c.procedureStart = Math.min(...words.map((w) => w.x0));
       c.procedureEnd = Math.max(0, ...words.map((w) => w.x1));
       c.procedureWraps = words.some((w) => w.y0 > words[0].y1);
       // "CONIZATION," or "… WITH": more was meant to follow.
       c.cut = CUT.test(c.procedure) || /(,|\b(?:WITH|AND|OF))$/i.test(textOf(words).trim());
       if (c.cut || !PROCEDURE_HINT.test(c.procedure)) {
-        const notes = procedureText(cell('notes'), other).value;
+        const notes = procedureText(cell('notes'), other, patient).value;
         const same = letters(c.procedure.replace(CUT, ''));
         if (PROCEDURE_HINT.test(notes) && !CUT.test(notes) && (!c.procedure || (c.cut && same.length >= 4 && letters(notes).startsWith(same)))) {
           c.procedure = notes; c.cut = false; c.state.procedure = 'check';
@@ -399,9 +408,10 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
         room: roomName(textOf(room)).value,
         time: timeOf(textOf(cell('time'))),
         surgeon: surgeonName(textOf(cell('surgeon'))),
-        initials: initialsOf(textOf(cell('patient'))).value,
+        initials: initialsOf(patient).value,
         mrn: textOf(mrn).match(/\d{6,10}/)?.[0],
       };
+      if (guessedI) c.state.initials = 'check';
       // Two patients in one row: two cases ran together.
       if ((textOf(cell('patient')).match(/,/g) ?? []).length > 1 && c.procedure) c.state.procedure = 'check';
       // Only the name counts for how well it was read, not the age under it.
@@ -448,7 +458,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       if ((k === 'mrn' || k === 'time') && !agrees) { c.state[k] = 'unread'; continue; }
       if (ws.length && confidence < GUESS && !agrees) continue;
       c[k] = value;
-      c.state[k] = agrees && confidence >= SURE ? 'ok' : 'check';
+      c.state[k] = agrees && confidence >= SURE && !(k === 'initials' && c.state.initials === 'check') ? 'ok' : 'check';
     }
     // No comma was read, so where the surname ends is a guess.
     if (c.initials && head && !textOf(from.initials ?? []).includes(',')) c.state.initials = 'check';
@@ -475,6 +485,10 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
   // "1:45" among "9:40 AM" and "12:30 PM" lost its half of the day, and so did "1:45" anywhere: nobody starts a case then.
   const halves = out.some((c) => /[AP]M$/i.test(c.time));
   for (const c of out) if (/^\d+:\d+$/.test(c.time) && (halves || parseInt(c.time) < 6)) c.state.time = 'check';
+  // "1:45 AM" is "11:45 AM" with a digit lost, and so is an MRN shorter or longer than the others.
+  for (const c of out) if (/^\d+:\d+\s*AM$/i.test(c.time) && parseInt(c.time) % 12 < 6) c.state.time = 'check';
+  const usualLength = median(out.filter((c) => c.mrn).map((c) => c.mrn.length));
+  if (out.filter((c) => c.mrn.length === usualLength).length > 1) for (const c of out) if (c.mrn && c.mrn.length !== usualLength) c.state.mrn = 'check';
   return withGaps(oddSurgeons(oddRooms(atTheEdge(out, height))), roomLines, height);
 }
 
@@ -490,7 +504,7 @@ function atTheEdge(cases: CaseDraft[], height: number): CaseDraft[] {
 
 /** "KEK OR 05" among several "KFK" rooms is more likely misread than a real room. */
 function oddRooms(cases: CaseDraft[]): CaseDraft[] {
-  const place = (c: CaseDraft) => c.room.replace(/\s*OR\s*\d+$/, '');
+  const place = (c: CaseDraft) => c.room.replace(/\s*OR\s*\d+[A-Z]?$/, '');
   const count = (p: string) => cases.filter((c) => place(c) === p).length;
   return cases.map((c) => {
     const p = place(c);
@@ -531,6 +545,9 @@ export function imageText(words: ImageWord[]): string {
   return toLines(w, median(w.map((x) => x.y1 - x.y0))).map((l) => textOf(l.words)).join('\n');
 }
 
+/** With the row's patient known, only that name can be in there; without one, anything that looks like a name goes. */
+const cleaned = (c: CaseDraft) => (c.withoutPatient ?? scrubProcedure)(c.procedure);
+
 /** What still stops a row from being added, in her words. */
 export function caseProblem(c: CaseDraft): string | null {
   if (!c.procedure.trim()) return 'Type the procedure, or remove this case.';
@@ -538,7 +555,8 @@ export function caseProblem(c: CaseDraft): string | null {
   if (!c.room.trim()) return 'Type the room.';
   if (c.time.trim() && !new RegExp(`^${TIME.source}$`, 'i').test(c.time.trim())) return 'The time should look like 0730 or 7:30.';
   if (c.mrn.trim() && !/^\d{6,10}$/.test(c.mrn.trim())) return 'The MRN should be 6 to 10 digits.';
-  if (!scrubProcedure(c.procedure)) return 'That procedure looks like a name or number.';
+  if (!c.withoutPatient && patientIn(c.procedure)) return `"${patientIn(c.procedure)}" looks like a person's name. Take it out, or drop the comma.`;
+  if (!cleaned(c)) return 'That procedure looks like a name or number.';
   return null;
 }
 
@@ -548,7 +566,7 @@ export function toCases(drafts: CaseDraft[], withPatients: boolean): PastedCase[
     room: c.room.trim(),
     surgeon: c.surgeon.trim() || undefined,
     time: c.time.trim() || undefined,
-    procedure: scrubProcedure(c.procedure),
+    procedure: cleaned(c),
     ...(withPatients && c.initials.trim() ? { initials: c.initials.trim().toUpperCase() } : {}),
     ...(withPatients && c.mrn.trim() ? { mrn: c.mrn.trim() } : {}),
   }));

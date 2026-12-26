@@ -12,6 +12,7 @@
  * All in the browser: no AI, no server call.
  */
 import { editDistance } from './master-schedule';
+import { COMMON, VOCABULARY } from './gyn-words';
 import { scrubProcedure } from './or-paste';
 import { attendingsOf, loadAllWeeks, type WeekSchedule } from './schedule-builder';
 
@@ -19,126 +20,8 @@ import { attendingsOf, loadAllWeeks, type WeekSchedule } from './schedule-builde
 export interface UsedName { name: string; by: Record<string, number>; count: number; /** Completed in these screenshots, not saved yet. */ now?: boolean }
 export interface NameSuggestion { name: string; why: string }
 
-const COMMON = `
-HYSTERECTOMY, TOTAL, LAPAROSCOPIC
-HYSTERECTOMY, TOTAL, LAPAROSCOPIC, WITH BILATERAL SALPINGECTOMY
-HYSTERECTOMY, TOTAL, LAPAROSCOPIC, WITH BILATERAL SALPINGO-OOPHORECTOMY
-HYSTERECTOMY, TOTAL, LAPAROSCOPIC, ROBOT-ASSISTED, WITH BILATERAL SALPINGECTOMY
-HYSTERECTOMY, TOTAL, LAPAROSCOPIC, ROBOT-ASSISTED, WITH BILATERAL SALPINGO-OOPHORECTOMY
-HYSTERECTOMY, TOTAL, ABDOMINAL
-HYSTERECTOMY, TOTAL, ABDOMINAL, WITH BILATERAL SALPINGO-OOPHORECTOMY
-HYSTERECTOMY, VAGINAL
-HYSTERECTOMY, VAGINAL, WITH BILATERAL SALPINGECTOMY
-HYSTERECTOMY, VAGINAL, LAPAROSCOPIC-ASSISTED
-HYSTERECTOMY, SUPRACERVICAL, LAPAROSCOPIC
-HYSTERECTOMY, RADICAL
-HYSTERECTOMY, RADICAL, WITH PELVIC LYMPHADENECTOMY
-ROBOTIC TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGECTOMY
-ROBOTIC TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGO-OOPHORECTOMY
-ROBOTIC TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGO-OOPHORECTOMY, SENTINEL LYMPH NODE BIOPSY
-TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGECTOMY
-TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGO-OOPHORECTOMY
-TOTAL ABDOMINAL HYSTERECTOMY, BILATERAL SALPINGO-OOPHORECTOMY
-TOTAL VAGINAL HYSTERECTOMY
-TOTAL VAGINAL HYSTERECTOMY, UTEROSACRAL LIGAMENT SUSPENSION
-HYSTEROSCOPY, DIAGNOSTIC
-HYSTEROSCOPY, OPERATIVE
-HYSTEROSCOPY, WITH DILATION AND CURETTAGE
-HYSTEROSCOPY, WITH POLYPECTOMY
-HYSTEROSCOPY, WITH MYOMECTOMY
-HYSTEROSCOPY, WITH ENDOMETRIAL ABLATION
-HYSTEROSCOPY, WITH IUD REMOVAL
-DILATION AND CURETTAGE OF UTERUS
-DILATION AND CURETTAGE, SUCTION
-DILATION AND EVACUATION OF UTERUS
-LAPAROSCOPY, DIAGNOSTIC
-LAPAROSCOPY, OPERATIVE
-LAPAROSCOPY, WITH EXCISION OF ENDOMETRIOSIS
-LAPAROSCOPY, WITH OVARIAN CYSTECTOMY
-LAPAROSCOPY, WITH LYSIS OF ADHESIONS
-LAPAROSCOPY, WITH TREATMENT OF ECTOPIC PREGNANCY
-LAPAROTOMY, EXPLORATORY
-LAPAROTOMY, EXPLORATORY, WITH TUMOR DEBULKING
-LAPAROTOMY, STAGING
-EXPLORATORY LAPAROTOMY, INTERVAL DEBULKING
-EXPLORATORY LAPAROTOMY, TUMOR DEBULKING
-SALPINGECTOMY, LAPAROSCOPIC, BILATERAL
-SALPINGO-OOPHORECTOMY, LAPAROSCOPIC, BILATERAL
-SALPINGO-OOPHORECTOMY, LAPAROSCOPIC, UNILATERAL
-OOPHORECTOMY, LAPAROSCOPIC
-CYSTECTOMY, OVARIAN, LAPAROSCOPIC
-MYOMECTOMY, ABDOMINAL
-MYOMECTOMY, LAPAROSCOPIC
-MYOMECTOMY, HYSTEROSCOPIC
-MYOMECTOMY, LAPAROSCOPIC, ROBOT-ASSISTED
-TUBAL LIGATION, LAPAROSCOPIC
-STERILIZATION, TUBAL, LAPAROSCOPIC
-COLPORRHAPHY, ANTERIOR
-COLPORRHAPHY, POSTERIOR
-COLPORRHAPHY, ANTERIOR AND POSTERIOR
-COLPOCLEISIS
-COLPOPEXY, SACROSPINOUS LIGAMENT
-SACROCOLPOPEXY, LAPAROSCOPIC
-SACROCOLPOPEXY, LAPAROSCOPIC, ROBOT-ASSISTED
-SLING, MIDURETHRAL
-CYSTOSCOPY
-CYSTOSCOPY, WITH URETERAL STENT PLACEMENT
-VULVECTOMY, SIMPLE, PARTIAL
-VULVECTOMY, RADICAL
-VULVECTOMY, RADICAL, WITH INGUINOFEMORAL LYMPH NODE DISSECTION
-EXCISION, LESION, VULVA
-BIOPSY, VULVA
-BIOPSY, CERVIX
-BIOPSY, ENDOMETRIUM
-CONIZATION, CERVIX, COLD KNIFE
-LEEP
-LEEP, CERVIX
-D&C
-D&C, SUCTION
-D&C, HYSTEROSCOPY
-D&E
-ROBOTIC ASSISTED TOTAL LAPAROSCOPIC HYSTERECTOMY
-ROBOTIC ASSISTED TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGECTOMY
-ROBOTIC ASSISTED TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGO-OOPHORECTOMY
-LOOP ELECTROSURGICAL EXCISION PROCEDURE OF CERVIX
-TRACHELECTOMY
-LYMPHADENECTOMY, PELVIC
-LYMPH NODE BIOPSY, SENTINEL
-OMENTECTOMY
-PELVIC EXENTERATION
-EXAM UNDER ANESTHESIA
-EXAM UNDER ANESTHESIA, VAGINA
-BRACHYTHERAPY, TANDEM AND OVOID PLACEMENT
-INSERTION, INTRAUTERINE DEVICE
-REMOVAL, INTRAUTERINE DEVICE
-INCISION AND DRAINAGE, BARTHOLIN GLAND ABSCESS
-MARSUPIALIZATION, BARTHOLIN GLAND CYST
-CERCLAGE, CERVIX
-CESAREAN SECTION
-CESAREAN HYSTERECTOMY
-REPAIR, FISTULA, VESICOVAGINAL
-VAGINECTOMY
-HYMENECTOMY
-LABIAPLASTY
-`.trim().split('\n');
-
-/** More words of the field, to recognise a misread or cut one. */
-const WORDS = `
-ablation abdominal abscess adhesions adnexal anesthesia anterior aortic appendectomy approach aspiration assisted bilateral biopsies bladder bowel brachytherapy
-capsule catheter cavity cervical chemotherapy chromotubation chromopertubation closure colectomy colpectomy colposcopy complete conversion culdoplasty curettage cystectomy
-cystotomy debridement debulking diagnostic diaphragm dilation dissection drainage electrosurgical endocervical endometrial endometrioma endometriosis enterocele evacuation evaluation examination
-excision excisional exploration exploratory extensive fallopian femoral fibroid fistula fixation frozen fulguration gland groin guidance guided hematoma hernia hyperthermic hysteroscopic incision infracolic
-inguinal inguinofemoral insertion interval intraperitoneal intrauterine laparoscopic laparoscopically laparotomy laser lesion ligament ligation lymphadenectomy lymphatic mapping mass mesh midurethral minilaparotomy
-morcellation myomectomy node nodes occlusion omental omentectomy oophoropexy open operative ovarian paraaortic partial pelvic perineal perineoplasty perineorrhaphy peritoneal peritoneum placement polypectomy port possible
-posterior pregnancy primary procedure prolapse radical removal repair resection retained retropubic revision robotic sacrohysteropexy sacrospinous salpingectomy salpingostomy salpingotomy section sentinel septum simple
-skinning sling specimen staging sterilization supracervical surgical suspension synechiae total transection trachelectomy transobturator transvaginal treatment tubal tumor ultrasound unilateral ureteral ureterolysis urethral
-urethropexy reduction injection colpotomy bulking botox botulinum augmentation myolysis ectopic tubo clitoral clitoris hood inner minora majora hysterotomy urethrolysis colostomy ileostomy colotomy enterotomy neurectomy dilatation cystostomy nephrostomy gastrostomy vaginotomy trachelorrhaphy vulvoscopy vaginoscopy proctoscopy sigmoidoscopy metroplasty salpingoplasty fimbrioplasty tuboplasty neovagina uterine uterosacral uterus vagina vaginal vesicovaginal vulvar washings wound
-`.trim().split(/\s+/);
-
 const plain = (s: string) => s.toLowerCase().replace(/(\.{2,}|…)/g, ' ').replace(/[^a-z0-9&?]+/g, ' ').trim();
 const wordsIn = (s: string) => plain(s).split(' ').filter(Boolean);
-
-const VOCABULARY = new Set([...WORDS, ...COMMON.flatMap(wordsIn)]);
 
 const LEAD = /^\s*(?:[A-Z]?\d{1,2}[.:]\d{1,2}(?:\s*[AP]M\b)?|\d{4}\b|TF\b)[\s:–-]*/i;
 export const CUT = /(\.{2,}|…)\W*$/;
@@ -200,6 +83,17 @@ export function looksMisread(text: string, used: UsedName[]): boolean {
   return wordsIn(text.replace(CUT, '')).some((w) => meant(w, vocabulary, OPERATION.test(w) ? 1 : 2).length > 0);
 }
 
+/** The likeliest ends of a cut word, likeliest first. More than the word list can say: "SALP…" is rarely a salpingotomy. */
+const LIKELY = ['salpingectomy', 'salpingo-oophorectomy', 'hysterectomy', 'hysteroscopy', 'cystoscopy', 'cystectomy', 'myomectomy', 'oophorectomy', 'laparoscopic', 'laparoscopy', 'laparotomy', 'lymphadenectomy', 'sacrocolpopexy', 'colporrhaphy', 'endometrial', 'endometriosis', 'excision', 'dilation', 'curettage', 'ablation', 'biopsy', 'trachelectomy', 'vulvectomy', 'conization', 'exploratory', 'debulking', 'bilateral', 'unilateral', 'uterosacral', 'suspension', 'polypectomy', 'removal', 'insertion', 'sentinel'];
+function endings(word: string, before: string, vocabulary: Set<string>): string[] {
+  // Both tubes or both adnexa is what usually follows, unless the line has said so already.
+  if (word.length >= 4 && 'bilateral'.startsWith(word) && !/salping|ooph|\bbso?\b/i.test(before)) return ['bilateral salpingectomy', 'bilateral salpingo-oophorectomy', 'bilateral'];
+  const likely = LIKELY.filter((w) => w.startsWith(word) && w !== word);
+  if (/\bovar(y|ian)\W*$/i.test(before)) likely.sort((a, b) => Number(b === 'cystectomy') - Number(a === 'cystectomy'));
+  if (word.length < 4) return likely.slice(0, 3);
+  return [...new Set([...likely, ...[...vocabulary].filter((v) => v.startsWith(word))])].slice(0, 3);
+}
+
 /** The line with each misread word put right, and a cut last word completed. */
 function repaired(text: string, cut: boolean, used: UsedName[]): string[] {
   const vocabulary = vocabularyOf(used);
@@ -210,7 +104,7 @@ function repaired(text: string, cut: boolean, used: UsedName[]): string[] {
     const [, before, tail] = part.match(/^(.*[A-Za-z]-)?(.*)$/)!;
     const word = plain(tail);
     let ways = word.includes(' ') ? [] : meant(word, vocabulary);
-    if (cut && i === parts.length - 1 && word.length >= 4 && !word.includes(' ') && !vocabulary.has(word)) ways = [...vocabulary].filter((v) => v.startsWith(word));
+    if (cut && i === parts.length - 1 && word.length >= 3 && !word.includes(' ') && (!vocabulary.has(word) || LIKELY.some((w) => w !== word && w.startsWith(word)))) ways = endings(word, parts.slice(0, i).join(' ') + (before ?? ''), vocabulary);
     const upper = part === part.toUpperCase();
     const end = part.match(/[,;]$/)?.[0] ?? '';
     const next = ways.length && ways.length <= 3 ? ways.map((w) => (before ?? '') + (upper ? w.toUpperCase() : w) + end) : [part];
@@ -290,7 +184,7 @@ export function suggestNames(text: string, surgeon: string, used: UsedName[], cu
     else offer(u.name, u.now ? 'in these screenshots' : 'in your plans', 1, u.count, apart);
   }
   for (const name of COMMON) { const apart = fits(name, text, cut); if (apart !== null) offer(name, 'common name', 2, 0, apart); }
-  if (!text.includes('[?]')) for (const name of repaired(text, cut, used)) offer(name, cut ? 'word completed, the rest is not shown' : 'close match, check the picture', cut ? 3 : 1.5, 0, 0);
+  if (!text.includes('[?]')) repaired(text, cut, used).forEach((name, i) => offer(name, cut ? 'word completed, the rest is not shown' : 'close match, check the picture', cut ? 3 : 1.5, -i, 0));
   const sorted = [...out.values()].sort((a, b) => a.apart - b.apart || a.rank - b.rank || b.count - a.count || a.name.length - b.name.length);
   // "LAPAROSCOP…" can be LAPAROSCOPY or LAPAROSCOPIC: one kind of common name doesn't take every place.
   const kinds = new Map<string, number>();

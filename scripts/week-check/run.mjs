@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { drawWeek } from './screen.mjs';
-import { copiedMonday, makeWeek, savedData, SCENARIOS, updatedMonday } from './weeks.mjs';
+import { copiedMonday, makeWeek, NO_ROOM, savedData, SCENARIOS, updatedMonday } from './weeks.mjs';
 import { pair, points, readEmail, RUBRIC, same, truthOf } from './score.mjs';
 
 const PASS = 95;
@@ -203,7 +203,9 @@ async function check(scenario) {
     // Two of three residents who may lead a room are here (one is on vacation), so two rooms can be led on GynOnc.
     // Her rule: a GynOnc room needs an R3 or R4. A benign one needs a resident, not only a student.
     const lead = scenario.service === 'onc' ? /Linden|Elm/ : /Linden|Elm|Birch|Cedar/;
-    const led = r.ors.filter((o) => lead.test(o.who)).length;
+    // An R1 without an older resident: only for basic cases, unless nobody older is left.
+    const free = ['Linden', 'Elm', 'Birch'].some((n) => !r.ors.some((o) => o.who.includes(n)));
+    const led = r.ors.filter((o) => lead.test(o.who) && !(free && !/Linden|Elm|Birch/.test(o.who) && o.cases.some((c) => /HYSTERECTOMY|TLH|TVH|SACRO|SLING|FISTULA|MYOMECTOMY, (LAP|ABD)|COLPO/.test(c)))).length;
     e.staffable += Math.min(r.rooms, scenario.service === 'beeper' || scenario.service === 'ihc' ? 4 : 2);
     e.staffed += Math.min(led, scenario.service === 'beeper' || scenario.service === 'ihc' ? 4 : 2);
     const everyone = r.ors.flatMap((o) => o.who.split(/,\s*/)).filter((w) => w && w !== 'Unassigned');
@@ -277,6 +279,7 @@ async function check(scenario) {
     await keep.waitFor();
     if (!(await page.getByText(/Canceled in Epic, left out/).count())) mustPass.add('A canceled case in copied text was not mentioned');
     if (!(await page.getByText(/1 line not read/).count())) mustPass.add('A line of copied text was skipped without saying so');
+    if (!(await page.getByText(/no OR listed/).count())) mustPass.add('A copied case without an OR was not marked');
     await keep.check();
     if (shots) await page.screenshot({ path: `${shots}/${week.id}-text.png`, fullPage: true });
     await page.getByRole('button', { name: 'Add', exact: true }).last().click();
@@ -287,7 +290,11 @@ async function check(scenario) {
     const all = [...before, ...copied.cases.filter((c) => !before.some((b) => b.room === c.room && b.minutes === c.minutes && b.procedure === c.procedure))];
     const text = await preview.textContent();
     if (shots) writeFileSync(`${shots}/${week.id}-text.txt`, text);
-    const r = readEmail(text.split('\n'), all, true);
+    const without = text.split('\n').filter((l) => !(l.includes(NO_ROOM) && l.includes('6:15 PM')));
+    if (without.length !== text.split('\n').length - 1) mustPass.add('A copied case without an OR is not in the email once');
+    const inRoom = readEmail(text.split('\n'), [], true).ors.find((o) => o.cases.some((l) => l.includes('6:15 PM')));
+    if (inRoom) mustPass.add(`A copied case without an OR was put in ${inRoom.head}`);
+    const r = readEmail(without, all, true);
     e.emailRight += r.right; e.emailOf += r.want; e.emailExtra += r.extra;
     for (const f of r.faults) log.push(`copied Monday: ${f}`);
     const saved = await page.evaluate(() => Object.values(localStorage).join('\n'));

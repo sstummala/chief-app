@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { mondayOfIso } from '@/lib/utils/chief-emails';
 import { nextWorkday, type ScheduleResident } from '@/lib/utils/schedule-builder';
 import type { MasterSchedule } from '@/lib/utils/master-schedule';
-import { AlreadyThere, PasteLeftOut, OrImagesReview } from '@/components/chief/OrImageReview';
+import { AlreadyThere, PasteLeftOut, PastedCases, OrImagesReview } from '@/components/chief/OrImageReview';
 import { caseLine } from '@/lib/utils/or-paste';
 import {
   applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, leftOver, readPaste, type Paste,
@@ -152,10 +152,10 @@ export function PastePreview({ text, today, roster, master, services, service: u
               </select>
             </label>
           </div>
-          <List items={paste.cases.map((c) => [c.room, c.surgeon, caseLine(c), withPatients && ([c.initials, c.mrn].filter(Boolean).join(' ') || 'no initials or MRN found')].filter(Boolean).join(' · '))} />
+          <PastedCases cases={paste.cases} withPatients={withPatients} />
           <PasteLeftOut paste={paste} />
           <label className="flex items-start gap-2 text-[13px]">
-            <input type="checkbox" checked={withPatients} onChange={(e) => setWithPatients(e.target.checked)} className="mt-0.5" />
+            <input type="checkbox" checked={withPatients} onChange={(e) => setWithPatients(e.target.checked)} className="mt-0.5 size-[18px] shrink-0" />
             <span>Include initials and MRN in this day&apos;s email (for the encrypted team email). Kept in this browser only, never in a backup, and erased after that week.</span>
           </label>
           <p className="text-[13px] text-muted-foreground">Read on this Mac only. Check the lines above: patient names should not be in them.</p>

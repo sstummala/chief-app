@@ -348,5 +348,70 @@
   "name": "I&D VULVAR ABSCESS",
   "service": "benign",
   "weight": 2
+ },
+ {
+  "name": "CYSTOSCOPY, WITH INJECTION, BULKING AGENT, URETHRA",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "TUBAL LIGATION, FILSHIE CLIP",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "LIGATION, TUBE, POSTPARTUM",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "CLOSURE, WOUND, ABDOMEN",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "VAPORIZATION, LASER, CERVIX",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "COMPLETE VAGINECTOMY",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "REMOVAL, ESSURE COIL",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "ASPIRATION, UTERUS",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "LAPAROSCOPIC SUPRACERVICAL HYSTERECTOMY, BILATERAL SALPINGECTOMY",
+  "service": "benign",
+  "weight": 3
+ },
+ {
+  "name": "CHEMOTHERAPY, INTRAPERITONEAL, HYPERTHERMIC",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "DESTRUCTION, LESION, VULVA",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "REPAIR, WOUND DEHISCENCE, ABDOMEN",
+  "service": "onc",
+  "weight": 3
+ },
+ {
+  "name": "EXCISION, MASS, GROIN",
+  "service": "onc",
+  "weight": 3
  }
 ]

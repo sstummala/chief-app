@@ -80,6 +80,16 @@ function needsSenior(block: AssignmentBlock, config: Pick<RotationScheduleConfig
   return isOncService(blockService(block, config));
 }
 
+/**
+ * Her rule for an R1 without an older resident: basic hysteroscopy, basic
+ * laparoscopy or robot bedside assist. Read narrowly from the case names; no
+ * cases yet counts as basic, because nothing says otherwise.
+ */
+const BASIC = /hysterosc|\bd\s*&\s*c\b|curettage|diagnostic|tubal|steriliz|salpingectomy|\blsc\b|laparoscop|\biud\b|intrauterine device|\beua\b|exam under/i;
+const NOT_BASIC = /hysterectomy|\br?-?t[lav]h\b|\blavh\b|\blsh\b|robot|\bra-|myomectomy|pexy|colpo(?!scopy)|sling|fistula|radical|debulk|staging|laparotomy|\bxl\b|\bex lap\b|exenteration|lymph|endometriosis|vulvectomy|cesarean|ooph|\bbso\b|cystectomy|adhesion|\bloa\b/i;
+export const basicCase = (line: string): boolean => !line.trim() || (BASIC.test(line) && !NOT_BASIC.test(line));
+const basicRoom = (b: AssignmentBlock): boolean => (b.cases ?? []).every(basicCase);
+
 /** Nobody and nothing is assigned yet. A day can be empty and still hold a line she typed: `hasTypedText`. */
 export function isEmptyPlan(p: DayPlan): boolean {
   const svc = Object.values(p.services ?? {});
@@ -237,7 +247,7 @@ export function suggestOrTeam(
     return [lead, second].filter((r): r is ScheduleResident => !!r).map((r) => r.id);
   }
   const unsure = !!block && isOncService(blockService(block, config));
-  const lead = (unsure && fewest(free.filter(isSenior), orDays)) || fewest(free.filter(isResident), orDays);
+  const lead = (unsure && fewest(free.filter(isSenior), orDays)) || (block && !basicRoom(block) && fewest(free.filter((r) => isResident(r) && r.pgyLevel >= 2), orDays)) || fewest(free.filter(isResident), orDays);
   if (!lead) return [];
   const student = fewest(free.filter((r) => r.role === 'student'), orDays);
   return [lead, student].filter((r): r is ScheduleResident => !!r).map((r) => r.id);
@@ -291,7 +301,7 @@ export function restPostCall(plan: DayPlan, config: Pick<RotationScheduleConfig,
     clinic: plan.clinic.map((b) => ({ ...b, residentIds: rest(b.residentIds) })),
     or: plan.or.map((b) => {
       const left = rest(b.residentIds);
-      const led = left.some((id) => { const r = byId.get(id); return !!r && (needsSenior(b, config) ? isSenior(r) : isResident(r)); });
+      const led = left.some((id) => { const r = byId.get(id); return !!r && (needsSenior(b, config) ? isSenior(r) : isResident(r) && (r.pgyLevel >= 2 || basicRoom(b))); });
       return { ...b, residentIds: led ? left : [] };
     }),
   };
@@ -307,9 +317,20 @@ export function spreadResidents(plan: DayPlan, config: Pick<RotationScheduleConf
     if (inRoom(b).length) continue;
     const from = benign.filter((x) => inRoom(x).length > 1).sort((x, y) => inRoom(y).length - inRoom(x).length)[0];
     if (!from) break;
-    const extra = inRoom(from).sort((x, y) => x.pgyLevel - y.pgyLevel)[0];
+    const byLevel = inRoom(from).sort((x, y) => x.pgyLevel - y.pgyLevel);
+    // The most junior goes, unless the empty room has a bigger case and someone older can be spared.
+    const extra = (!basicRoom(b) && byLevel.slice(0, basicRoom(from) ? undefined : -1).find((r) => r.pgyLevel >= 2)) || byLevel[0];
     from.residentIds = from.residentIds.filter((id) => id !== extra.id);
     b.residentIds.unshift(extra.id);
+  }
+  // An R1 alone on a bigger case changes places with an R2 or above alone on a basic one.
+  const alone = (b: AssignmentBlock) => (inRoom(b).length === 1 ? inRoom(b)[0] : undefined);
+  for (const b of benign.filter((x) => !basicRoom(x) && alone(x)?.pgyLevel === 1)) {
+    const other = benign.find((x) => basicRoom(x) && (alone(x)?.pgyLevel ?? 0) >= 2);
+    if (!other) break;
+    const [r1, older] = [alone(b)!.id, alone(other)!.id];
+    b.residentIds = b.residentIds.map((id) => (id === r1 ? older : id));
+    other.residentIds = other.residentIds.map((id) => (id === older ? r1 : id));
   }
   return { ...plan, or };
 }
@@ -340,6 +361,7 @@ export function checkDay(
   for (const block of plan.or) {
     const team = people(block.residentIds);
     const name = block.label || block.room ? orName(block) : 'An OR';
+    if (/^\s*OR\s*$/i.test(block.room ?? '') && (block.cases ?? []).some((c) => c.trim())) checks.push({ level: 'warn', text: `${name}: no room yet for "${block.cases!.find((c) => c.trim())!.trim()}".` });
     for (const c of block.cases ?? []) {
       if (/(\.{2,}|…)(\s*\([^()]*\))?\s*$/.test(c)) checks.push({ level: 'warn', text: `${name}: "${c.trim()}" is cut off. Fill in the rest of the name.` });
     }
@@ -362,7 +384,8 @@ export function checkDay(
     } else {
       const residentsHere = team.filter(isResident);
       if (residentsHere.length > 0 && residentsHere.every((r) => r.pgyLevel === 1)) {
-        checks.push({ level: 'info', text: `${name} has only an R1. Fine for basic hysteroscopy, basic laparoscopy or robot bedside assist — check the case list.` });
+        const big = (block.cases ?? []).find((c) => !basicCase(c) && !/robot|\bra-/i.test(c));
+        checks.push(big ? { level: 'warn', text: `${name} has only an R1, and "${big.trim()}" is not a basic case.` } : { level: 'info', text: `${name} has only an R1. Fine for basic hysteroscopy, basic laparoscopy or robot bedside assist — check the case list.` });
       }
     }
   }
@@ -753,7 +776,8 @@ export function suggestDay(
   let p: DayPlan = { ...plan, or: plan.or.map((b) => ({ ...b, residentIds: [...b.residentIds] })) };
   const filled: string[] = [];
   const nameOf = (id: string) => residents.find((r) => r.id === id)?.name ?? '';
-  for (const b of p.or) {
+  // Bigger cases first, so an R2 or above is still free for them.
+  for (const b of [...p.or].sort((x, y) => Number(basicRoom(x)) - Number(basicRoom(y)))) {
     if (b.residentIds.length) continue;
     const ids = suggestOrTeam(p, b.id, config, dateIso, pool, unavailability, tally);
     if (ids.length) { b.residentIds = ids; filled.push(`${orName(b)}: ${ids.map(nameOf).join(', ')}`); }

@@ -29,7 +29,7 @@ import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBloc
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
 import { caseLine, casesNotIn, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
-import { AlreadyThere, PasteLeftOut, ChooseScreenshots, DropHint, OrImagesReview, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
+import { AlreadyThere, PasteLeftOut, PastedCases, ChooseScreenshots, DropHint, OrImagesReview, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
@@ -561,13 +561,11 @@ export function NightlyPlanner({
                 <Textarea value={orPaste} onChange={(e) => setOrPaste(e.target.value)} rows={5} placeholder="Paste the text or screenshot here" aria-label="Paste the OR schedule: text or a screenshot" />
                 <ChooseScreenshots onFiles={shots.add} className="text-xs">Or choose saved screenshots</ChooseScreenshots>
                 <label className="flex items-start gap-2 text-xs">
-                  <input type="checkbox" checked={orPhiOn} onChange={(e) => setOrPhiOn(e.target.checked)} className="mt-0.5" />
+                  <input type="checkbox" checked={orPhiOn} onChange={(e) => setOrPhiOn(e.target.checked)} className="mt-0.5 size-[18px] shrink-0" />
                   <span>Add patient initials and MRN to this day&apos;s email (for the encrypted team email). Kept in this browser only, never in a backup, and erased after this week.</span>
                 </label>
                 {pastedCases.length > 0 && (
-                  <ul className="max-h-48 list-disc space-y-0.5 overflow-auto rounded-md bg-card py-2 pl-7 pr-2 text-[13px]" aria-label="Cases that will be added">
-                    {pastedCases.map((c, i) => <li key={i}>{[c.room, c.surgeon, caseLine(c), orPhiOn && ([c.initials, c.mrn].filter(Boolean).join(' ') || 'no initials or MRN found')].filter(Boolean).join(' · ')}</li>)}
-                  </ul>
+                  <div className="max-h-72 overflow-auto rounded-md bg-card p-2 text-[13px]" role="group" aria-label="Cases that will be added"><PastedCases cases={pastedCases} withPatients={orPhiOn} /></div>
                 )}
                 <PasteLeftOut paste={pastedText} />
                 {pastedOver.length > 0 && <AlreadyThere date={dateIso} cases={pastedOver} value={orReplace} onChange={setOrReplace} />}

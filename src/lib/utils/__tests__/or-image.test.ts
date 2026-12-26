@@ -102,7 +102,8 @@ assert.deepEqual(readCases(put(0, 0, 'Printed 12/28/2026 at noon'), []), []);
 const typed = { ...emptyCase('KFK OR 1'), procedure: 'DOE,JANE TLH', initials: 'jd', mrn: '1234567' };
 assert.deepEqual(toCases([typed], false).map((c) => ({ line: caseLine(c), mrn: c.mrn, initials: c.initials })), [{ line: 'TLH', mrn: undefined, initials: undefined }]);
 assert.equal(toCases([typed], true)[0].initials, 'JD');
-assert.equal(caseProblem(typed), null);
+assert.match(caseProblem(typed)!, /DOE,JANE.*person's name/, 'she is told, not silently corrected');
+assert.equal(caseProblem({ ...typed, procedure: 'TLH' }), null);
 assert.match(caseProblem({ ...typed, mrn: '12345' })!, /MRN/);
 assert.match(caseProblem({ ...typed, time: '9999' })!, /time/);
 

@@ -17,6 +17,7 @@
  * from that line or the last room heading above it ("KFK OR 02", "Area E OR 5");
  * the surgeon from "Dr. X", a cell ending in MD/DO, or a "Surgeon: X" cell.
  */
+import { VOCABULARY } from './gyn-words';
 import { sameName } from './master-schedule';
 import { attendingsOf, type AssignmentBlock } from './schedule-builder';
 import { STORAGE_KEYS } from './storage-keys';
@@ -28,9 +29,13 @@ export interface PastedCase {
   procedure: string;
   initials?: string;
   mrn?: string;
+  /** Copied text only: what could not be told for sure. Never saved. */
+  unsure?: string[];
 }
 
-export const ROOM = /\b((?:[A-Z][A-Za-z]{0,5}\s+){0,2}OR\s*0?\d{1,2})\b/;
+/** "KFK OR 02", "Area E OR 5", "L&D OR 1", "OR 12B". A status or half of a time in front is not part of the place. */
+export const ROOM = /\b((?:(?!(?:AM|PM|Sch|Sched|Scheduled|Confirmed|Posted|Cancell?ed|Arrived|Completed|Unscheduled)\b)[A-Z][A-Za-z]{0,5}\s+)?(?:(?!(?:AM|PM|Sch|Sched|Scheduled|Confirmed|Posted|Cancell?ed|Arrived|Completed|Unscheduled)\b)(?:L&D|[A-Z][A-Za-z]{0,11})\s+)?OR\s*0?\d{1,2}[A-Z]?)\b/;
+const DATES = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}\b/gi;
 export const TIME = /\b((?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AP]M)?|(?:[01]\d|2[0-3])[0-5]\d)\b/i;
 const MRN = /\b(?:MRN[:#\s]*)?(\d{7,10})\b/i;
 // "Doe, Jane" / "Doe, Jane A": both parts in mixed case (procedure shorthand like "TLH, BS" is capitals).
@@ -50,12 +55,15 @@ const mixedName = (w: string) => !PROCEDURE_HINT.test(w) && !PLAIN_WORD.test(w);
 /** Capitals that could be a name: not a procedure word, and it has a vowel (SLND and PLND do not). */
 const capsName = (w: string) => mixedName(w) && !NOT_A_NAME.test(w) && /[AEIOUY]/.test(w);
 
+/** A word of the field. Nobody's first name is one ("DEHISCENCE, ABDOMEN"), but a surname can be ("Hood, Jane"). */
+const known = (w: string) => w.toLowerCase().split(/[^a-z]+/).every((p) => VOCABULARY.has(p) || VOCABULARY.has(p.replace(/s$/, '')));
+
 /** "Doe, Jane" matches that are really procedure words ("Cystoscopy, Hysteroscopy") are not patients. */
 function patientMatches(text: string): RegExpMatchArray[] {
   return [
     ...[...text.matchAll(new RegExp(PATIENT, 'g'))].filter((m) => mixedName(m[1]) && mixedName(m[2])),
     ...[...text.matchAll(new RegExp(PATIENT_CAPS, 'g'))].filter((m) => capsName(m[1]) && capsName(m[2])),
-  ].sort((x, y) => (x.index ?? 0) - (y.index ?? 0));
+  ].filter((m) => !known(m[2])).sort((x, y) => (x.index ?? 0) - (y.index ?? 0));
 }
 
 /**
@@ -65,7 +73,7 @@ function patientMatches(text: string): RegExpMatchArray[] {
  */
 function wholeName(text: string, m: RegExpMatchArray): string {
   const caps = m[1] === m[1].toUpperCase();
-  const isName = (w: string) => PARTICLE.test(w) || (caps ? /^[A-Z][A-Z'’-]+$/.test(w) && capsName(w) : /^[A-Z][a-z'’-]+$/.test(w) && mixedName(w));
+  const isName = (w: string) => PARTICLE.test(w) || !known(w) && (caps ? /^[A-Z][A-Z'’-]+$/.test(w) && capsName(w) : /^[A-Z][a-z'’-]+$/.test(w) && mixedName(w));
   let start = m.index ?? 0;
   let end = start + m[0].length;
   for (let before; (before = text.slice(0, start).match(/([A-Za-z.'’-]+)[ ]+$/)) && isName(before[1]);) start -= before[0].length;
@@ -91,9 +99,31 @@ function clean(s: string): string {
   return s.replace(/\s+/g, ' ').replace(/^[\s,;:|-]+|[\s,;:|-]+$/g, '').trim();
 }
 
+/** The first thing in the text that reads like a person's name. */
+export const patientIn = (text: string): string | undefined => patientMatches(text)[0]?.[0];
+
 /** Strip anything that could identify a patient from a procedure line. */
 export function scrubProcedure(text: string): string {
   for (const name of patientMatches(text).map((m) => wholeName(text, m))) text = text.replace(name, '');
+  return withoutNumbers(text);
+}
+
+/**
+ * The same for the Procedure cell of a row whose patient is known: only that
+ * name goes. Another "WORD, WORD" the app doesn't know ("LIGATION, HULKA") is
+ * far more likely an operation, so it stays and `odd` says to check it.
+ */
+export function scrubKnown(text: string, patient: string): { value: string; odd: boolean } {
+  const [last, first] = patient.split(',').map((p) => p.replace(/[^A-Za-z'’. -]/g, ' ').trim());
+  if (!last || !first) { const value = scrubProcedure(text); return { value, odd: value !== withoutNumbers(text) }; }
+  const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const given = esc(first.split(/\s+/)[0]);
+  const left = text
+    .replace(new RegExp(`\\b${esc(last)}\\s*[,.;]?\\s*${esc(first)}(?![A-Za-z])|\\b${esc(last)}\\s*[,.;]?\\s*${given}(?![A-Za-z])|\\b${given}\\s+${esc(last)}(?![A-Za-z])`, 'gi'), '');
+  return { value: withoutNumbers(left), odd: patientMatches(left).length > 0 };
+}
+
+function withoutNumbers(text: string): string {
   return clean(text
     // Record, visit and case numbers. A procedure code has five digits.
     .replace(/\b[A-Z]{0,2}\d{6,}\b/g, '')
@@ -111,7 +141,7 @@ export function initialsOf(text: string): { value: string; sure: boolean } {
   return { value: n ? `${n[2]}${n[1][0]}`.toUpperCase() : '', sure: !!m };
 }
 
-const STATUS = /^(?:un)?(?:scheduled|confirmed|sched|cancell?ed|arrived|completed?|in progress|pre-?op|posted|ready)\b/i;
+const STATUS = /^(?:un)?(?:scheduled|confirmed|sched|cancell?ed|arrived|completed|in progress|pre-?op|posted|ready)\b/i;
 const CANCELED = /\bcancell?ed\b/i;
 
 export interface OrPaste {
@@ -122,60 +152,99 @@ export interface OrPaste {
   unread: string[];
 }
 
+/** How much of a cell is words of the field, 0 to 1: tells the Procedure column from Notes. */
+function fieldShare(cell: string): number {
+  const words = cell.split(/[^A-Za-z&]+/).filter((w) => w.length > 1);
+  return words.length ? words.filter((w) => VOCABULARY.has(w.toLowerCase()) || PROCEDURE_HINT.test(w) || PLAIN_WORD.test(w)).length / words.length : 0;
+}
+
 /** What is left of a copied row once the time, room, patient and people are taken out. */
 function otherCell(cells: string[]): string | undefined {
   return cells.filter((c) => /[A-Za-z]{3}/.test(c) && !ROOM.test(c) && !STATUS.test(c) && !new RegExp(`^${TIME.source}$`, 'i').test(c) && !AGE.test(c)
     && !/\b(MD|DO)\b|^Dr\b/.test(c) && !/^[A-Za-z][A-Za-z'’. -]*,\s*[A-Z][a-z'’-]+( [A-Z]\.?)?$/.test(c) && scrubProcedure(c)).sort((a, b) => b.length - a.length)[0];
 }
 
+type CopiedColumn = 'procedure' | 'patient' | 'surgeon';
+const COLUMN: Record<CopiedColumn, RegExp> = { procedure: /^proc(edures?)?\b.{0,12}$/i, patient: /^(patient|name)\b.{0,8}$/i, surgeon: /^(provider|surgeon|attending|primary surgeon)\b.{0,14}$/i };
+
 export function readOrPaste(text: string): OrPaste {
   const out: OrPaste = { cases: [], canceled: [], unread: [] };
   let room = '';
-  /** Which copied column is the procedure, from the row of column names. */
-  let column = -1;
-  for (const raw of text.split(/\r?\n/)) {
+  /** Which copied column is which, from the row of column names. */
+  let columns: Partial<Record<CopiedColumn, number>> = {};
+  const split = (raw: string) => raw.split('\t').map((c) => c.trim());
+  const isCase = (line: string, cells: number) => MRN.test(line) || (TIME.test(line) && cells > 2);
+  const rows = text.split(/\r?\n/).map((raw) => raw.replace(DATES, ' '));
+  // No column names: the procedure is the column with the most words of the field over all the rows, not a long note in one of them.
+  const share = new Map<number, number>();
+  for (const all of rows.map(split)) if (all.length > 2 && isCase(all.join(' '), all.filter(Boolean).length)) all.forEach((c, i) => share.set(i, (share.get(i) ?? 0) + fieldShare(c)));
+  const best = [...share].sort((a, b) => b[1] - a[1])[0];
+  if (best && best[1] > 0) columns = { procedure: best[0] };
+  let hasNames = false;
+
+  for (const raw of rows) {
     const line = raw.trim();
     if (!line) continue;
-    const roomHere = line.match(ROOM)?.[1]?.replace(/\s+/g, ' ');
-    const all = raw.split('\t').map((c) => c.trim());
+    const all = split(raw);
     const cells = all.length > 1 ? all.filter(Boolean) : [line];
-    const named = all.findIndex((c) => /^proc(edures?)?\b.{0,12}$/i.test(c));
-    if (all.length > 1 && named >= 0 && all.some((c) => /^(time|patient|mrn|room|status|surgeon|provider)/i.test(c))) { column = named; continue; }
-    const time = line.match(TIME)?.[1];
+    const find = (re: RegExp) => all.findIndex((c) => re.test(c));
+    if (all.length > 2 && find(COLUMN.procedure) >= 0 && all.some((c) => /^(time|patient|mrn|room|status|surgeon|provider)/i.test(c)) && !MRN.test(line)) {
+      columns = Object.fromEntries((Object.keys(COLUMN) as CopiedColumn[]).map((k) => [k, find(COLUMN[k])]).filter(([, i]) => (i as number) >= 0));
+      hasNames = true;
+      continue;
+    }
+    // Cell by cell, so "7:30 AM" and "KFK OR 03" beside it don't run together.
+    const roomHere = cells.map((c) => c.match(ROOM)?.[1]).find(Boolean)?.replace(/\s+/g, ' ');
+    const time = cells.map((c) => c.replace(MRN, ' ').match(TIME)?.[1]).find(Boolean);
     const mrn = line.match(MRN)?.[1];
-    const caseLike = !!mrn || (!!time && cells.length > 2);
-    const procCell = (caseLike && column >= 0 && /[A-Za-z]{2}/.test(all[column] ?? '') ? all[column] : undefined)
-      ?? cells.filter((c) => PROCEDURE_HINT.test(c)).sort((a, b) => b.length - a.length)[0]
-      ?? (caseLike && cells.length > 1 ? otherCell(cells) : undefined);
-    if (roomHere) room = roomHere;
-    if (!procCell) { if (caseLike) out.unread.push(line); continue; }
+    const caseLike = isCase(line, cells.length);
+    const inColumn = (k: CopiedColumn) => (all.length > 2 && columns[k] !== undefined ? all[columns[k]!] ?? '' : '');
+    const unsure: string[] = [];
+    let procCell = caseLike && /[A-Za-z]{2}/.test(inColumn('procedure')) ? inColumn('procedure') : undefined;
+    if (!procCell) {
+      procCell = cells.filter((c) => PROCEDURE_HINT.test(c)).sort((a, b) => b.length - a.length)[0] ?? (caseLike && cells.length > 1 && !hasNames ? otherCell(cells) : undefined);
+      if (procCell && caseLike && hasNames) unsure.push('the Procedure column is empty, this is from another one');
+    }
+    // A room on a line of its own is for the lines under it. One on a case is that case's only.
+    if (!procCell) { if (caseLike) out.unread.push(line); else if (roomHere) room = roomHere; continue; }
 
     const surgeonMatch = line.match(SURGEON);
     // In a cell of its own the surname is all of what comes before the comma: "Garcia Lopez, Ana, MD".
     const ownCell = cells.length > 1 ? cells.find((c) => /^[^,\d]+,[^,\d]+,?\s+(MD|DO)\b/.test(c)) : undefined;
-    const surgeon = ownCell ? ownCell.split(',')[0].trim() : surgeonMatch ? (surgeonMatch[1] ?? surgeonMatch[2] ?? surgeonMatch[3]) : undefined;
+    const provider = inColumn('surgeon').replace(/\b(MD|DO|Dr)\b\.?/g, ' ').trim();
+    const surgeon = ownCell ? ownCell.split(',')[0].trim()
+      : surgeonMatch ? (surgeonMatch[1] ?? surgeonMatch[2] ?? surgeonMatch[3])
+        : provider ? (provider.includes(',') ? provider.split(',')[0].trim() : provider.split(/\s+/).pop()) : undefined;
     // The patient: a "Last, First" that is not the surgeon.
     let initials: string | undefined;
+    let patient = '';
     for (const m of patientMatches(line)) {
       if (surgeon && (m[1] === surgeon || surgeon.endsWith(` ${m[1]}`))) continue;
       if (/\b(MD|DO)\b/.test(line.slice(m.index ?? 0, (m.index ?? 0) + m[0].length + 6))) continue;
       const cell = cells.length > 1 ? cells.find((c) => c.includes(m[0])) : undefined;
+      if (cell && cell === procCell && cells.length > 2) continue;
       let from = m.index ?? 0;
       for (let before; (before = line.slice(0, from).match(/([A-Za-z.]+)[ ]+$/)) && PARTICLE.test(before[1]);) from -= before[0].length;
       const own = cell && !/\d/.test(cell.slice(0, cell.indexOf(m[0]))) ? initialsOf(cell) : null;
       initials = own?.sure ? own.value : initialsOf(line.slice(from)).value;
+      if (cell && cell !== procCell) patient = cell.replace(/\d.*$/, '');
       break;
     }
-    let procedure = procCell;
-    if (cells.length === 1) {
-      procedure = procedure.replace(ROOM, '').replace(TIME, '').replace(SURGEON, '').replace(STATUS, '');
-    } else {
+    if (!initials && inColumn('patient').includes(',')) { patient = inColumn('patient').replace(/\d.*$/, ''); initials = initialsOf(patient).value || undefined; }
+    let procedure = procCell.replace(ROOM, '');
+    procedure = cells.length === 1 ? procedure.replace(TIME, '').replace(SURGEON, '').replace(STATUS, '')
       // A cell can hold more than the procedure: "KFK OR 02 0730 Doe, Jane TLH".
-      procedure = procedure.replace(ROOM, '').replace(new RegExp(`^\\W*${TIME.source}`, 'i'), '');
-    }
-    procedure = scrubProcedure(procedure.replace(SURGEON, '')).replace(new RegExp(STATUS.source, 'i'), '').trim();
+      : procedure.replace(new RegExp(`^\\W*${TIME.source}`, 'i'), '').replace(SURGEON, '');
+    const scrubbed = cells.length > 1 && patient ? scrubKnown(procedure, patient) : { value: scrubProcedure(procedure), odd: false };
+    procedure = cells.length === 1 ? scrubbed.value.replace(STATUS, '').trim() : scrubbed.value;
     if (!procedure) { if (caseLike) out.unread.push(line); continue; }
-    const found = { room: room || 'OR', surgeon, time, procedure, ...(initials ? { initials } : {}), ...(mrn ? { mrn } : {}) };
+    if (scrubbed.odd) unsure.push('check that no person is named in the procedure');
+    if (/^\d{1,2}:\d\d\s*AM$/i.test(time ?? '') && parseInt(time!) % 12 < 6) unsure.push('check the time');
+    if (caseLike && !time) unsure.push('no time');
+    if (caseLike && !surgeon) unsure.push('no attending');
+    const where = roomHere ?? room;
+    if (!where) unsure.push('no OR listed');
+    const found: PastedCase = { room: where || 'OR', surgeon, time, procedure, ...(initials ? { initials } : {}), ...(mrn ? { mrn } : {}), ...(unsure.length ? { unsure } : {}) };
     (CANCELED.test(line) ? out.canceled : out.cases).push(found);
   }
   return out;
@@ -226,7 +295,8 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
   for (const c of cases) {
     const theirs = (x: (typeof out)[number]) => !!c.surgeon && attendingsOf(x).some((a) => same(a, c.surgeon!));
     const empty = (x: (typeof out)[number]) => !x.cases.some((l) => l.trim());
-    const here = out.filter((x) => key(x.room) === key(c.room));
+    // "OR" is a case without a room: it only goes with its own attending.
+    const here = out.filter((x) => key(x.room) === key(c.room) && (/\d/.test(c.room) || theirs(x)));
     // This room as it is, else the attending's own block without cases (they moved room, and their team goes along),
     // else this room when whoever had it isn't operating somewhere else today.
     let b: (typeof out)[number] | undefined = here.find((x) => theirs(x) || !empty(x) || !c.surgeon)
