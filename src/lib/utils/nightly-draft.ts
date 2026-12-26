@@ -18,7 +18,7 @@ import { callFriday } from './call-calendar';
 import { conferencesOn, loadConferences } from './conferences';
 import { dayRoster, holidayCall, isExact, rotationMatches, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
 import {
-  changedLines, checkDay, DIDACTICS_LINE, formatNightEmail, hasTypedText, isEmptyPlan, keepTyped, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight, unavailableReason,
+  changedLines, checkDay, DIDACTICS_LINE, formatNightEmail, freePagers, hasTypedText, isEmptyPlan, keepTyped, planFor, removedLines, serviceDay, servicesOf, suggestDay, suggestOvernight, unavailableReason,
   restPostCall, spreadResidents, sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
 } from './nightly-plan';
 import { addCases, type PastedCase } from './or-paste';
@@ -113,7 +113,7 @@ export function withWeekChanges(
   const sent = weekSentPlan(rotationName, dateIso);
   if (!sent) return text;
   const before = formatNightEmail(sent, config, dateIso, residents, header, unavailability);
-  const changes = changedLines(before, text).filter((l) => !/^(monday|tuesday|wednesday|thursday|friday)\b/i.test(l));
+  const changes = [...changedLines(before, text), ...removedLines(before, text)].filter((l) => !/^(monday|tuesday|wednesday|thursday|friday)\b/i.test(l));
   return changes.length
     ? `Changes from the weekly plan:\n${changes.map((c) => `- ${c}`).join('\n')}\n\n${text}`
     : `No changes from the weekly plan.\n\n${text}`;
@@ -224,8 +224,9 @@ export function draftNight(
     if (last) startedFrom = `${weekdayName(last.date)} ${mmdd(last.date)}`;
     const tally = tallyRecent(name, dateIso, people);
     const s = suggestDay(restPostCall(plan, config, people, postCall), config, dateIso, people, unavailability, tally, postCall);
-    plan = spreadResidents(s.plan, config, people);
-    picked.push(...s.filled);
+    const pagers = freePagers(spreadResidents(s.plan, config, people), config, dateIso, people, unavailability, tally, postCall);
+    plan = pagers.plan;
+    picked.push(...s.filled, ...pagers.filled);
     if (config.overnight && !plan.overnightId) {
       const r = suggestOvernight(name, dateIso, people, unavailability, tally);
       if (r) { plan = { ...plan, overnightId: r.id }; picked.push(`Overnight onc PRN: ${r.name}`); }

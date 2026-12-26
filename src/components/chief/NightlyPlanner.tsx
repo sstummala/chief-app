@@ -18,7 +18,7 @@ import {
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
 import {
-  checkDay, checkWeek, formatNightEmail, formatWeekEmail, suggestDay, restPostCall, spreadResidents, rememberWeekSent, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
+  checkDay, checkWeek, formatNightEmail, formatWeekEmail, suggestDay, restPostCall, spreadResidents, freePagers, rememberWeekSent, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
   weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, hasTypedText, keepTyped, dutiesFor, DIDACTICS_LINE,
 } from '@/lib/utils/nightly-plan';
 import {
@@ -29,7 +29,7 @@ import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBloc
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
 import { caseLine, casesNotIn, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
-import { AlreadyThere, PasteLeftOut, PastedCases, ChooseScreenshots, DropHint, OrImagesReview, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
+import { AlreadyThere, PasteLeftOut, PastedCases, ChooseScreenshots, DropHint, OrImagesReview, usePickedNames, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
@@ -191,7 +191,7 @@ export function NightlyPlanner({
     ? withPhiWeek(formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader, unavailability), days.map((d) => d.dateIso), phi)
     : withPhi(withWeekChanges(formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability), rotationName, config, dateIso, residents, emailHeader, unavailability), dateIso, phi);
   const pastedText = useMemo(() => readOrPaste(orPaste ?? ''), [orPaste]);
-  const pastedCases = pastedText.cases;
+  const [pastedCases, pickName] = usePickedNames(pastedText.cases);
   const pastedOver = pastedCases.length ? casesNotIn(plan.or, pastedCases) : [];
   const phiCount = Object.keys(phi.tags[dateIso] ?? {}).length;
 
@@ -270,8 +270,9 @@ export function NightlyPlanner({
         // Tonight's plan starts with the same picks as the draft on This week, so the two never differ.
         if (dateIso === tonight) {
           const s = suggestDay(restPostCall(filled, config, residents, postCall), config, dateIso, residents, unavailability, tally, postCall);
-          filled = spreadResidents(s.plan, config, residents);
-          picked.push(...s.filled);
+          const pagers = freePagers(spreadResidents(s.plan, config, residents), config, dateIso, residents, unavailability, tally, postCall);
+          filled = pagers.plan;
+          picked.push(...s.filled, ...pagers.filled);
           const night = config.overnight && !filled.overnightId ? suggestOvernight(rotationName, dateIso, residents, unavailability, tally) : null;
           if (night) { filled = { ...filled, overnightId: night.id }; picked.push(`Overnight onc PRN: ${night.name}`); }
         }
@@ -420,10 +421,10 @@ export function NightlyPlanner({
                     return (
                       <label key={r.id} className={cn(
                         'relative inline-flex min-h-8 cursor-pointer items-center rounded-full border px-2.5 py-1 text-xs focus-within:ring-2 focus-within:ring-primary',
-                        out ? 'border-border text-muted-foreground line-through' : where ? 'border-primary/25 bg-primary/10 text-primary' : 'border-[var(--soon)]/40 bg-[var(--soon)]/10 text-foreground',
+                        out ? 'border-border text-muted-foreground line-through' : where ? 'border-primary/40 bg-primary/10 text-foreground' : 'border-[var(--soon)]/40 bg-[var(--soon)]/10 text-foreground',
                       )}>
-                        {r.name.split(/\s+/).pop()} <span className="ml-1 opacity-70">({personTag(r)})</span>
-                        <span className="ml-1 max-w-[14rem] truncate opacity-80">· {where || 'not placed'}</span>
+                        {r.name.split(/\s+/).pop()} <span className="ml-1">({personTag(r)})</span>
+                        <span className="ml-1 max-w-[14rem] truncate">· {where || 'not placed'}</span>
                         <select
                           aria-label={`Where is ${r.name}`}
                           value=""
@@ -565,7 +566,7 @@ export function NightlyPlanner({
                   <span>Add patient initials and MRN to this day&apos;s email (for the encrypted team email). Kept in this browser only, never in a backup, and erased after this week.</span>
                 </label>
                 {pastedCases.length > 0 && (
-                  <div className="max-h-72 overflow-auto rounded-md bg-card p-2 text-[13px]" role="group" aria-label="Cases that will be added"><PastedCases cases={pastedCases} withPatients={orPhiOn} /></div>
+                  <div className="max-h-72 overflow-auto rounded-md bg-card p-2 text-[13px]" role="group" aria-label="Cases that will be added"><PastedCases cases={pastedCases} withPatients={orPhiOn} onName={pickName} /></div>
                 )}
                 <PasteLeftOut paste={pastedText} />
                 {pastedOver.length > 0 && <AlreadyThere date={dateIso} cases={pastedOver} value={orReplace} onChange={setOrReplace} />}
@@ -880,7 +881,7 @@ function WeekGrid({
           {p.or.map((b) => (
             <div key={b.id} className="mb-1.5 last:mb-0">
               <div className="break-words font-semibold">{orName(b)}</div>
-              {b.residentIds.length ? <div className="text-muted-foreground">{namesOf(b.residentIds, byId)}</div> : <div className="text-[var(--soon)]">No one yet</div>}
+              {b.residentIds.length ? <div>{namesOf(b.residentIds, byId)}</div> : <div className="text-[var(--soon)]">No one yet</div>}
             </div>
           ))}
         </>
@@ -925,7 +926,7 @@ function WeekGrid({
                       )}
                     >
                       <span className="font-semibold">{d.label}</span>{' '}
-                      <span className="text-xs opacity-80">{mmdd(d.dateIso)}</span>
+                      <span className="text-xs">{mmdd(d.dateIso)}</span>
                       {d.dateIso === today && !selected && <span className="ml-1 text-[10px] uppercase">today</span>}
                       {planned && !selected && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-[var(--ok)] align-middle" />}
                     </button>

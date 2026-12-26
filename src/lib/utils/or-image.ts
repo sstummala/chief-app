@@ -49,6 +49,8 @@ export const UNREADABLE = '[?]';
 /** Below this the reader is guessing; below SURE it is worth a look. */
 const GUESS = 45;
 const SURE = 75;
+/** A time and an OR have so few ways to be right that two readings that agree need less. */
+const SURE_SHORT = 60;
 
 interface Line { words: ImageWord[]; y0: number; y1: number }
 type Column = CaseField | 'patient' | 'status' | 'notes' | 'other';
@@ -153,6 +155,23 @@ function findHeading(lines: Line[], height: number): { headings: Heading[]; last
   return null;
 }
 
+/**
+ * How many cells this reading left out, and where the rows start. In a list with
+ * each cell centered in its row, a reader that goes line by line loses cells
+ * with two lines ("Scheduled" over the OR). Null when there is no heading row to go by.
+ */
+export function cellsMissing(words: ImageWord[]): { blanks: number; top: number } | null {
+  const tidied = tidy(words);
+  if (!tidied.length) return null;
+  const height = median(tidied.map((w) => w.y1 - w.y0));
+  const lines = toLines(tidied, height);
+  const head = findHeading(lines, height);
+  if (!head) return null;
+  const has = (...cs: Column[]) => head.headings.some((h) => cs.includes(h.column));
+  const looked = ([['room', has('room', 'status')], ['surgeon', has('surgeon')], ['initials', has('patient')], ['time', has('time')], ['mrn', has('mrn')]] as const).filter(([, there]) => there).map(([k]) => k);
+  return { blanks: readCases(words, words).reduce((n, c) => n + looked.filter((k) => !c[k]).length, 0), top: lines[head.last].y1 };
+}
+
 const DATE = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g;
 const isMrn = (w: ImageWord) => /^\W*\d{6,10}\W*$/.test(w.text);
 const hasTime = (words: ImageWord[]) => TIME.test(fixDigits(textOf(words)).replace(DATE, ''));
@@ -246,6 +265,7 @@ function roomName(text: string): { value: string; sure: boolean } {
     .replace(/(?<![A-Za-z])(Area)(?=[A-Z])/, '$1 ')
     .replace(/^(?:Sch|Sched|Scheduled)(?=[A-Z])/, '')
     .replace(/(?<=[A-Z])(?<!\b(?:FLO|DO))OR(?=\s*\d)/, ' OR')
+    .replace(/(?<=\b[A-Z]{2,5})ORS(?=\d)/, ' OR ')
     .replace(/\bOR\s*([O0-9lI]{1,2})\b/, (_, n: string) => `OR ${n.replace(/O/g, '0').replace(/[lI]/g, '1')}`);
   return { value: fixed.match(ROOM)?.[1] ?? fixed, sure: ROOM.test(fixed) && letters(fixed) === letters(t) };
 }
@@ -454,11 +474,12 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       // "l:00 PM" and "1:00 PM" are one reading of a time.
       const alike = (s: string) => (k === 'time' ? letters(s).replace(/[IL]/g, '1').replace(/O/g, '0') : letters(s));
       const agrees = ws.length > 0 && alike(secondReading(ws, other)) === alike(textOf(ws));
-      const confidence = ws.length ? Math.min(...ws.filter((w) => letters(w.text)).map((w) => w.confidence)) : k === 'initials' ? 0 : SURE;
+      // "AM" beside the time is short and often read with little confidence.
+      const confidence = ws.length ? Math.min(...ws.filter((w) => letters(w.text) && !(k === 'time' && ws.length > 1 && /^[AP]M$/i.test(w.text))).map((w) => w.confidence)) : k === 'initials' ? 0 : SURE;
       if ((k === 'mrn' || k === 'time') && !agrees) { c.state[k] = 'unread'; continue; }
       if (ws.length && confidence < GUESS && !agrees) continue;
       c[k] = value;
-      c.state[k] = agrees && confidence >= SURE && !(k === 'initials' && c.state.initials === 'check') ? 'ok' : 'check';
+      c.state[k] = agrees && confidence >= (k === 'time' || (k === 'room' && ROOM.test(value)) ? SURE_SHORT : SURE) && !(k === 'initials' && c.state.initials === 'check') ? 'ok' : 'check';
     }
     // No comma was read, so where the surname ends is a guess.
     if (c.initials && head && !textOf(from.initials ?? []).includes(',')) c.state.initials = 'check';

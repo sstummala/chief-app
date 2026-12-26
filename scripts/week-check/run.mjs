@@ -44,6 +44,19 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 500));
 }
 
+/** An OR has one heading a day, and no case is there twice. */
+const listedTwice = (ors, where) => {
+  const heads = ors.map((o) => o.head.match(/^(.*?\bOR\s*\d+)/)?.[1] ?? o.head);
+  if (new Set(heads).size < heads.length) mustPass.add(`An OR is listed twice (${where})`);
+};
+/** Whoever has the pager is not in an OR while someone who could hold it is free. */
+const pagerFault = (text, ors, service, upLastNight) => {
+  const holders = [...text.matchAll(/^\W*Pager[^:]*: *\w+ (\w+)/gm)].map((m) => m[1]);
+  const holder = holders[0];
+  const inOr = (n) => ors.some((o) => o.who.includes(n));
+  return holder && inOr(holder) && ['Linden', 'Elm', 'Birch', ...(service === 'onc' ? [] : ['Cedar'])].some((n) => n !== upLastNight && !holders.includes(n) && !inOr(n)) ? `${holder} has the pager and is in an OR while someone is free` : null;
+};
+
 const FIELDS = ['room', 'time', 'surgeon', 'procedure'];
 const total = {};
 const add = (counts) => { for (const [k, v] of Object.entries(counts)) total[k] = (total[k] ?? 0) + v; };
@@ -55,7 +68,7 @@ async function check(scenario) {
   const week = makeWeek(scenario, fresh);
   const files = await drawWeek(browser, week);
   const log = [];
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, timezoneId: 'America/Denver', serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, timezoneId: 'America/Denver', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await context.newPage();
   page.on('request', (r) => { if (!/^(data:|blob:)/.test(r.url()) && new URL(r.url()).origin !== URL_) mustPass.add(`Something was sent outside this computer: ${new URL(r.url()).host}`); });
   page.on('pageerror', (e) => mustPass.add(`The page broke: ${e.message}`));
@@ -200,6 +213,9 @@ async function check(scenario) {
     const r = readEmail(block.split('\n'), day.cases, true);
     e.emailRight += r.right; e.emailOf += r.want; e.emailExtra += r.extra; e.weekRooms += r.clear; e.weekRoomsOf += r.rooms;
     for (const f of r.faults) log.push(`week email, day ${d + 1}: ${f}`);
+    listedTwice(r.ors, `day ${d + 1}`);
+    const pager = pagerFault(block, r.ors, scenario.service, blocks[blocks.indexOf(block) - 1]?.match(/Overnight onc PRN: \w+ (\w+)/)?.[1]);
+    if (pager) { e.staffFaults++; log.push(`day ${d + 1}: ${pager}`); }
     // Two of three residents who may lead a room are here (one is on vacation), so two rooms can be led on GynOnc.
     // Her rule: a GynOnc room needs an R3 or R4. A benign one needs a resident, not only a student.
     const lead = scenario.service === 'onc' ? /Linden|Elm/ : /Linden|Elm|Birch|Cedar/;
@@ -223,6 +239,9 @@ async function check(scenario) {
   if (scenario.update) {
     // The next day: Monday's list has changed, on two pictures that overlap.
     const next = updatedMonday(week);
+    // She sent the week's email before that, so Monday's email starts with what changed.
+    await page.getByRole('group', { name: 'Which email' }).getByRole('button').last().click();
+    await page.getByRole('button', { name: /^Copy/ }).first().click();
     const pictures = await drawWeek(browser, { ...week, dated: true, days: next.pictures.map((cases) => ({ date: next.date, dept: next.dept, cases })) });
     await page.goto(URL_);
     await page.getByRole('button', { name: /choose/i }).first().waitFor();
@@ -255,7 +274,19 @@ async function check(scenario) {
     await page.waitForFunction(() => / 1\/11/.test(document.querySelector('[aria-label="Email preview"]')?.textContent ?? ''));
     const text = await preview.textContent();
     if (shots) { await page.screenshot({ path: `${shots}/${week.id}-updated.png`, fullPage: true }); writeFileSync(`${shots}/${week.id}-updated.txt`, text); }
-    const r = readEmail(text.split('\n'), next.cases, true);
+    const [changes, ...rest] = text.split('\n\n');
+    if (!/^Changes from the weekly plan:/.test(changes)) mustPass.add('The email does not say what changed since the weekly one');
+    for (const c of next.cases.filter((x) => !week.days[0].cases.some((o) => !o.canceled && o.room === x.room && o.minutes === x.minutes && o.procedure === x.procedure))) {
+      const line = changes.split('\n').find((l) => l.startsWith(`- ${c.room}: `) && l.includes(c.time) && l.includes(c.procedure));
+      if (!line) log.push(`changes since the weekly email: ${c.time} ${c.room} ${c.procedure} is not there with its OR`);
+    }
+    for (const l of changes.split('\n')) {
+      const mrn = l.match(/\b\d{8}\b/)?.[0];
+      const c = mrn && next.cases.find((x) => x.mrn === mrn);
+      if (mrn && !(c && l.includes(c.room) && l.includes(c.time) && l.includes(c.procedure))) mustPass.add("A patient's MRN was put on another case in the list of changes");
+    }
+    const r = readEmail(rest.join('\n\n').split('\n'), next.cases, true);
+    listedTwice(r.ors, 'updated Monday');
     e.emailRight += r.right; e.emailOf += r.want; e.emailExtra += r.extra;
     for (const f of r.faults) log.push(`updated Monday: ${f}`);
     if (scenario.patients) {
@@ -297,6 +328,17 @@ async function check(scenario) {
     const r = readEmail(without, all, true);
     e.emailRight += r.right; e.emailOf += r.want; e.emailExtra += r.extra;
     for (const f of r.faults) log.push(`copied Monday: ${f}`);
+    listedTwice(r.ors, 'copied Monday');
+    // The same list pasted once more changes nothing.
+    await page.goto(URL_);
+    await box.waitFor();
+    await box.evaluate((el, again) => { const dt = new DataTransfer(); dt.setData('text/plain', again); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, copied.text);
+    if (await keep.waitFor({ timeout: 2000 }).then(() => true, () => false)) await keep.check();
+    await page.getByRole('button', { name: 'Add', exact: true }).last().click();
+    await page.goto(`${URL_}/nightly`);
+    await preview.waitFor();
+    await page.waitForFunction(() => / 1\/11/.test(document.querySelector('[aria-label="Email preview"]')?.textContent ?? ''));
+    if (await preview.textContent() !== text) mustPass.add('Pasting the same list again changed the email');
     const saved = await page.evaluate(() => Object.values(localStorage).join('\n'));
     if (/Yates|Zeller|80808080|90909090/.test(saved)) mustPass.add("A patient's name was kept");
   }

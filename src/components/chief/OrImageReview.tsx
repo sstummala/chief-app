@@ -11,7 +11,7 @@ import {
   UNREADABLE, caseProblem, emptyCase, imageText, inkedStretches, letterHeight, readCases, toCases, type CaseDraft, type CaseField, type Stretch,
 } from '@/lib/utils/or-image';
 import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
-import { CUT, loadUsedNames, looksMisread, suggestNames, withThisWeek, type UsedName } from '@/lib/utils/case-names';
+import { CUT, loadUsedNames, looksMisread, suggestNames, withThisWeek, type NameSuggestion, type UsedName } from '@/lib/utils/case-names';
 import { caseLine, type OrPaste, type PastedCase } from '@/lib/utils/or-paste';
 import { dateIn, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
 
@@ -297,6 +297,23 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
   // The button she pressed is gone, so the row itself takes over for the keyboard.
   const focusRow = (id: string) => requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-row="${id}"]`)?.focus({ preventScroll: true }));
   const settle = (key: string, id: string) => change(key, id, (r) => (r.typing || r.or !== r.room.trim() ? { ...r, typing: false, or: r.room.trim() } : r));
+  // Closing the row moves what is under it. While she is pressing a button there, wait, or her click lands on nothing.
+  const pressing = useRef(false);
+  useEffect(() => {
+    const down = () => { pressing.current = true; };
+    const up = () => { pressing.current = false; };
+    window.addEventListener('pointerdown', down, true);
+    for (const e of ['pointerup', 'pointercancel']) window.addEventListener(e, up, true);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      for (const e of ['pointerup', 'pointercancel']) window.removeEventListener(e, up, true);
+    };
+  }, []);
+  const afterPress = (then: () => void) => {
+    if (!pressing.current) { then(); return; }
+    const once = () => { for (const e of ['pointerup', 'pointercancel']) window.removeEventListener(e, once); setTimeout(then, 50); };
+    for (const e of ['pointerup', 'pointercancel']) window.addEventListener(e, once);
+  };
   // Scrolling one strip moves them all, so the MRN column is found once.
   const scrollAll = (left: number) => box.current?.querySelectorAll<HTMLElement>('[data-strip]').forEach((el) => { if (Math.abs(el.scrollLeft - left) > 1) el.scrollLeft = left; });
 
@@ -434,30 +451,30 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
                           return (
                             <li
                               key={r.id} data-row={r.id} tabIndex={-1} aria-label={`Case ${i}`} className="space-y-1.5 rounded-lg border border-border bg-card p-2"
-                              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) settle(s.key, r.id); }}
+                              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) afterPress(() => settle(s.key, r.id)); }}
                             >
                               {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i} in your screenshot`} from={r.procedureStart} until={r.procedureEnd} onScroll={scrollAll} />}
                               <div className="flex items-start gap-1">
-                                <div className="min-w-0 flex-1 space-y-1.5">
-                                  {open.length < fields.length && (
+                                <div className="min-w-0 flex-1">
+                                  {open.length < fields.length ? (
                                     <p className="py-1">
                                       {fields.filter((k) => !open.includes(k) && r[k].trim() && k !== 'room').map((k, at) => (
                                         <span key={k}>{at > 0 && ' · '}<span className={k === 'procedure' ? undefined : 'font-semibold'}>{k === 'mrn' ? `MRN ${r[k]}` : r[k]}</span></span>
                                       ))}
                                       {!open.includes('time') && !r.time.trim() && <span className="text-muted-foreground"> · no time</span>}
                                     </p>
-                                  )}
-                                  {open.length > 0 && <div className="flex flex-wrap gap-2">{open.map((k) => <Field key={k} k={k} row={r} onChange={(v) => edit(s.key, r.id, k, v)} />)}</div>}
-                                  {(r.cut || r.typing || r.state.procedure !== 'ok' || r.procedure.includes(UNREADABLE)) && <NameIdeas row={r} saved={saved} settled={settled} onPick={(name) => pick(s.key, r.id, name)} />}
-                                  {r.canceled && <p className={cn(warn, 'text-[13px]')}>Epic says this case is canceled. Remove it if it isn&apos;t happening.</p>}
-                                  {trouble && <p className="text-[13px] font-semibold text-[var(--late)]">{trouble}</p>}
-                                  {!trouble && unsureOf(r).length > 0 && unsureOf(r).every((k) => r[k].trim()) && (
-                                    <Button size="sm" variant="outline" onClick={() => looksRight(s.key, r.id)} aria-label={`Case ${i} looks right`}><Check className="h-3.5 w-3.5" />Looks right</Button>
-                                  )}
+                                  ) : <p className="py-1 font-semibold">Case {i}</p>}
                                 </div>
                                 {!r.editing && open.length < fields.length && <Button size="icon-sm" variant="ghost" onClick={() => { change(s.key, r.id, (x) => ({ ...x, editing: true })); requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-row="${r.id}"] input`)?.focus()); }} aria-label={`Change case ${i}`} title="Change"><Pencil className="h-3.5 w-3.5" /></Button>}
                                 {drop}
                               </div>
+                              {open.length > 0 && <div className="flex flex-wrap gap-2">{open.map((k) => <Field key={k} k={k} row={r} onChange={(v) => edit(s.key, r.id, k, v)} />)}</div>}
+                              {(r.cut || r.typing || r.state.procedure !== 'ok' || r.procedure.includes(UNREADABLE)) && <NameIdeas row={r} saved={saved} settled={settled} onPick={(name) => pick(s.key, r.id, name)} />}
+                              {r.canceled && <p className={cn(warn, 'text-[13px]')}>Epic says this case is canceled. Remove it if it isn&apos;t happening.</p>}
+                              {trouble && <p className="text-[13px] font-semibold text-[var(--late)]">{trouble}</p>}
+                              {!trouble && unsureOf(r).length > 0 && unsureOf(r).every((k) => r[k].trim()) && (
+                                <Button size="sm" variant="outline" onClick={() => looksRight(s.key, r.id)} aria-label={`Case ${i} looks right`}><Check className="h-3.5 w-3.5" />Looks right</Button>
+                              )}
                             </li>
                           );
                         })}
@@ -499,6 +516,11 @@ function NameIdeas({ row, saved, settled, onPick }: { row: Row; saved: UsedName[
   if (!ideas.length) {
     return row.cut ? <p className="text-[13px] text-muted-foreground">No name you have used, and no common one, starts this way. Type the rest from Epic.</p> : null;
   }
+  return <NamePicks ideas={ideas} onPick={onPick} />;
+}
+
+function NamePicks({ ideas, onPick }: { ideas: NameSuggestion[]; onPick: (name: string) => void }) {
+  if (!ideas.length) return null;
   return (
     <div role="group" aria-label="Suggested names" className="space-y-1">
       <p className="text-[12px] text-muted-foreground">Is it one of these?</p>
@@ -549,8 +571,17 @@ function repeated(shots: { date: string | null; rows: Row[] }[]): Set<string> {
   return out;
 }
 
+/** Copied cases with the names she picked for the ones that were cut off or misspelled. */
+export function usePickedNames(cases: PastedCase[]): [PastedCase[], (c: PastedCase, name: string) => void] {
+  const [names, setNames] = useState<Record<string, string>>({});
+  const key = (c: PastedCase) => [c.room, c.time, c.surgeon, c.procedure].join('|');
+  const picked = useMemo(() => cases.map((c) => (names[key(c)] ? { ...c, procedure: names[key(c)] } : c)), [cases, names]);
+  return [picked, (c, name) => setNames((cur) => ({ ...cur, [key(cases[picked.indexOf(c)] ?? c)]: name }))];
+}
+
 /** Copied text: the cases under their ORs, with what to check beside each. */
-export function PastedCases({ cases, withPatients }: { cases: PastedCase[]; withPatients: boolean }) {
+export function PastedCases({ cases, withPatients, onName }: { cases: PastedCase[]; withPatients: boolean; onName: (c: PastedCase, name: string) => void }) {
+  const [saved] = useState(loadUsedNames);
   const rooms = [...new Set(cases.map((c) => c.room))];
   return (
     <div className="space-y-2.5">
@@ -568,6 +599,12 @@ export function PastedCases({ cases, withPatients }: { cases: PastedCase[]; with
                 <li key={i}>
                   {[caseLine(c), rooms.length < cases.length && new Set(here.map((x) => x.surgeon)).size > 1 && c.surgeon, withPatients && ([c.initials, c.mrn].filter(Boolean).join(' ') || 'no initials or MRN found')].filter(Boolean).join(' · ')}
                   {!!c.unsure?.length && <span className={cn(warn, 'text-[13px]')}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{c.unsure.join('; ')}. Fix it on the day after adding.</span>}
+                  {(CUT.test(c.procedure) || looksMisread(c.procedure, saved)) && (
+                    <div className="mt-1 space-y-1">
+                      <p className={cn(warn, 'text-[13px]')}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />This name looks cut off or misspelled.</p>
+                      <NamePicks ideas={suggestNames(c.procedure, c.surgeon ?? '', saved, CUT.test(c.procedure))} onPick={(name) => onName(c, name)} />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

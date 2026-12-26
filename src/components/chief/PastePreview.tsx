@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button';
 import { mondayOfIso } from '@/lib/utils/chief-emails';
 import { nextWorkday, type ScheduleResident } from '@/lib/utils/schedule-builder';
 import type { MasterSchedule } from '@/lib/utils/master-schedule';
-import { AlreadyThere, PasteLeftOut, PastedCases, OrImagesReview } from '@/components/chief/OrImageReview';
-import { caseLine } from '@/lib/utils/or-paste';
+import { AlreadyThere, PasteLeftOut, PastedCases, OrImagesReview, usePickedNames } from '@/components/chief/OrImageReview';
+import { caseLine, type PastedCase } from '@/lib/utils/or-paste';
 import {
   applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, leftOver, readPaste, type Paste,
 } from '@/lib/utils/paste-box';
@@ -35,6 +35,8 @@ function dayChoices(first: string, extra: string | null): string[] {
 
 const selectClass = 'h-9 rounded-lg border border-border bg-card px-2 text-[14px]';
 
+const NONE: PastedCase[] = [];
+
 /**
  * What a paste into the box on This week holds (paste-box.ts), before anything
  * is saved. The text stays in memory only and goes when this closes.
@@ -57,6 +59,7 @@ export function PastePreview({ text, today, roster, master, services, service: u
     [text, today, roster, master, services, usual, forced],
   );
   const paste = found.find((p) => p.kind === pickedKind) ?? found[0];
+  const [cases, pickName] = usePickedNames(paste?.kind === 'or' ? paste.cases : NONE);
   const service = forced ?? (paste?.kind === 'service' ? paste.service : usual);
   const date = pickedDay ?? (paste?.kind === 'or' ? paste.date : null) ?? tonight;
 
@@ -72,7 +75,7 @@ export function PastePreview({ text, today, roster, master, services, service: u
     );
   }
 
-  const others = paste.kind === 'or' ? leftOver(service.name, date, paste.cases) : [];
+  const others = paste.kind === 'or' ? leftOver(service.name, date, cases) : [];
   const dayKey = `${service.name}|${date}`;
   const replaced = paste.kind === 'service' ? daysReplaced(paste) : [];
 
@@ -84,8 +87,8 @@ export function PastePreview({ text, today, roster, master, services, service: u
       applyServiceWeek(paste.service.name, paste.week);
       toast.success(`Filled ${many(Object.keys(paste.week.days).length, 'day')} for ${paste.service.name}.`);
     } else if (paste.kind === 'or') {
-      applyOrCases(service, date, paste.cases, { master, teams: loadRotationTeams(), today, withPatients, replace: others.length > 0 && replaceOn[dayKey] });
-      toast.success(`Added ${many(paste.cases.length, 'case')} to ${day(date)}.`, { description: 'Check them against Epic.' });
+      applyOrCases(service, date, cases, { master, teams: loadRotationTeams(), today, withPatients, replace: others.length > 0 && replaceOn[dayKey] });
+      toast.success(`Added ${many(cases.length, 'case')} to ${day(date)}.`, { description: 'Check them against Epic.' });
     } else {
       applyAddresses(paste.addresses);
       toast.success('Email addresses saved.');
@@ -152,7 +155,7 @@ export function PastePreview({ text, today, roster, master, services, service: u
               </select>
             </label>
           </div>
-          <PastedCases cases={paste.cases} withPatients={withPatients} />
+          <PastedCases cases={cases} withPatients={withPatients} onName={pickName} />
           <PasteLeftOut paste={paste} />
           <label className="flex items-start gap-2 text-[13px]">
             <input type="checkbox" checked={withPatients} onChange={(e) => setWithPatients(e.target.checked)} className="mt-0.5 size-[18px] shrink-0" />

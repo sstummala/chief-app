@@ -32,7 +32,7 @@ export function ChiefNav() {
   }, [pathname]);
   return (
     <nav ref={nav} aria-label="Pages" className="relative mx-auto -mt-2 mb-4 flex max-w-6xl items-center gap-1 overflow-x-auto py-2 text-sm [scrollbar-width:none] sm:mb-5">
-      <span className="mr-2 shrink-0 sm:mr-3 font-[family-name:var(--font-heading-chief)] text-lg font-bold text-primary">Chief</span>
+      <span className="mr-2 shrink-0 sm:mr-3 font-[family-name:var(--font-heading-chief)] text-xl font-bold text-primary">Chief</span>
       {LINKS.map((l) => (
         <Link
           key={l.href}

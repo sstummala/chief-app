@@ -167,6 +167,37 @@ function otherCell(cells: string[]): string | undefined {
 type CopiedColumn = 'procedure' | 'patient' | 'surgeon';
 const COLUMN: Record<CopiedColumn, RegExp> = { procedure: /^proc(edures?)?\b.{0,12}$/i, patient: /^(patient|name)\b.{0,8}$/i, surgeon: /^(provider|surgeon|attending|primary surgeon)\b.{0,14}$/i };
 
+const HEADING_CELL = /^(time|patient|mrn|room|status|surgeon|provider|attending)/i;
+const isHeading = (cells: string[]) => cells.length > 2 && cells.some((c) => COLUMN.procedure.test(c.trim())) && cells.some((c) => HEADING_CELL.test(c.trim())) && !MRN.test(cells.join(' '));
+const ONLY_TIME = new RegExp(`^(?:${TIME.source.replace(/\\b/g, '')}|TF|to follow)$`, 'i');
+
+/**
+ * One line per case. A cell on two lines in Epic ("Scheduled" over "KFK OR 04",
+ * the department under the attending) can copy as a line break inside the row.
+ */
+function wholeRows(text: string): string[] {
+  // Excel puts quotes around such a cell.
+  const lines = text.replace(/\r\n?/g, '\n')
+    .replace(/(^|\t)"((?:[^"]|"")*)"(?=\t|\n|$)/gm, (_, before: string, cell: string) => before + cell.replace(/""/g, '"').replace(/\s*\n\s*/g, ' '))
+    .split('\n');
+  const startsRow = (l: string) => l.split('\t').some((c) => ONLY_TIME.test(c.trim()));
+  const heading = lines.find((l) => isHeading(l.split('\t')));
+  const broken = lines.some((l) => MRN.test(l) && !TIME.test(l.replace(MRN, ' '))) && lines.some((l) => startsRow(l) && !MRN.test(l));
+  if (!broken) return lines;
+  const rows: string[] = [];
+  let open = false;
+  const anyTab = lines.some((l) => l.includes('\t'));
+  for (const l of lines) {
+    if (l === heading) { rows.push(l); open = false; continue; }
+    // A second MRN is another case, whatever its row starts with.
+    if (startsRow(l) || !open || (MRN.test(l) && MRN.test(rows.at(-1)!))) { rows.push(l); open = startsRow(l) || (!!heading && l.includes('\t')); continue; }
+    if (!l.trim() && !l.includes('\t')) continue;
+    // Without tabs, each line was a cell of its own.
+    rows[rows.length - 1] += (anyTab ? ' ' : '\t') + l;
+  }
+  return rows;
+}
+
 export function readOrPaste(text: string): OrPaste {
   const out: OrPaste = { cases: [], canceled: [], unread: [] };
   let room = '';
@@ -174,10 +205,10 @@ export function readOrPaste(text: string): OrPaste {
   let columns: Partial<Record<CopiedColumn, number>> = {};
   const split = (raw: string) => raw.split('\t').map((c) => c.trim());
   const isCase = (line: string, cells: number) => MRN.test(line) || (TIME.test(line) && cells > 2);
-  const rows = text.split(/\r?\n/).map((raw) => raw.replace(DATES, ' '));
+  const rows = wholeRows(text).map((raw) => raw.replace(DATES, ' '));
   // No column names: the procedure is the column with the most words of the field over all the rows, not a long note in one of them.
   const share = new Map<number, number>();
-  for (const all of rows.map(split)) if (all.length > 2 && isCase(all.join(' '), all.filter(Boolean).length)) all.forEach((c, i) => share.set(i, (share.get(i) ?? 0) + fieldShare(c)));
+  for (const all of rows.map(split)) if (all.length > 2 && isCase(all.join(' '), all.filter(Boolean).length)) all.forEach((c, i) => share.set(i, (share.get(i) ?? 0) + (otherCell([c]) ? fieldShare(c) : 0)));
   const best = [...share].sort((a, b) => b[1] - a[1])[0];
   if (best && best[1] > 0) columns = { procedure: best[0] };
   let hasNames = false;
@@ -188,7 +219,7 @@ export function readOrPaste(text: string): OrPaste {
     const all = split(raw);
     const cells = all.length > 1 ? all.filter(Boolean) : [line];
     const find = (re: RegExp) => all.findIndex((c) => re.test(c));
-    if (all.length > 2 && find(COLUMN.procedure) >= 0 && all.some((c) => /^(time|patient|mrn|room|status|surgeon|provider)/i.test(c)) && !MRN.test(line)) {
+    if (isHeading(all)) {
       columns = Object.fromEntries((Object.keys(COLUMN) as CopiedColumn[]).map((k) => [k, find(COLUMN[k])]).filter(([, i]) => (i as number) >= 0));
       hasNames = true;
       continue;
@@ -200,7 +231,8 @@ export function readOrPaste(text: string): OrPaste {
     const caseLike = isCase(line, cells.length);
     const inColumn = (k: CopiedColumn) => (all.length > 2 && columns[k] !== undefined ? all[columns[k]!] ?? '' : '');
     const unsure: string[] = [];
-    let procCell = caseLike && /[A-Za-z]{2}/.test(inColumn('procedure')) ? inColumn('procedure') : undefined;
+    // The columns can be off by one: a patient, an attending or a room is never the operation.
+    let procCell = caseLike && /[A-Za-z]{2}/.test(inColumn('procedure')) && (PROCEDURE_HINT.test(inColumn('procedure')) || otherCell([inColumn('procedure')])) ? inColumn('procedure') : undefined;
     if (!procCell) {
       procCell = cells.filter((c) => PROCEDURE_HINT.test(c)).sort((a, b) => b.length - a.length)[0] ?? (caseLike && cells.length > 1 && !hasNames ? otherCell(cells) : undefined);
       if (procCell && caseLike && hasNames) unsure.push('the Procedure column is empty, this is from another one');
@@ -219,7 +251,8 @@ export function readOrPaste(text: string): OrPaste {
     let initials: string | undefined;
     let patient = '';
     for (const m of patientMatches(line)) {
-      if (surgeon && (m[1] === surgeon || surgeon.endsWith(` ${m[1]}`))) continue;
+      // With "MD" to go by, a patient who shares the attending's surname is still the patient.
+      if (surgeon && !ownCell && !surgeonMatch && (m[1] === surgeon || surgeon.endsWith(` ${m[1]}`))) continue;
       if (/\b(MD|DO)\b/.test(line.slice(m.index ?? 0, (m.index ?? 0) + m[0].length + 6))) continue;
       const cell = cells.length > 1 ? cells.find((c) => c.includes(m[0])) : undefined;
       if (cell && cell === procCell && cells.length > 2) continue;
@@ -273,6 +306,43 @@ const minutesOf = (line: string): number | null => {
   return (m[3] ? (hour % 12) + (/p/i.test(m[3]) ? 12 : 0) : hour) * 60 + Number(m[2]);
 };
 
+/** In the order they run, when every line has its time. */
+function inOrder(lines: string[]): string[] {
+  const kept = lines.filter((l) => l.trim());
+  return kept.every((l) => minutesOf(l) !== null) ? kept.sort((x, y) => minutesOf(x)! - minutesOf(y)!) : kept;
+}
+
+/**
+ * An OR is listed once a day. Two blocks with cases in one room become one
+ * ("Ortega / Hsu OR", each line ending in whose it is); with `dropEmpty`, a
+ * block without cases goes when another one has the room.
+ */
+function oneBlockPerRoom<T extends AssignmentBlock & { cases: string[] }>(blocks: T[], dropEmpty: boolean): T[] {
+  const out: T[] = [];
+  const hasCases = (b: T) => b.cases.some((l) => l.trim());
+  const join = (...texts: (string | undefined)[]) => [...new Set(texts.map((t) => t?.trim()).filter(Boolean))].join('; ') || undefined;
+  for (const b of blocks) {
+    const at = /\d/.test(b.room ?? '') ? out.findIndex((x) => roomKey(x.room) === roomKey(b.room) && (hasCases(x) && hasCases(b) || (dropEmpty && hasCases(x) !== hasCases(b)))) : -1;
+    if (at < 0) { out.push(b); continue; }
+    const first = out[at];
+    if (!hasCases(first) || !hasCases(b)) {
+      const [stays, goes] = hasCases(first) ? [first, b] : [b, first];
+      out[at] = { ...stays, note: join(stays.note, goes.note) };
+      continue;
+    }
+    const names = [...attendingsOf(first), ...attendingsOf(b)].filter((n, i, all) => all.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i);
+    const lines = [first, b].flatMap((x) => {
+      const whose = attendingsOf(x);
+      return x.cases.filter((l) => l.trim()).map((l) => (names.length > 1 && whose.length === 1 ? `${withoutAttending(l.trim(), whose)} (${whose[0]})` : l.trim()));
+    });
+    out[at] = {
+      ...first, label: names.length ? `${names.join(' / ')} OR` : first.label, note: join(first.note, b.note),
+      residentIds: [...new Set([...first.residentIds, ...b.residentIds])], cases: inOrder([...new Set(lines)]),
+    };
+  }
+  return out;
+}
+
 /**
  * The day's rooms with these cases added: to the same room, else to the
  * surgeon's room-less one, else a new one. A case already there is not
@@ -287,9 +357,10 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
   const key = roomKey;
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const gone = new Set(replace ? casesNotIn(or, cases).map((g) => g.id) : []);
-  const out = or.map((b) => ({ ...b, cases: (b.cases ?? []).filter((_, i) => !gone.has(`${b.id}|${i}`)) }));
+  const had = new Set(or.filter((b) => (b.cases ?? []).some((l) => l.trim())).map((b) => b.id));
+  const out = oneBlockPerRoom(or.map((b) => ({ ...b, cases: (b.cases ?? []).filter((_, i) => !gone.has(`${b.id}|${i}`)) })), false);
   /** Had cases, and Epic now has none there. */
-  const emptied = new Set(out.filter((b, i) => !b.cases.length && (or[i].cases ?? []).some((l) => l.trim())));
+  const emptied = new Set(out.filter((b) => !b.cases.length && had.has(b.id)));
   const before = new Map(out.map((b) => [b, { lines: [...b.cases], attendings: attendingsOf(b) }]));
   const changed = new Set<(typeof out)[number]>();
   for (const c of cases) {
@@ -301,7 +372,10 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
     // else this room when whoever had it isn't operating somewhere else today.
     let b: (typeof out)[number] | undefined = here.find((x) => theirs(x) || !empty(x) || !c.surgeon)
       ?? out.find((x) => theirs(x) && empty(x))
-      ?? here.find((x) => !attendingsOf(x).some((a) => cases.some((o) => o.surgeon && same(o.surgeon, a))))
+      ?? here.find((x) => !attendingsOf(x).some((a) => {
+        const theirCases = cases.filter((o) => o.surgeon && same(o.surgeon, a));
+        return theirCases.length > 0 && !theirCases.some((o) => key(o.room) === key(c.room));
+      }))
       ?? (c.surgeon ? out.find((x) => !x.room && x.label.toLowerCase().includes(c.surgeon!.toLowerCase())) : undefined);
     if (b && b.room && key(b.room) !== key(c.room)) { b.room = c.room; delete b.site; }
     if (!b) {
@@ -309,12 +383,12 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
       out.push(b);
     }
     b.room = b.room ?? c.room;
-    const had = attendingsOf(b);
-    if (c.surgeon && !had.some((a) => same(a, c.surgeon!))) {
+    const names = attendingsOf(b);
+    if (c.surgeon && !names.some((a) => same(a, c.surgeon!))) {
       const shared = !empty(b);
       // A second attending: the lines so far were the first one's.
-      if (shared && had.length === 1) b.cases = b.cases.map((l) => (l.trim() ? `${l} (${had[0]})` : l));
-      b.label = `${(shared ? [...had, c.surgeon] : [c.surgeon]).join(' / ')} OR`;
+      if (shared && names.length === 1) b.cases = b.cases.map((l) => (l.trim() ? `${l} (${names[0]})` : l));
+      b.label = `${(shared ? [...names, c.surgeon] : [c.surgeon]).join(' / ')} OR`;
     }
     const whose = attendingsOf(b);
     const plainLine = caseLine(c);
@@ -328,12 +402,8 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
     if (earlier >= 0) b.cases[earlier] = line;
     else b.cases.push(line);
   }
-  // In the order they run, when every line has its time.
-  for (const b of changed) {
-    b.cases = b.cases.filter((l) => l.trim());
-    if (b.cases.every((l) => minutesOf(l) !== null)) b.cases.sort((x, y) => minutesOf(x)! - minutesOf(y)!);
-  }
-  return out.filter((b) => b.cases.length || !emptied.has(b)).sort((a, b) => Number(!a.room) - Number(!b.room) || (a.room ?? '').localeCompare(b.room ?? '', undefined, { numeric: true }));
+  for (const b of changed) b.cases = inOrder(b.cases);
+  return oneBlockPerRoom(out, true).filter((b) => b.cases.length || !emptied.has(b)).sort((a, b) => Number(!a.room) - Number(!b.room) || (a.room ?? '').localeCompare(b.room ?? '', undefined, { numeric: true }));
 }
 
 const SHORT: Record<string, RegExp> = {
@@ -445,6 +515,10 @@ export function withPhi(email: string, dateIso: string, store: OrPhiStore): stri
     // In a room two attendings share, the line ends in "(Quill)"; the tag was saved without it.
     const tag = room === null ? undefined : tags[`${room}|${t}`] ?? tags[`${room}|${t.replace(/ \([^()]+\)$/, '')}`];
     if (tag) return `${l} — ${tag}`;
+    // "KFK OR 04: 7:30 AM TLH", a line of the changes: it says its own room.
+    const own = t.match(/^([^:]+): (.+)$/);
+    const ownTag = own ? tags[`${roomKey(own[1])}|${own[2]}`] ?? tags[`${roomKey(own[1])}|${own[2].replace(/ \([^()]+\)$/, '')}`] : undefined;
+    if (ownTag) return `${l} — ${ownTag}`;
     // "HCH OR 07 (Quill): Elm, Birch". Any other heading ends the room, so a patient never lands on another room's case.
     const heading = minutesOf(t) === null ? t.match(/^([^:]+?)(?: \([^()]*\))?:(?:\s|$)/) : null;
     if (heading) room = roomKey(heading[1]);

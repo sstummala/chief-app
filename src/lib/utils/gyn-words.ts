@@ -61,13 +61,22 @@ COLPOCLEISIS
 COLPOPEXY, SACROSPINOUS LIGAMENT
 SACROCOLPOPEXY, LAPAROSCOPIC
 SACROCOLPOPEXY, LAPAROSCOPIC, ROBOT-ASSISTED
+SACROCOLPOPEXY, ROBOTIC
+SACROCOLPOPEXY, ROBOTIC ASSISTED
+ROBOTIC SACROCOLPOPEXY
 SLING, MIDURETHRAL
 CYSTOSCOPY
 CYSTOSCOPY, WITH URETERAL STENT PLACEMENT
 VULVECTOMY, SIMPLE, PARTIAL
 VULVECTOMY, RADICAL
+VULVECTOMY, MODIFIED RADICAL
+MODIFIED RADICAL VULVECTOMY
+MODIFIED RADICAL HYSTERECTOMY
+RADICAL HYSTERECTOMY, WITH PELVIC LYMPHADENECTOMY
 VULVECTOMY, RADICAL, WITH INGUINOFEMORAL LYMPH NODE DISSECTION
 EXCISION, LESION, VULVA
+EXCISION, LESION, VAGINA
+REPAIR, PERINEUM
 BIOPSY, VULVA
 BIOPSY, CERVIX
 BIOPSY, ENDOMETRIUM
@@ -77,6 +86,10 @@ LEEP, CERVIX
 D&C
 D&C, SUCTION
 D&C, HYSTEROSCOPY
+D&C, HYSTEROSCOPY, IUD INSERTION
+D&C, HYSTEROSCOPY, MIRENA IUD INSERTION
+LYSIS OF ADHESIONS
+LYSIS OF ADHESIONS, LAPAROSCOPIC
 D&E
 ROBOTIC ASSISTED TOTAL LAPAROSCOPIC HYSTERECTOMY
 ROBOTIC ASSISTED TOTAL LAPAROSCOPIC HYSTERECTOMY, BILATERAL SALPINGECTOMY
@@ -105,7 +118,7 @@ LABIAPLASTY
 
 /** More words of the field, to recognise a misread or cut one. */
 const WORDS = `
-ablation abdominal abscess adhesions adnexal anesthesia anterior aortic appendectomy approach aspiration assisted bilateral biopsies bladder bowel brachytherapy
+mirena iud adhesion washing modified ablation abdominal abscess adhesions adnexal anesthesia anterior aortic appendectomy approach aspiration assisted bilateral biopsies bladder bowel brachytherapy
 capsule catheter cavity cervical chemotherapy chromotubation chromopertubation closure colectomy colpectomy colposcopy complete conversion culdoplasty curettage cystectomy
 cystotomy debridement debulking diagnostic diaphragm dilation dissection drainage electrosurgical endocervical endometrial endometrioma endometriosis enterocele evacuation evaluation examination
 excision excisional exploration exploratory extensive fallopian femoral fibroid fistula fixation frozen fulguration gland groin guidance guided hematoma hernia hyperthermic hysteroscopic incision infracolic

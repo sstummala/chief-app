@@ -88,6 +88,10 @@ function needsSenior(block: AssignmentBlock, config: Pick<RotationScheduleConfig
 const BASIC = /hysterosc|\bd\s*&\s*c\b|curettage|diagnostic|tubal|steriliz|salpingectomy|\blsc\b|laparoscop|\biud\b|intrauterine device|\beua\b|exam under/i;
 const NOT_BASIC = /hysterectomy|\br?-?t[lav]h\b|\blavh\b|\blsh\b|robot|\bra-|myomectomy|pexy|colpo(?!scopy)|sling|fistula|radical|debulk|staging|laparotomy|\bxl\b|\bex lap\b|exenteration|lymph|endometriosis|vulvectomy|cesarean|ooph|\bbso\b|cystectomy|adhesion|\bloa\b/i;
 export const basicCase = (line: string): boolean => !line.trim() || (BASIC.test(line) && !NOT_BASIC.test(line));
+/** How big a room's biggest case is, to give the seniors there are to the biggest first. */
+const BIGGEST = /debulk|hipec|hypertherm|cytoreduc|exenterat|radical|staging/i;
+const SMALL = /\bleep\b|loop electro|coni[sz]|\bckc\b|biops|\beua\b|exam under|\bd\s*&\s*[ce]\b|curettage|lesion|\biud\b|brachy|tandem|hysteroscop/i;
+const roomSize = (b: AssignmentBlock): number => Math.max(0, ...(b.cases ?? []).filter((c) => c.trim()).map((c) => (BIGGEST.test(c) ? 3 : basicCase(c) || (SMALL.test(c) && !NOT_BASIC.test(c)) ? 1 : 2)));
 const basicRoom = (b: AssignmentBlock): boolean => (b.cases ?? []).every(basicCase);
 
 /** Nobody and nothing is assigned yet. A day can be empty and still hold a line she typed: `hasTypedText`. */
@@ -323,6 +327,14 @@ export function spreadResidents(plan: DayPlan, config: Pick<RotationScheduleConf
     from.residentIds = from.residentIds.filter((id) => id !== extra.id);
     b.residentIds.unshift(extra.id);
   }
+  // The seniors there are go to the biggest cases: a team carried over to a LEEP moves to the debulking no one has.
+  const led = (b: AssignmentBlock) => inRoom(b).some(isSenior);
+  const seniorRooms = or.filter((b) => needsSenior(b, config));
+  for (const b of [...seniorRooms].sort((x, y) => roomSize(y) - roomSize(x))) {
+    if (led(b)) continue;
+    const from = seniorRooms.filter((x) => led(x) && !x.note && roomSize(x) < roomSize(b)).sort((x, y) => roomSize(x) - roomSize(y))[0];
+    if (from) [b.residentIds, from.residentIds] = [from.residentIds, b.residentIds];
+  }
   // An R1 alone on a bigger case changes places with an R2 or above alone on a basic one.
   const alone = (b: AssignmentBlock) => (inRoom(b).length === 1 ? inRoom(b)[0] : undefined);
   for (const b of benign.filter((x) => !basicRoom(x) && alone(x)?.pgyLevel === 1)) {
@@ -354,7 +366,12 @@ export function checkDay(
   const people = (ids: string[]) => ids.map((id) => byId.get(id)).filter((r): r is ScheduleResident => !!r);
 
   for (const svc of pagerServicesOf(config)) {
+    const holder = byId.get(serviceDay(plan, svc).pagerId ?? '');
     if (!serviceDay(plan, svc).pagerId) checks.push({ level: 'warn', text: `No one is holding the ${svc} pager.` });
+    else if (holder) {
+      const free = betterPager(plan, svc, dateIso, residents.filter((r) => !postCallIds.includes(r.id)), unavailability, new Map());
+      if (free) checks.push({ level: 'warn', text: `${holder.name} has the ${svc} pager and is in the OR. ${free.name} is not in an OR.` });
+    }
   }
   if (config.overnight && !plan.overnightId) checks.push({ level: 'warn', text: 'No R3/R4 on overnight onc PRN.' });
 
@@ -388,6 +405,13 @@ export function checkDay(
         checks.push(big ? { level: 'warn', text: `${name} has only an R1, and "${big.trim()}" is not a basic case.` } : { level: 'info', text: `${name} has only an R1. Fine for basic hysteroscopy, basic laparoscopy or robot bedside assist — check the case list.` });
       }
     }
+  }
+
+  // One OR or one case listed twice.
+  const numbered = plan.or.filter((b) => /\d/.test(b.room ?? ''));
+  const same = (x: AssignmentBlock) => x.room!.toLowerCase().replace(/\s+/g, ' ').replace(/\b0+(?=\d)/g, '').trim();
+  for (const [i, b] of numbered.entries()) {
+    if (numbered.findIndex((x) => same(x) === same(b)) < i) checks.push({ level: 'warn', text: `${b.room} is listed twice. Keep one, with everyone's cases under it.` });
   }
 
   // Double-booked or unavailable people.
@@ -728,12 +752,14 @@ export function formatWeekEmail(
       for (const c of b.cases ?? []) if (c.trim()) lines.push(`      - ${c.trim()}`);
     }
     for (const b of plan.clinic) lines.push(`- ${b.label}${/\bclinic\b/i.test(b.label) ? '' : ' clinic'}: ${names(b.residentIds, byId) || 'No resident/student'}${b.note ? ` (${b.note})` : ''}`);
+    if (plan.overnightId && byId.has(plan.overnightId)) lines.push(`- Overnight onc PRN: ${byId.get(plan.overnightId)!.name}`);
     for (const svc of pagers) lines.push(`- Pager${pagers.length > 1 ? ` (${svc})` : ''}: ${pagerLine(serviceDay(plan, svc), byId)}`);
     if (plan.floorConsults?.trim()) lines.push(`- Floor/consults: ${plan.floorConsults.trim()}`);
     if (plan.extraNote?.trim()) lines.push(...plan.extraNote.split(';').map((n) => n.trim()).filter(Boolean).map((n) => `- ${n}`));
     lines.push(...standingNotes(residents, date, plan, unavailability).map((n) => `- ${n}`));
     out.push(...lines);
   }
+  if (header.vacation?.trim()) out.push('', `Coverage: ${header.vacation.trim()}`);
   if (header.weekendCall?.trim()) out.push('', 'Weekend team', header.weekendCall.trim());
   if (header.signOff?.trim()) out.push('', header.signOff.trim());
   return out.join('\n');
@@ -757,6 +783,35 @@ export function sundayCallIds(lines: string[], residents: ScheduleResident[], da
 }
 
 /**
+ * A pager carried over from the last day whose holder is operating today goes
+ * to someone suitable who isn't, when there is one. Only for a day the app fills in.
+ */
+export function freePagers(
+  plan: DayPlan, config: Pick<RotationScheduleConfig, 'services' | 'pagers'>, dateIso: string,
+  residents: ScheduleResident[], unavailability: UnavailabilityStore, tally: Map<string, Tally>, postCallIds: string[] = [],
+): { plan: DayPlan; filled: string[] } {
+  const filled: string[] = [];
+  let p = plan;
+  for (const svc of pagerServicesOf(config)) {
+    const better = betterPager(p, svc, dateIso, residents.filter((r) => !postCallIds.includes(r.id)), unavailability, tally);
+    if (!better) continue;
+    p = { ...p, services: { ...(p.services ?? {}), [svc]: { ...serviceDay(p, svc), pagerId: better.id } } };
+    filled.push(`${svc} pager: ${better.name}`);
+  }
+  return { plan: p, filled };
+}
+
+/** Someone suitable who isn't in an OR, when the one holding the pager is. */
+function betterPager(plan: DayPlan, svc: string, dateIso: string, residents: ScheduleResident[], unavailability: UnavailabilityStore, tally: Map<string, Tally>): ScheduleResident | null {
+  const inOr = idsIn(plan.or);
+  const holder = serviceDay(plan, svc).pagerId;
+  if (!holder || !inOr.has(holder)) return null;
+  const inClinic = idsIn(plan.clinic);
+  const r = suggestPager(plan, svc, dateIso, residents.filter((x) => !inClinic.has(x.id)), unavailability, tally);
+  return r && !inOr.has(r.id) ? r : null;
+}
+
+/**
  * Suggest the whole day (2026-12-07, her pick): every empty OR room gets a team
  * (suggestOrTeam), every pager without a holder gets one (suggestPager), and each
  * student not yet placed joins an OR room that has a resident and no student,
@@ -777,7 +832,7 @@ export function suggestDay(
   const filled: string[] = [];
   const nameOf = (id: string) => residents.find((r) => r.id === id)?.name ?? '';
   // Bigger cases first, so an R2 or above is still free for them.
-  for (const b of [...p.or].sort((x, y) => Number(basicRoom(x)) - Number(basicRoom(y)))) {
+  for (const b of [...p.or].sort((x, y) => Number(basicRoom(x)) - Number(basicRoom(y)) || roomSize(y) - roomSize(x))) {
     if (b.residentIds.length) continue;
     const ids = suggestOrTeam(p, b.id, config, dateIso, pool, unavailability, tally);
     if (ids.length) { b.residentIds = ids; filled.push(`${orName(b)}: ${ids.map(nameOf).join(', ')}`); }
@@ -810,9 +865,48 @@ export function suggestDay(
  * in the whole-week email with the day now, line by line; headings are skipped.
  */
 export function changedLines(before: string, after: string): string[] {
-  const norm = (l: string) => l.replace(/^[\s\-*•]+/, '').trim();
-  const old = new Set(before.split('\n').map(norm).filter(Boolean));
-  return after.split('\n').map(norm).filter((l) => l && !old.has(l) && !/^(OR|Clinic|Rounding):?$/.test(l));
+  const old = new Set(emailLines(before).map((l) => l.key));
+  return emailLines(after).filter((l) => !old.has(l.key) && !/^(OR|Clinic|Rounding):?$/.test(l.text)).map((l) => l.text);
+}
+
+/** Rooms and cases that were in the first email and are not in the second. */
+export function removedLines(before: string, after: string): string[] {
+  const [was, now] = [emailLines(before), emailLines(after)];
+  const keys = new Set(now.map((l) => l.key));
+  const rooms = new Set(now.map((l) => l.room));
+  const gone = was.filter((l) => l.room && !rooms.has(l.room) && !l.isCase).map((l) => `Removed: ${l.text.split(': ')[0]}`);
+  return [...gone, ...was.filter((l) => l.isCase && rooms.has(l.room) && !keys.has(l.key)).map((l) => `Removed from ${l.text}`)];
+}
+
+/**
+ * The lines of a night's email. A case says its own room ("KFK OR 04: 7:30 AM
+ * TLH"), because on its own it doesn't tell which of two rooms it is in, and
+ * its patient is looked up by that room (`withPhi`).
+ */
+function emailLines(email: string): { text: string; key: string; room?: string; isCase?: boolean }[] {
+  const out: { text: string; key: string; room?: string; isCase?: boolean }[] = [];
+  let inOr = false;
+  let room = '';
+  let attendings: string[] = [];
+  for (const raw of email.split('\n')) {
+    const text = raw.replace(/^[\s\-*•]+/, '').trim();
+    if (!text) continue;
+    if (/^\S/.test(raw)) inOr = /^(?:\S.*\s)?OR:/.test(raw);
+    if (inOr && /^ {4}\S/.test(raw) && room) {
+      const whose = attendings.find((a) => text.endsWith(` (${a})`));
+      out.push({ text: `${room}: ${text}`, key: `${room}: ${whose ? text.slice(0, -whose.length - 3) : text}`, room, isCase: true });
+      continue;
+    }
+    if (inOr && /^ {2}\S/.test(raw)) {
+      const name = text.split(/:(?:\s|$)/)[0];
+      attendings = name.match(/\(([^()]*)\)$/)?.[1].split(' / ') ?? [];
+      room = name.replace(/ \([^()]*\)$/, '');
+      out.push({ text, key: text, room });
+      continue;
+    }
+    out.push({ text, key: text });
+  }
+  return out;
 }
 
 // ── What the week's plan said (for "changes only") ───────────────────────────

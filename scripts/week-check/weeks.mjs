@@ -95,7 +95,9 @@ export const NO_ROOM = 'DILATION AND EVACUATION';
 export function copiedMonday(week) {
   const { cases } = updatedMonday(week);
   // The other low-resolution week comes from a view with a Date column.
-  const row = (c, status = 'Scheduled') => [week.id === 'small' ? '1/11/2027' : '', c.time, `${status} ${c.room}`, '', `${c.last}, ${c.first}`, c.mrn, '', c.procedure, `${c.surgeon}, Ana, MD`, ''].join('\t');
+  // In the other week, a cell with two lines copies as two lines.
+  const [br, age, dept] = week.id === 'small' ? [' ', '', ''] : ['\n', '\n44 y.o. / F', '\nMAIN OR'];
+  const row = (c, status = 'Scheduled') => [week.id === 'small' ? '1/11/2027' : '', c.time, c.room ? `${status}${br}${c.room}` : status, '', `${c.last}, ${c.first}${age}`, c.mrn, '', c.procedure, `${c.surgeon}, Ana, MD${dept}`, ''].join('\t');
   const other = { ...cases[0], last: 'Yates', first: 'Cleo', mrn: '80808080' };
   return {
     cases,

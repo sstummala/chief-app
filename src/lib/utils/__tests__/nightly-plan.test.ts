@@ -49,7 +49,7 @@ async function main() {
   assert.ok(t.some((x) => /no R3 or R4/.test(x)), 'junior-only onc room is flagged');
   t = texts(withPager({ ...blank, or: [or(['a', 'c'])] }, 'Onc', 'b'), ONC);
   assert.ok(t.some((x) => /R2s usually aren't on GynOnc/.test(x)));
-  assert.deepEqual(texts(withPager({ ...blank, or: [or(['b', 'e'])] }, 'Onc', 'b'), ONC), [], 'R3 + student is clean');
+  assert.deepEqual(texts(withPager({ ...blank, or: [or(['b', 'e'])] }, 'Onc', 'a'), ONC), [], 'R3 + student is clean');
 
   // ── checks: benign ──
   t = texts(withPager({ ...blank, or: [or(['d', 'e'], 'Hopwood OR')] }, 'Beeper', 'c'), BEEPER);

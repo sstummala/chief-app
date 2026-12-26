@@ -84,7 +84,7 @@ export function looksMisread(text: string, used: UsedName[]): boolean {
 }
 
 /** The likeliest ends of a cut word, likeliest first. More than the word list can say: "SALP…" is rarely a salpingotomy. */
-const LIKELY = ['salpingectomy', 'salpingo-oophorectomy', 'hysterectomy', 'hysteroscopy', 'cystoscopy', 'cystectomy', 'myomectomy', 'oophorectomy', 'laparoscopic', 'laparoscopy', 'laparotomy', 'lymphadenectomy', 'sacrocolpopexy', 'colporrhaphy', 'endometrial', 'endometriosis', 'excision', 'dilation', 'curettage', 'ablation', 'biopsy', 'trachelectomy', 'vulvectomy', 'conization', 'exploratory', 'debulking', 'bilateral', 'unilateral', 'uterosacral', 'suspension', 'polypectomy', 'removal', 'insertion', 'sentinel'];
+const LIKELY = ['salpingectomy', 'salpingo-oophorectomy', 'hysterectomy', 'hysteroscopy', 'cystoscopy', 'cystectomy', 'myomectomy', 'oophorectomy', 'laparoscopic', 'laparoscopy', 'laparotomy', 'lymphadenectomy', 'sacrocolpopexy', 'colporrhaphy', 'endometrial', 'endometriosis', 'excision', 'dilation', 'curettage', 'ablation', 'biopsy', 'trachelectomy', 'vulvectomy', 'conization', 'exploratory', 'debulking', 'bilateral', 'unilateral', 'uterosacral', 'suspension', 'polypectomy', 'removal', 'insertion', 'sentinel', 'adhesions', 'radical', 'robotic', 'mirena', 'vagina', 'vulva', 'cervix', 'perineum'];
 function endings(word: string, before: string, vocabulary: Set<string>): string[] {
   // Both tubes or both adnexa is what usually follows, unless the line has said so already.
   if (word.length >= 4 && 'bilateral'.startsWith(word) && !/salping|ooph|\bbso?\b/i.test(before)) return ['bilateral salpingectomy', 'bilateral salpingo-oophorectomy', 'bilateral'];
@@ -158,7 +158,10 @@ function fits(name: string, text: string, cut: boolean, least = 4): number | nul
   if (seen.length < 3 || full === seen) return null;
   if (cut) {
     if (full.startsWith(seen)) return 0;
-    return seen.length >= 7 && editDistance(full.slice(0, seen.length), seen) === 1 ? 1 : null;
+    // A letter off, but not in what is left of the cut word: "WITH D…" is no myomectomy.
+    const last = wordsIn(text.replace(CUT, '')).at(-1) ?? '';
+    const end = last.length <= 3 ? last : last.slice(-2);
+    return seen.length >= 7 && [-1, 0, 1].some((n) => { const part = full.slice(0, seen.length + n); return part.endsWith(end) && editDistance(part, seen) === 1; }) ? 1 : null;
   }
   const apart = editDistance(full, seen);
   return apart <= Math.max(1, Math.floor(seen.length / 12)) ? apart : loose;

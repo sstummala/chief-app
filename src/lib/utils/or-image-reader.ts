@@ -5,7 +5,7 @@
  * scripts/copy-reader.mjs). Nothing is written to storage and nothing leaves the
  * Mac. Layout is or-image.ts.
  */
-import type { ImageWord } from './or-image';
+import { cellsMissing, type ImageWord } from './or-image';
 
 /** Letters are read best at about this height. */
 const LETTER_HEIGHT = 28;
@@ -50,6 +50,23 @@ function prepare(image: ImageBitmap, wanted: number): { canvas: HTMLCanvasElemen
   }
   ctx.putImageData(px, 0, 0);
   return { canvas, scale };
+}
+
+/** The columns of the list below `top`: stretches of ink with a clear gap between them. In the canvas's own pixels. */
+function lanes(canvas: HTMLCanvasElement, top: number, gap: number): { left: number; width: number }[] {
+  const { width, height } = canvas;
+  if (height - top < 10) return [];
+  const { data } = canvas.getContext('2d')!.getImageData(0, top, width, height - top);
+  const inked = new Uint8Array(width);
+  for (let i = 0; i < data.length; i += 4) if (data[i] < 150) inked[(i / 4) % width] = 1;
+  const out: { left: number; right: number }[] = [];
+  for (let x = 0; x < width; x++) {
+    if (!inked[x]) continue;
+    const last = out.at(-1);
+    if (last && x - last.right <= gap) last.right = x; else out.push({ left: x, right: x });
+  }
+  const pad = Math.floor(gap / 2);
+  return out.filter((l) => l.right - l.left > gap / 2).map((l) => ({ left: Math.max(0, l.left - pad), width: Math.min(width, l.right + pad) - Math.max(0, l.left - pad) }));
 }
 
 export interface Reading { first: ImageWord[]; second: ImageWord[] }
@@ -111,11 +128,23 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
     await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
     const read = async (wanted: number) => {
       const { canvas, scale } = prepare(image, wanted);
-      const { data } = await worker.recognize(canvas, {}, { blocks: true, text: false });
+      const recognize = async (rectangle?: { left: number; top: number; width: number; height: number }) => {
+        const { data } = await worker.recognize(canvas, rectangle ? { rectangle } : {}, { blocks: true, text: false });
+        return (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))).map((w) => ({
+          text: w.text, confidence: w.confidence, x0: w.bbox.x0 / scale, y0: w.bbox.y0 / scale, x1: w.bbox.x1 / scale, y1: w.bbox.y1 / scale,
+        }));
+      };
+      let words = await recognize();
+      const missing = cellsMissing(words);
+      if (missing?.blanks) {
+        // Column by column instead: within one column the lines don't run into each other.
+        const top = Math.round((missing.top + 1) * scale);
+        const heights = words.map((w) => w.y1 - w.y0).sort((a, b) => a - b);
+        const byColumn = words.filter((w) => w.y0 < missing.top);
+        for (const l of lanes(canvas, top, heights[Math.floor(heights.length / 2)] * scale)) byColumn.push(...await recognize({ ...l, top, height: canvas.height - top }));
+        if ((cellsMissing(byColumn)?.blanks ?? Infinity) < missing.blanks) words = byColumn;
+      }
       canvas.width = canvas.height = 0;
-      const words = (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))).map((w) => ({
-        text: w.text, confidence: w.confidence, x0: w.bbox.x0 / scale, y0: w.bbox.y0 / scale, x1: w.bbox.x1 / scale, y1: w.bbox.y1 / scale,
-      }));
       return { words, scale };
     };
     const probe = await read(2);

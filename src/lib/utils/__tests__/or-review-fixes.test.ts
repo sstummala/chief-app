@@ -1,8 +1,8 @@
 // What the second independent review found (2026-12-26). Made-up patients, MRNs and surgeons only.
 import assert from 'node:assert/strict';
-import { addCases, casesNotIn, initialsOf, readOrPaste, scrubKnown, scrubProcedure } from '../or-paste';
+import { addCases, casesNotIn, initialsOf, readOrPaste, scrubKnown, scrubProcedure, tagCases, withPhi } from '../or-paste';
 import { looksMisread, suggestNames } from '../case-names';
-import { basicCase, suggestDay, restPostCall, spreadResidents } from '../nightly-plan';
+import { basicCase, changedLines, checkDay, formatNightEmail, freePagers, removedLines, suggestDay, restPostCall, spreadResidents } from '../nightly-plan';
 import { emptyDayPlan, type AssignmentBlock, type ScheduleResident } from '../schedule-builder';
 
 // Initials: a dot inside a surname is not the comma.
@@ -99,3 +99,59 @@ const two = { ...emptyDayPlan(), or: [{ ...room('1', []), cases: ['7:30 AM HYSTE
 const put = suggestDay(two, { ...config, pagers: [] }, '2027-01-12', [person('r1', 1), person('r2', 2)], {}, new Map());
 assert.deepEqual(put.plan.or.map((b) => b.residentIds), [['r1'], ['r2']]);
 assert.equal(scrubProcedure('REPAIR, WOUND DEHISCENCE, ABDOMEN'), 'REPAIR, WOUND DEHISCENCE, ABDOMEN');
+
+// ── Fourth review ──
+// An OR is listed once a day, whoever had it on the day it was started from.
+const hsu: AssignmentBlock = { id: 'h', label: 'Hsu OR', room: 'KFK OR 04', residentIds: ['r2'], cases: [] };
+const shared = [{ room: 'KFK OR 04', time: '7:30 AM', procedure: 'HYSTERECTOMY, VAGINAL', surgeon: 'Ortega' }, { room: 'KFK OR 04', time: '12:30 PM', procedure: 'LEEP', surgeon: 'Hsu' }];
+const once = addCases([hsu], shared);
+assert.deepEqual(once.map((b) => [b.label, b.cases, b.residentIds]), [['Ortega / Hsu OR', ['7:30 AM HYSTERECTOMY, VAGINAL (Ortega)', '12:30 PM LEEP (Hsu)'], ['r2']]]);
+assert.deepEqual(addCases(once, shared), once, 'the same list again changes nothing');
+// A day saved with the room split before comes back together.
+const halves: AssignmentBlock[] = [{ ...hsu, cases: ['12:30 PM LEEP'] }, { id: 'o', label: 'Ortega OR', room: 'KFK OR 4', residentIds: ['r4'], cases: ['7:30 AM HYSTERECTOMY, VAGINAL'] }];
+assert.deepEqual(addCases(halves, shared).map((b) => [b.residentIds, b.cases]), [[['r2', 'r4'], ['7:30 AM HYSTERECTOMY, VAGINAL (Ortega)', '12:30 PM LEEP (Hsu)']]]);
+// The attending who moves here brings the team; the block of whoever is elsewhere today goes there.
+const moved = addCases([hsu, { id: 'o', label: 'Ortega OR', room: 'KFK OR 01', residentIds: ['r4'], cases: [] }], [shared[0], { ...shared[1], room: 'KFK OR 07' }]);
+assert.deepEqual(moved.map((b) => [b.room, b.label, b.residentIds]), [['KFK OR 04', 'Ortega OR', ['r4']], ['KFK OR 07', 'Hsu OR', ['r2']]]);
+
+// What changed says its own OR, and each patient stays with their own.
+const mail = (or: AssignmentBlock[]) => formatNightEmail({ ...emptyDayPlan(), or }, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-11', people);
+const wasMail = mail([{ ...hsu, cases: ['7:30 AM LEEP'] }, { id: 'q', label: 'Quill OR', room: 'KFK OR 06', residentIds: ['r4'], cases: ['7:30 AM LEEP'] }]);
+const nowMail = mail([{ ...hsu, cases: ['7:30 AM D&C'] }, { id: 'q', label: 'Quill OR', room: 'KFK OR 06', residentIds: ['r4'], cases: ['7:30 AM D&C'] }]);
+assert.deepEqual(changedLines(wasMail, nowMail), ['KFK OR 04: 7:30 AM D&C', 'KFK OR 06: 7:30 AM D&C']);
+assert.deepEqual(removedLines(wasMail, nowMail), ['Removed from KFK OR 04: 7:30 AM LEEP', 'Removed from KFK OR 06: 7:30 AM LEEP']);
+assert.deepEqual(removedLines(wasMail, mail([])), ['Removed: KFK OR 04 (Hsu)', 'Removed: KFK OR 06 (Quill)']);
+const tagged = tagCases({ tags: {}, include: {} }, '2027-01-11', [{ room: 'KFK OR 04', time: '7:30 AM', procedure: 'D&C', mrn: '11111111' }, { room: 'KFK OR 06', time: '7:30 AM', procedure: 'D&C', mrn: '22222222' }]);
+const told = withPhi(`Changes:\n- ${changedLines(wasMail, nowMail).join('\n- ')}\n- ${removedLines(nowMail, wasMail).join('\n- ')}\n\n${nowMail}`, '2027-01-11', tagged);
+for (const l of told.split('\n')) if (/^- KFK/.test(l)) assert.ok(l.endsWith(/OR 04/.test(l) ? '— 11111111' : '— 22222222'), l);
+assert.ok(told.split('\n').filter((l) => /Removed/.test(l)).every((l) => !/\d{8}/.test(l)));
+assert.equal(told.match(/11111111/g)?.length, 2);
+
+// Copied cells on two lines, bare, quoted as Excel does, and one field on each line.
+const two1 = '7:30 AM\tScheduled\nKFK OR 03\t\tRoe, Mia\n42 y.o. / F\t11112224\t\tLEEP\tQuill, Anna, MD\nKFK MAIN OR\t';
+const two2 = '9:30 AM\tScheduled\nKFK OR 04\t\tPoe, Lily\n50 y.o. / F\t11112225\t\tTLH, BS\tVan Houten, Bo, MD\nKFK MAIN OR\t';
+const quoted = '7:30 AM\t"Scheduled\nKFK OR 03"\t\t"Roe, Mia\n42 y.o. / F"\t11112224\t\tLEEP\t"Quill, Anna, MD\nKFK MAIN OR"\t';
+const read = (s: string) => readOrPaste(s).cases.map((c) => [c.room, c.time, c.procedure, c.surgeon, c.initials, c.mrn]);
+const mia = ['KFK OR 03', '7:30 AM', 'LEEP', 'Quill', 'MR', '11112224'];
+const lily = ['KFK OR 04', '9:30 AM', 'TLH, BS', 'Van Houten', 'LP', '11112225'];
+assert.deepEqual(read([head, two1, two2].join('\n')), [mia, lily]);
+assert.deepEqual(read([two1, two2].join('\n')), [mia, lily]);
+assert.deepEqual(read([head, '\t' + two1].join('\n'))[0].slice(0, 3), mia.slice(0, 3), 'one column off: still not the patient');
+assert.deepEqual(read([head, quoted].join('\r\n')), [mia]);
+assert.deepEqual(read([two1, two2].join('\n').replace(/\t+/g, '\n')), [mia, lily]);
+
+// Whoever has the pager is free when someone can be, and the biggest GynOnc case gets the senior there is.
+const gyn = { services: ['Benign Gyn'], pagers: ['Benign Gyn'] };
+const busy = { ...emptyDayPlan(), or: [{ ...hsu, cases: ['7:30 AM LEEP'] }], services: { 'Benign Gyn': { pagerId: 'r2' } } } as never;
+assert.equal(freePagers(busy, gyn, '2027-01-12', people, {}, new Map()).plan.services!['Benign Gyn'].pagerId === 'r2', false);
+assert.ok(checkDay(busy, gyn, '2027-01-12', people, {}).some((c) => /has the Benign Gyn pager and is in the OR/.test(c.text)));
+assert.equal(freePagers(busy, gyn, '2027-01-12', [person('r2', 2)], {}, new Map()).filled.length, 0, 'no one else: it stays');
+const onc = { services: ['Onc'] } as never;
+const oncRooms = { ...emptyDayPlan(), or: [{ ...room('1', ['r3', 'r1']), cases: ['7:30 AM LEEP'] }, { ...room('2', []), cases: ['7:30 AM EXPLORATORY LAPAROTOMY, INTERVAL DEBULKING'] }] };
+assert.deepEqual(spreadResidents(oncRooms, onc, [person('r3', 3), person('r1', 1)]).or.map((b) => b.residentIds), [[], ['r3', 'r1']]);
+assert.ok(checkDay({ ...emptyDayPlan(), or: halves }, gyn, '2027-01-12', people, {}).some((c) => /listed twice/.test(c.text)));
+
+// A cut end is matched letter for letter.
+assert.ok(!offered('HYSTEROSCOPY, WITH D…').some((n) => /MYOMECTOMY|POLYPECTOMY/.test(n)));
+assert.ok(offered('VULVECTOMY, MODIFIED RAD…').includes('VULVECTOMY, MODIFIED RADICAL'));
+assert.ok(offered('LYSIS OF ADH…')[0].startsWith('LYSIS OF ADHESIONS'));
