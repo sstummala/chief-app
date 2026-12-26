@@ -27,6 +27,7 @@ export const SCENARIOS = [
   { id: 'wide', what: 'Procedure column pulled wide, two attendings sharing a room, then an updated list for Monday', service: 'onc', seed: 33, layout: 'wide', cut: false, scale: 2, shared: true, canceled: true, update: true },
   { id: 'patients', what: 'IHC rooms, initials and MRN switched on, a selected row, then an updated list for Monday', service: 'ihc', seed: 44, layout: 'wide', cut: true, scale: 2, patients: true, selected: true, canceled: true, update: true },
   { id: 'small', what: 'A low-resolution screenshot, then Monday copied from Epic as text', service: 'beeper', seed: 55, layout: 'wide', cut: false, scale: 1.5, dated: true, text: true },
+  { id: 'centered', what: 'Cells centered in their row, long names wrapped, "In Room" and other statuses, and nothing in her plans yet', service: 'onc', seed: 66, layout: 'narrow', cut: false, scale: 2, centered: true, newHere: true },
 ];
 
 const clock = (min) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, '0')} ${min < 720 ? 'AM' : 'PM'}`;
@@ -64,7 +65,7 @@ export function makeWeek(scenario, shift = 0) {
     // Epic sorts by time, so rooms are mixed together.
     return { date, dept: service.dept, cases: cases.sort((a, b) => a.minutes - b.minutes || a.room.localeCompare(b.room)) };
   });
-  return { ...scenario, service, history, days };
+  return { ...scenario, service, history: scenario.newHere ? {} : history, days };
 }
 
 /**
@@ -133,7 +134,7 @@ export function savedData(week) {
       vacations: { '2027-01-11': ['Quinn Aspen'] },
     }),
     'obgyn-schedule-residents-v1': env(roster),
-    'obgyn-schedule-weeks-v1': env({ [`${name}__2026-12-28`]: past('2026-12-28', 0), [`${name}__2027-01-04`]: past('2027-01-04', 1) }),
+    'obgyn-schedule-weeks-v1': env(week.newHere ? {} : { [`${name}__2026-12-28`]: past('2026-12-28', 0), [`${name}__2027-01-04`]: past('2027-01-04', 1) }),
     'chief-selected-service-v1': name,
     'chief-my-name-v1': 'Linden',
     'chief-setup-dismissed-v1': '1',

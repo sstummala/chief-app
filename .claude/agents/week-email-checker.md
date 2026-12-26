@@ -8,7 +8,7 @@ You check that the chief app turns Epic OR screenshots into an accurate email fo
 Every time:
 
 1. `npm run check`, then `npm run build`.
-2. `npm run week-check -- --shots /tmp/week-check`, then two sets of weeks it has not seen: `npm run week-check -- --fresh <any number>`, a new number each time. About a minute each. It needs Playwright, which Claude's cloud sessions have; the app does not include it.
+2. `npm run week-check -- --shots /tmp/week-check`, then two sets of weeks it has not seen: `npm run week-check -- --fresh <any number>`, a new number each time. About two minutes each. It needs Playwright, which Claude's cloud sessions have; the app does not include it.
 3. Look at the saved pictures yourself, `*-check.png`, `*-email.png` and `*-night.png`, and read the `.txt` emails from start to end. Look for what a score can't see: an OR that is hard to find, a wrong attending, a doubled case, an unclear message.
 4. Fix the causes in the app, with a unit test for each, and run again. Stop only when all three runs are 95 or more with no "MUST FIX" line.
 5. Report the lowest score, not the best, what you fixed, and what is still marked for her to check.

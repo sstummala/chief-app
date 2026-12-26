@@ -1,6 +1,6 @@
 // Made-up patients, MRNs and surgeons only. Words are placed as a screenshot reader reports them.
 import assert from 'node:assert/strict';
-import { caseProblem, emptyCase, inkedStretches, readCases, toCases, UNREADABLE, type ImageWord } from '../or-image';
+import { caseProblem, emptyCase, inkedStretches, readCases, rowBreaks, toCases, UNREADABLE, type ImageWord } from '../or-image';
 import { caseLine, scrubProcedure } from '../or-paste';
 
 /** Text at x,y: 10 px a letter, letters 10 px tall. A trailing ~40 sets the confidence of a word. */
@@ -130,3 +130,49 @@ for (const keep of ['EXPLORATORY LAPAROTOMY, INTERVAL DEBULKING', 'VULVECTOMY, S
   assert.ok(shown([150], 240).some((p) => p.x0 > 100 && p.x1 < 200), 'pale grey counts');
 }
 console.log('or-image ok');
+
+// ── Fifth review ──
+// A first name read alone, its surname missed, is never shown as sure, and takes the surname another row gives it.
+const doctors = (...bys: string[]) => { const p = [...heading, ...bys.flatMap((surgeon, i) => row(30 + i * 40, { ...doe, time: `0${7 + i}30`, surgeon }))]; return readCases(p, p); };
+const nina = doctors('Petrov, Nina, MD', 'Nina, MD', 'Petrov, Nina, MD', 'OR');
+assert.deepEqual(nina.map((c) => [c.surgeon, c.state.surgeon]), [['Petrov', 'ok'], ['Petrov', 'check'], ['Petrov', 'ok'], ['OR', 'check']]);
+assert.deepEqual(doctors('Nina, MD', 'Simon, MD').map((c) => c.state.surgeon), ['check', 'check']);
+assert.deepEqual(doctors('Quill', 'Sage').map((c) => c.state.surgeon), ['ok', 'ok'], 'a list of surnames only is fine');
+assert.deepEqual(doctors('Anna Quill, MD', 'Colin R Marsh, MD').map((c) => [c.surgeon, c.state.surgeon]), [['Quill', 'ok'], ['Marsh', 'ok']]);
+// A surgeon's name that landed in a case name is marked.
+const strayed = [...heading, ...row(30, { ...doe, procedure: 'HYSTERECTOMY, Quill, TOTAL' }), ...row(70, roe)];
+assert.equal(readCases(strayed, strayed)[0].state.procedure, 'check');
+// "In Room KFK OR 1" and "In OR KFK OR 1" are KFK OR 1.
+for (const [status, want] of [['In Room KFK OR 1', 'KFK OR 1'], ['In OR KFK OR 1', 'KFK OR 1'], ['In Recovery HCH OR 07', 'HCH OR 07'], ['Scheduled Area E OR 4', 'Area E OR 4']]) {
+  const S = { status: 0, time: 230, patient: 330, mrn: 500, procedure: 620, surgeon: 1000 };
+  const line = (y: number, c: Record<string, string>) => Object.entries(c).flatMap(([k, t]) => put(S[k as keyof typeof S], y, t));
+  const p = [...line(0, { status: 'Status', time: 'Time', patient: 'Patient', mrn: 'MRN', procedure: 'Procedure', surgeon: 'Provider' }),
+    ...line(30, { status, time: '0730', patient: doe.patient, mrn: doe.mrn, procedure: 'LEEP', surgeon: doe.surgeon }), ...line(70, { status, time: '0930', patient: roe.patient, mrn: roe.mrn, procedure: 'LEEP', surgeon: doe.surgeon })];
+  assert.deepEqual(readCases(p, p).map((c) => c.room), [want, want], status);
+}
+// Two hospitals one look-alike letter apart: neither is sure, unless her plans have it.
+const kek = [...heading, ...['KEK OR 1', 'KEK OR 2', 'KFK OR 3'].flatMap((room, i) => row(30 + i * 40, { ...doe, room }))];
+assert.deepEqual(readCases(kek, kek).map((c) => c.state.room), ['check', 'check', 'check']);
+assert.deepEqual(readCases(kek, kek, [], ['KFK']).map((c) => c.state.room), ['check', 'check', 'ok']);
+// Two patients in one row are said to be maybe two cases.
+const merged = [...heading, ...row(30, doe), ...put(X.patient, 44, 'Poe, Lily'), ...row(90, roe)];
+assert.deepEqual(readCases(merged, merged).map((c) => !!c.twoCases), [true, false]);
+
+// The line between two rows, thin or only a change of background, tells them apart when cells are centered and wrapped.
+const paint = (shades: number[]) => { const d: number[] = []; for (const s of shades) for (let x = 0; x < 20; x++) d.push(...(x < 4 ? [0, 0, 0] : [s, s, s]), 255); return d; };
+const shades = [...Array(10).fill(255), 227, ...Array(9).fill(255), ...Array(10).fill(248)];
+assert.deepEqual(rowBreaks(paint(shades), 20, 30), [11, 20]);
+assert.deepEqual(rowBreaks(paint(Array(30).fill(255)), 20, 30), []);
+const tall = (y: number, c: typeof doe, name: string[]) => [...row(y, { time: c.time, mrn: c.mrn }), ...put(X.room, y, c.room), ...put(X.patient, y, c.patient), ...put(X.surgeon, y, c.surgeon), ...name.flatMap((n, i) => put(X.procedure, y - (name.length - 1) * 7 + i * 14, n))];
+const long = ['EXPLORATORY LAPAROTOMY,', 'OMENTECTOMY,', 'DEBULKING,', 'POSSIBLE', 'BOWEL', 'RESECTION'];
+const centered = [...heading, ...tall(65, doe, long), ...tall(145, roe, long.slice(0, 5)), ...tall(200, { ...doe, time: '1300' }, ['REPAIR, WOUND', 'DEHISCENCE'])];
+assert.deepEqual(readCases(centered, centered, [], [], [20, 110, 183, 220]).map((c) => [c.time, c.procedure]), [['0730', long.join(' ')], ['1115', long.slice(0, 5).join(' ')], ['1300', 'REPAIR, WOUND DEHISCENCE']]);
+// Lines that don't fit the rows (one under every line of text) are not used.
+assert.equal(readCases(page, page, [], [], [12, 42, 58, 90]).length, 2);
+// A long word that runs into the next column may have lost its end.
+const clipped = [...heading, ...row(30, { ...doe, procedure: 'SACRAL' }), ...put(X.procedure, 44, 'NEUROMODULATIONNEUROMODULATIONNEUROMODULATIO'), ...row(74, roe)];
+assert.deepEqual(readCases(clipped, clipped).map((c) => c.state.procedure), ['check', 'ok']);
+// Print no word was read from: the name says a word is missing, and an OR cell with something unread is to check.
+const gap1 = [...heading, ...row(30, { ...doe, procedure: 'INTERVAL' }), ...put(X.procedure, 58, 'WITH HIPEC'), ...row(90, roe)];
+const lostWord = readCases(gap1, gap1, [], [], [], [{ x0: X.procedure, x1: 640, y0: 44, y1: 54 }, { x0: 100, x1: 110, y0: 90, y1: 100 }]);
+assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.room]), [['INTERVAL [?] WITH HIPEC', 'check', 'ok'], ['TVH, USLS', 'ok', 'check']]);

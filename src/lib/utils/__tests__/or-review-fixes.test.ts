@@ -155,3 +155,24 @@ assert.ok(checkDay({ ...emptyDayPlan(), or: halves }, gyn, '2027-01-12', people,
 assert.ok(!offered('HYSTEROSCOPY, WITH D…').some((n) => /MYOMECTOMY|POLYPECTOMY/.test(n)));
 assert.ok(offered('VULVECTOMY, MODIFIED RAD…').includes('VULVECTOMY, MODIFIED RADICAL'));
 assert.ok(offered('LYSIS OF ADH…')[0].startsWith('LYSIS OF ADHESIONS'));
+
+// ── Fifth review ──
+assert.ok(offered('HYSTEROSCOPY, D&…').includes('HYSTEROSCOPY, D&C, POLYPECTOMY'));
+assert.ok(offered('LAPAROSCOPIC BIL…').some((n) => n === 'LAPAROSCOPIC BILATERAL SALPINGECTOMY'));
+assert.equal(offered('DIAGNOSTIC LAPAR…')[0], 'DIAGNOSTIC LAPAROSCOPY');
+// The same case with another attending is that case: it changes hands, and the email says so.
+const pair: AssignmentBlock = { id: 'q', label: 'Quill OR', room: 'KFK OR 04', residentIds: ['r4'], cases: ['7:30 AM LEEP', '9:30 AM D&C'] };
+const handed = [{ room: 'KFK OR 04', time: '7:30 AM', procedure: 'LEEP', surgeon: 'Quill' }, { room: 'KFK OR 04', time: '9:30 AM', procedure: 'D&C', surgeon: 'Okafor' }];
+assert.equal(casesNotIn([pair], handed).length, 0);
+const after = addCases([pair], handed);
+assert.deepEqual(after.map((b) => [b.label, b.cases]), [['Quill / Okafor OR', ['7:30 AM LEEP (Quill)', '9:30 AM D&C (Okafor)']]]);
+assert.ok(changedLines(mail([pair]), mail(after)).includes('KFK OR 04: 9:30 AM D&C (now Okafor)'));
+assert.ok(!changedLines(mail([pair]), mail(after)).some((l) => /LEEP/.test(l)));
+assert.deepEqual(removedLines(mail([pair]), mail(after)), []);
+assert.deepEqual(addCases([{ ...pair, cases: ['9:30 AM D&C'] }], [handed[1]]).map((b) => [b.label, b.cases]), [['Okafor OR', ['9:30 AM D&C']]]);
+// A pager carried to someone post-call or away moves on, to someone operating if there is no one else.
+const carried = { ...emptyDayPlan(), or: [{ ...pair, residentIds: ['r4'] }], services: { 'Benign Gyn': { pagerId: 'r2' } } } as never;
+assert.equal(freePagers(carried, gyn, '2027-01-12', [person('r4', 4), person('r2', 2)], {}, new Map(), ['r2']).plan.services!['Benign Gyn'].pagerId, 'r4');
+// A case whose OR isn't known yet waits until the real rooms have someone.
+const nowhereYet = { ...emptyDayPlan(), or: [{ ...pair, id: 'x', room: 'OR', residentIds: [], cases: ['7:30 AM HYSTERECTOMY, RADICAL'] }, { ...pair, residentIds: [] }] };
+assert.deepEqual(suggestDay(nowhereYet, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [person('r2', 2)], {}, new Map()).plan.or.map((b) => b.residentIds), [[], ['r2']]);

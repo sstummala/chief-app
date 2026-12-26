@@ -801,14 +801,17 @@ export function freePagers(
   return { plan: p, filled };
 }
 
-/** Someone suitable who isn't in an OR, when the one holding the pager is. */
+/** Someone suitable for the pager when its holder is in an OR (then only someone who isn't), or is post-call or away: `residents` are the ones who can work. */
 function betterPager(plan: DayPlan, svc: string, dateIso: string, residents: ScheduleResident[], unavailability: UnavailabilityStore, tally: Map<string, Tally>): ScheduleResident | null {
   const inOr = idsIn(plan.or);
   const holder = serviceDay(plan, svc).pagerId;
-  if (!holder || !inOr.has(holder)) return null;
+  if (!holder) return null;
+  const there = residents.find((x) => x.id === holder);
+  const away = !there || !!unavailableReason(there, dateIso, unavailability);
+  if (!away && !inOr.has(holder)) return null;
   const inClinic = idsIn(plan.clinic);
   const r = suggestPager(plan, svc, dateIso, residents.filter((x) => !inClinic.has(x.id)), unavailability, tally);
-  return r && !inOr.has(r.id) ? r : null;
+  return r && (away || !inOr.has(r.id)) ? r : null;
 }
 
 /**
@@ -831,8 +834,9 @@ export function suggestDay(
   let p: DayPlan = { ...plan, or: plan.or.map((b) => ({ ...b, residentIds: [...b.residentIds] })) };
   const filled: string[] = [];
   const nameOf = (id: string) => residents.find((r) => r.id === id)?.name ?? '';
-  // Bigger cases first, so an R2 or above is still free for them.
-  for (const b of [...p.or].sort((x, y) => Number(basicRoom(x)) - Number(basicRoom(y)) || roomSize(y) - roomSize(x))) {
+  // Real rooms before cases whose OR isn't known yet, then bigger cases first, so an R2 or above is still free for them.
+  const nowhere = (b: AssignmentBlock) => Number(!!b.cases?.length && !/\d/.test(b.room ?? ''));
+  for (const b of [...p.or].sort((x, y) => nowhere(x) - nowhere(y) || Number(basicRoom(x)) - Number(basicRoom(y)) || roomSize(y) - roomSize(x))) {
     if (b.residentIds.length) continue;
     const ids = suggestOrTeam(p, b.id, config, dateIso, pool, unavailability, tally);
     if (ids.length) { b.residentIds = ids; filled.push(`${orName(b)}: ${ids.map(nameOf).join(', ')}`); }
@@ -865,8 +869,13 @@ export function suggestDay(
  * in the whole-week email with the day now, line by line; headings are skipped.
  */
 export function changedLines(before: string, after: string): string[] {
-  const old = new Set(emailLines(before).map((l) => l.key));
-  return emailLines(after).filter((l) => !old.has(l.key) && !/^(OR|Clinic|Rounding):?$/.test(l.text)).map((l) => l.text);
+  const old = new Map(emailLines(before).map((l) => [l.key, l]));
+  return emailLines(after).flatMap((l) => {
+    const was = old.get(l.key);
+    // In a shared room the line above doesn't say which case went to the other attending.
+    if (was) return l.isCase && was.by && l.by && was.by !== l.by && (was.shared || l.shared) ? [`${l.key} (now ${l.by})`] : [];
+    return /^(OR|Clinic|Rounding):?$/.test(l.text) ? [] : [l.text];
+  });
 }
 
 /** Rooms and cases that were in the first email and are not in the second. */
@@ -878,13 +887,15 @@ export function removedLines(before: string, after: string): string[] {
   return [...gone, ...was.filter((l) => l.isCase && rooms.has(l.room) && !keys.has(l.key)).map((l) => `Removed from ${l.text}`)];
 }
 
+interface EmailLine { text: string; key: string; room?: string; isCase?: boolean; /** The case's attending. */ by?: string; /** More than one attending in its room. */ shared?: boolean }
+
 /**
  * The lines of a night's email. A case says its own room ("KFK OR 04: 7:30 AM
  * TLH"), because on its own it doesn't tell which of two rooms it is in, and
  * its patient is looked up by that room (`withPhi`).
  */
-function emailLines(email: string): { text: string; key: string; room?: string; isCase?: boolean }[] {
-  const out: { text: string; key: string; room?: string; isCase?: boolean }[] = [];
+function emailLines(email: string): EmailLine[] {
+  const out: EmailLine[] = [];
   let inOr = false;
   let room = '';
   let attendings: string[] = [];
@@ -894,7 +905,7 @@ function emailLines(email: string): { text: string; key: string; room?: string; 
     if (/^\S/.test(raw)) inOr = /^(?:\S.*\s)?OR:/.test(raw);
     if (inOr && /^ {4}\S/.test(raw) && room) {
       const whose = attendings.find((a) => text.endsWith(` (${a})`));
-      out.push({ text: `${room}: ${text}`, key: `${room}: ${whose ? text.slice(0, -whose.length - 3) : text}`, room, isCase: true });
+      out.push({ text: `${room}: ${text}`, key: `${room}: ${whose ? text.slice(0, -whose.length - 3) : text}`, room, isCase: true, by: whose ?? (attendings.length === 1 ? attendings[0] : undefined), shared: attendings.length > 1 });
       continue;
     }
     if (inOr && /^ {2}\S/.test(raw)) {

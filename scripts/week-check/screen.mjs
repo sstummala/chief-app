@@ -11,6 +11,8 @@ const HEADINGS = [['c1', 'C…'], ['time', 'Time'], ['status', 'Status'], ['c2',
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const givenName = { Quill: 'Anna M', Sage: 'Priya', Marsh: 'Colin R', 'Van Houten': 'Eve', Larkspur: 'Dana', Finch: 'Omar', Dunmore: 'Tess K', Yarrow: 'Ines', Bramble: 'Hugh', Heron: 'Lucia', Osgood: 'Neil B', 'De Winter': 'Rosa' };
 
+const STATUSES = ['In Room', 'Confirmed', 'Pre-op', 'Scheduled', 'In Recovery'];
+
 function html(day, week) {
   const L = LAYOUT[week.layout];
   const keys = HEADINGS.map(([k]) => k);
@@ -19,7 +21,7 @@ function html(day, week) {
   const rows = day.cases.map((c, i) => `
     <div class="row${week.selected && i === 1 ? ' sel' : ''}">
       ${cell('time', esc(c.time), 'time')}
-      ${cell('status', `<div>${c.canceled ? 'Canceled' : 'Scheduled'}</div><div>${esc(c.room)}</div>`)}
+      ${cell('status', `<div>${c.canceled ? 'Canceled' : week.centered ? STATUSES[i % STATUSES.length] : 'Scheduled'}</div><div>${esc(c.room)}</div>`)}
       ${cell('patient', `<div>${esc(`${c.last}, ${c.first}`)}</div><div>${c.age} y.o. / F</div>`)}
       ${cell('mrn', c.mrn)}
       ${cell('procedure', `<div class="proc ${week.cut ? 'cut' : ''}">${esc(c.procedure)}</div>`)}
@@ -34,7 +36,7 @@ function html(day, week) {
     .head div{position:absolute;top:9px;white-space:nowrap}
     .row{display:grid;position:relative;border-bottom:1px solid #e3e3e3;padding:6px 0}
     .row:nth-child(even){background:#f7f9fc}.sel{background:#2f6db5!important;color:#fff}
-    .cell{grid-area:1/1;position:relative;line-height:15px;overflow:hidden}.time{text-align:right;margin-left:-20px;padding-right:0}
+    .cell{grid-area:1/1;position:relative;line-height:15px;overflow:hidden${week.centered ? ';align-self:center' : ''}}.time{text-align:right;margin-left:-20px;padding-right:0}
     .cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   </style><div id="list">${title}<div class="head">${HEADINGS.map(([k, t]) => `<div style="left:${k === 'time' ? 91 : L[k]}px">${t}</div>`).join('')}</div>${rows}</div>`;
 }

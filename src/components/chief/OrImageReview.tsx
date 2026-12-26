@@ -13,7 +13,7 @@ import {
 import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
 import { CUT, loadUsedNames, looksMisread, suggestNames, withThisWeek, type NameSuggestion, type UsedName } from '@/lib/utils/case-names';
 import { caseLine, type OrPaste, type PastedCase } from '@/lib/utils/or-paste';
-import { dateIn, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
+import { dateIn, knownPlaces, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
 
 const ALL_FIELDS: CaseField[] = ['room', 'time', 'surgeon', 'initials', 'mrn', 'procedure'];
 const LABEL: Record<CaseField, string> = { room: 'Room', time: 'Time', surgeon: 'Surgeon', procedure: 'Procedure', initials: 'Initials', mrn: 'MRN' };
@@ -253,7 +253,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
       try {
         const reading = await readWords(image, () => wanted(key));
         if (!reading) return;
-        const { first, second } = reading;
+        const { first, second, breaks, missed } = reading;
         const url = URL.createObjectURL(file);
         urls.current.push(url);
         const tall = letterHeight(first);
@@ -263,7 +263,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
         const zoom = !tall ? Math.min(1, fit) : fit * tall >= 7 ? Math.min(fit, 10 / tall) : 9 / tall;
         change(key, {
           picture: { url, width: image.width, height: image.height, zoom, stretches },
-          rows: readCases(first, second, knownSurgeons()).map((c) => newRow(c, saved)),
+          rows: readCases(first, second, knownSurgeons(), knownPlaces(), breaks, missed).map((c) => newRow(c, saved)),
           found: dateIn(imageText(first), today),
         });
       } catch {
@@ -471,6 +471,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
                               {open.length > 0 && <div className="flex flex-wrap gap-2">{open.map((k) => <Field key={k} k={k} row={r} onChange={(v) => edit(s.key, r.id, k, v)} />)}</div>}
                               {(r.cut || r.typing || r.state.procedure !== 'ok' || r.procedure.includes(UNREADABLE)) && <NameIdeas row={r} saved={saved} settled={settled} onPick={(name) => pick(s.key, r.id, name)} />}
                               {r.canceled && <p className={cn(warn, 'text-[13px]')}>Epic says this case is canceled. Remove it if it isn&apos;t happening.</p>}
+                              {r.twoCases && unsureOf(r).length > 0 && <p className={cn(warn, 'text-[13px]')}>This may be two cases: two patients were read in this row. Keep the first one here and add the other with “Add a case it missed”.</p>}
                               {trouble && <p className="text-[13px] font-semibold text-[var(--late)]">{trouble}</p>}
                               {!trouble && unsureOf(r).length > 0 && unsureOf(r).every((k) => r[k].trim()) && (
                                 <Button size="sm" variant="outline" onClick={() => looksRight(s.key, r.id)} aria-label={`Case ${i} looks right`}><Check className="h-3.5 w-3.5" />Looks right</Button>

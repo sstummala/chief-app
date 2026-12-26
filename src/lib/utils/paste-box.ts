@@ -154,6 +154,12 @@ export function knownSurgeons(): string[] {
   return [...found];
 }
 
+/** The hospitals of the rooms in her saved plans ("KFK OR 04" → KFK), to tell a misread one in a screenshot. */
+export function knownPlaces(): string[] {
+  const rooms = Object.values(loadAllWeeks()).flatMap((w) => Object.values(w.dayPlans ?? {})).flatMap((p) => p.or.map((b) => b.room ?? ''));
+  return [...new Set(rooms.map((r) => r.match(/^\s*(\S.*?)\s*OR\s*\d+[A-Z]?\s*$/)?.[1] ?? '').filter(Boolean))];
+}
+
 /** The one workday in the next two weeks the text names, if there is exactly one. Birth dates are in the past. */
 export function dateIn(text: string, today: string): string | null {
   const last = new Date(Date.parse(today + 'T12:00:00Z') + 14 * 86_400_000).toISOString().slice(0, 10);

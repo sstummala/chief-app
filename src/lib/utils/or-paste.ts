@@ -397,9 +397,18 @@ export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = f
     if (b.cases.some((l) => withoutAttending(l, whose) === plainLine && (whose.length < 2 || l === line || l === plainLine))) continue;
     // The same case written another way before. Another operation at that time stays: she is asked about it (casesNotIn).
     const old = before.get(b);
-    const was = /\d/.test(c.room) ? old?.lines.find((l) => sameCase(l, old.attendings, c)) : undefined;
+    const was = /\d/.test(c.room) ? old?.lines.find((l) => sameCase(l, old.attendings, c, true)) : undefined;
     const earlier = was === undefined ? -1 : b.cases.findIndex((l) => withoutAttending(l, whose) === withoutAttending(was, whose));
-    if (earlier >= 0) b.cases[earlier] = line;
+    if (earlier >= 0) {
+      const from = whose.length > 1 ? whose.find((a) => b.cases[earlier].endsWith(` (${a})`)) : undefined;
+      b.cases[earlier] = line;
+      // Whoever had only that case in this room isn't in it any more.
+      if (from && c.surgeon && !same(from, c.surgeon) && !b.cases.some((l) => l.endsWith(` (${from})`))) {
+        const left = whose.filter((a) => a !== from);
+        b.label = `${left.join(' / ')} OR`;
+        if (left.length === 1) b.cases = b.cases.map((l) => withoutAttending(l, left));
+      }
+    }
     else b.cases.push(line);
   }
   for (const b of changed) b.cases = inOrder(b.cases);
@@ -423,10 +432,11 @@ function alike(a: string, b: string): boolean {
   return fits(a, b) || fits(b, a);
 }
 /** Is this saved line that case? Same time, the operation can be the same one, and no other attending. */
-function sameCase(line: string, attendings: string[], c: PastedCase): boolean {
+function sameCase(line: string, attendings: string[], c: PastedCase, room: boolean): boolean {
   const plain = withoutAttending(line.trim(), attendings);
   const whose = attendings.find((a) => line.trim().endsWith(` (${a})`)) ?? (attendings.length === 1 ? attendings[0] : undefined);
-  if (whose && c.surgeon && whose.toLowerCase() !== c.surgeon.toLowerCase()) return false;
+  // Another attending, but the same time and the very same operation in this room: the case changed hands.
+  if (whose && c.surgeon && whose.toLowerCase() !== c.surgeon.toLowerCase()) return room && plain === caseLine(c);
   if (plain === caseLine(c)) return true;
   const at = minutesOf(plain);
   return at !== null && at === minutesOf(caseLine(c)) && alike(plain.replace(/^\s*\d{1,2}:?\d{2}\s*([AP]M)?[\s:-]*/i, ''), c.procedure);
@@ -435,7 +445,7 @@ function sameCase(line: string, attendings: string[], c: PastedCase): boolean {
 /** The day's cases that are not in this list: canceled, moved to another time or room, or never on it. */
 export function casesNotIn(or: AssignmentBlock[], cases: PastedCase[]): { id: string; room: string; line: string }[] {
   return or.flatMap((b) => (b.cases ?? []).map((line, i) => ({ id: `${b.id}|${i}`, room: b.room ?? b.label, line: line.trim(), b })))
-    .filter(({ line, b }) => line && !cases.some((c) => (!b.room || roomKey(c.room) === roomKey(b.room)) && sameCase(line, attendingsOf(b), c)))
+    .filter(({ line, b }) => line && !cases.some((c) => (!b.room || roomKey(c.room) === roomKey(b.room)) && sameCase(line, attendingsOf(b), c, !!b.room && /\d/.test(c.room))))
     .map(({ id, room, line }) => ({ id, room, line }));
 }
 

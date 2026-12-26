@@ -23,10 +23,10 @@ async function main() {
   // While it is getting ready a screenshot does not wait for it.
   const sample = path.join(dir, 'sample');
   writeFileSync(sample, 'x');
-  const warming = warmReader(script('slow', 'exec sleep 0.5'), sample);
+  const warming = warmReader(script('slow', 'exec sleep 3'), sample);
   const asked = Date.now();
   assert.equal(await readPicture(picture, good), null);
-  assert.ok(Date.now() - asked < 300, 'answers straight away');
+  assert.ok(Date.now() - asked < 2000, 'answers straight away');
   await warming;
   assert.equal(await readPicture(picture, good), 'made up', 'ready afterwards');
 

@@ -585,8 +585,8 @@ export function NightlyPlanner({
             )}
             {phiCount > 0 && (
               <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                <label className="flex items-center gap-1.5">
-                  <input type="checkbox" checked={!!phi.include[dateIso]} onChange={(e) => setPhiIncluded(e.target.checked)} />
+                <label className="flex min-h-6 items-center gap-1.5">
+                  <input type="checkbox" className="size-[18px] shrink-0" checked={!!phi.include[dateIso]} onChange={(e) => setPhiIncluded(e.target.checked)} />
                   Initials and MRN for {phiCount} case{phiCount === 1 ? '' : 's'} in the email (this Mac only, erased after this week)
                 </label>
                 <button type="button" onClick={clearPhi} className="hover:text-foreground">Erase now</button>

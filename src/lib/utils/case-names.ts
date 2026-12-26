@@ -87,9 +87,11 @@ export function looksMisread(text: string, used: UsedName[]): boolean {
 const LIKELY = ['salpingectomy', 'salpingo-oophorectomy', 'hysterectomy', 'hysteroscopy', 'cystoscopy', 'cystectomy', 'myomectomy', 'oophorectomy', 'laparoscopic', 'laparoscopy', 'laparotomy', 'lymphadenectomy', 'sacrocolpopexy', 'colporrhaphy', 'endometrial', 'endometriosis', 'excision', 'dilation', 'curettage', 'ablation', 'biopsy', 'trachelectomy', 'vulvectomy', 'conization', 'exploratory', 'debulking', 'bilateral', 'unilateral', 'uterosacral', 'suspension', 'polypectomy', 'removal', 'insertion', 'sentinel', 'adhesions', 'radical', 'robotic', 'mirena', 'vagina', 'vulva', 'cervix', 'perineum'];
 function endings(word: string, before: string, vocabulary: Set<string>): string[] {
   // Both tubes or both adnexa is what usually follows, unless the line has said so already.
-  if (word.length >= 4 && 'bilateral'.startsWith(word) && !/salping|ooph|\bbso?\b/i.test(before)) return ['bilateral salpingectomy', 'bilateral salpingo-oophorectomy', 'bilateral'];
+  if (word.length >= 3 && 'bilateral'.startsWith(word) && !/salping|ooph|\bbso?\b/i.test(before)) return ['bilateral salpingectomy', 'bilateral salpingo-oophorectomy', 'bilateral'];
   const likely = LIKELY.filter((w) => w.startsWith(word) && w !== word);
   if (/\bovar(y|ian)\W*$/i.test(before)) likely.sort((a, b) => Number(b === 'cystectomy') - Number(a === 'cystectomy'));
+  // "DIAGNOSTIC LAPAR…" ends in the noun.
+  if (/\b(diagnostic|operative)\W*$/i.test(before)) likely.sort((a, b) => Number(/scopy$/.test(b)) - Number(/scopy$/.test(a)));
   if (word.length < 4) return likely.slice(0, 3);
   return [...new Set([...likely, ...[...vocabulary].filter((v) => v.startsWith(word))])].slice(0, 3);
 }

@@ -287,8 +287,8 @@ export default function NightlyPlanPage() {
           onRoster={setRoster}
         >
           {team && (
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <input type="checkbox" checked={showEveryone} onChange={(e) => setShowEveryone(e.target.checked)} />
+            <label className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" className="size-[18px] shrink-0" checked={showEveryone} onChange={(e) => setShowEveryone(e.target.checked)} />
               Offer everyone on the roster, not just this team
             </label>
           )}
