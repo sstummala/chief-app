@@ -1,6 +1,6 @@
 // Made-up patients, MRNs and surgeons only. Words are placed as a screenshot reader reports them.
 import assert from 'node:assert/strict';
-import { caseProblem, emptyCase, readCases, toCases, UNREADABLE, type ImageWord } from '../or-image';
+import { caseProblem, emptyCase, inkedStretches, readCases, toCases, UNREADABLE, type ImageWord } from '../or-image';
 import { caseLine, scrubProcedure } from '../or-paste';
 
 /** Text at x,y: 10 px a letter, letters 10 px tall. A trailing ~40 sets the confidence of a word. */
@@ -61,6 +61,35 @@ assert.deepEqual(readCases(list, list).map((c) => [c.room, c.time, c.surgeon, c.
   ['KFK OR 02', '0730', 'Quill', 'TLH, BSO', 'JD', '01234567'], ['HCH OR 7', '0745', 'Sage', 'VULVECTOMY', 'MR', '07654321'],
 ]);
 
+// Her Epic columns (2026-12-26): room inside Status, right-aligned times beside it, age under the patient, department under the attending.
+const H = { c1: 0, time: 75, status: 122, c2: 330, patient: 380, mrn: 620, notes: 720, procedure: 850, provider: 1250 };
+const at = (y: number, c: Partial<Record<keyof typeof H, string>>) => (Object.keys(c) as (keyof typeof H)[]).flatMap((k) => put(H[k], y, c[k]!));
+const hers = (rows: ImageWord[]) => [...at(0, { c1: 'C…', time: 'Time', status: 'Status', c2: 'C…', patient: 'Patient', mrn: 'MRN', notes: 'Notes', procedure: 'Procedure', provider: 'Provider/Dep…' }), ...rows];
+const rows = [
+  ...put(47, 30, '7:30 AM'), ...at(30, { status: 'Scheduled', patient: 'Doe, Jane A', mrn: '01234567', procedure: 'HYSTERECTOMY, TOTAL,', provider: 'Quill, Anna M, MD' }),
+  ...at(44, { status: 'KFK OR 02', patient: '45 y.o. / F', procedure: 'LAPAROSCOPIC', provider: 'KFK MAIN OR' }),
+  ...put(37, 80, '11:15 AM'), ...at(80, { status: 'Canceled', patient: 'Roe, Mary', mrn: '07654321', notes: 'NPO', procedure: 'LAPARO…', provider: 'Sage, Pri…' }), ...at(94, { status: 'HCH OR 7', patient: '62 y.o. / F' }),
+];
+const epic = readCases(hers(rows), hers(rows));
+assert.deepEqual(epic.map((c) => [c.room, c.time, c.surgeon, c.procedure, c.initials, c.mrn, !!c.cut, !!c.canceled]), [
+  ['KFK OR 02', '7:30 AM', 'Quill', 'HYSTERECTOMY, TOTAL, LAPAROSCOPIC', 'JD', '01234567', false, false],
+  ['HCH OR 7', '11:15 AM', 'Sage', 'LAPARO…', 'MR', '07654321', true, true],
+]);
+assert.equal(epic[1].state.procedure, 'check', 'a cut-off procedure is never shown as complete');
+
+// A surgeon one letter off is put right from her plans, to check; two who fit are left as read.
+const quil = hers(rows).map((w) => (w.text === 'Quill,' ? { ...w, text: 'Quil,' } : w));
+assert.deepEqual([readCases(quil, quil, ['Quill', 'Sage'])[0]].map((c) => [c.surgeon, c.state.surgeon]), [['Quill', 'check']]);
+assert.equal(readCases(quil, quil, ['Quill', 'Quilt'])[0].surgeon, 'Quil');
+
+// A time that lost its AM or PM is marked.
+const lost = hers(rows).filter((w) => !(w.text === 'AM' && w.y0 === 80));
+assert.deepEqual(readCases(lost, lost).map((c) => c.state.time), ['ok', 'check']);
+
+// The same list without its heading row: columns from what is in them.
+const bare = readCases(rows, rows);
+assert.deepEqual(bare.map((c) => [c.room, c.time, c.surgeon, c.initials]), [['KFK OR 02', '7:30 AM', 'Quill', 'JD'], ['HCH OR 7', '11:15 AM', 'Sage', 'MR']]);
+
 assert.deepEqual(readCases([], []), []);
 assert.deepEqual(readCases(put(0, 0, 'Printed 12/28/2026 at noon'), []), []);
 
@@ -74,4 +103,24 @@ assert.match(caseProblem({ ...typed, time: '9999' })!, /time/);
 
 // These used to lose words in a text paste too: taken for a patient's name.
 for (const keep of ['EXPLORATORY LAPAROTOMY, INTERVAL DEBULKING', 'VULVECTOMY, SKINNING', 'COLPOCLEISIS, PERINEORRHAPHY']) assert.equal(scrubProcedure(keep), keep);
+
+// Only stretches with nothing drawn in them are folded away, whatever was read.
+{
+  const width = 300, height = 10;
+  const picture = (ink: number[], grey = 0) => {
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let x = 0; x < width; x++) data.fill(200, (5 * width + x) * 4, (5 * width + x) * 4 + 3); // a line between rows
+    for (const x of ink) data.fill(grey, (2 * width + x) * 4, (2 * width + x) * 4 + 3);
+    return data;
+  };
+  const shown = (ink: number[], grey?: number) => inkedStretches(picture(ink, grey), width, height, 5);
+  assert.deepEqual(shown([]), [{ x0: 0, x1: 300 }], 'a blank picture stays whole');
+  assert.deepEqual(shown([50, 60, 200]), [{ x0: 45, x1: 66 }, { x0: 195, x1: 206 }]);
+  for (const ink of [[0], [299], [3, 150, 297], [40, 52, 64]]) {
+    const parts = shown(ink);
+    for (const x of ink) assert.ok(parts.some((p) => x >= p.x0 && x < p.x1), `ink at ${x} is shown`);
+    parts.forEach((p, i) => assert.ok(p.x0 >= 0 && p.x1 <= width && p.x0 < p.x1 && (i === 0 || p.x0 >= parts[i - 1].x1), 'in order, no overlap'));
+  }
+  assert.ok(shown([150], 240).some((p) => p.x0 > 100 && p.x1 < 200), 'pale grey counts');
+}
 console.log('or-image ok');

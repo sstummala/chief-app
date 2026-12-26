@@ -123,7 +123,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
 /** "T. Alder" */
 export const hasInitial = (s: string) => /^[A-Za-z]\.?\s+\S/.test(s.trim());
 
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) dp[0][j] = j;
   for (let i = 1; i <= a.length; i++) {

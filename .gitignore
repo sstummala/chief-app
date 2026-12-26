@@ -65,3 +65,6 @@ data/cases.json
 
 # the screenshot reader, copied from node_modules by scripts/copy-reader.mjs
 /public/ocr/
+
+# the Mac's text reader, built from native/read-image.swift
+/native/read-image
