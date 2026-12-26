@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import {
-  caseProblem, emptyCase, imageText, letterHeight, readCases, toCases, type CaseDraft, type CaseField,
+  caseProblem, emptyCase, imageText, inkedStretches, letterHeight, readCases, toCases, type CaseDraft, type CaseField, type Stretch,
 } from '@/lib/utils/or-image';
 import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
 import type { PastedCase } from '@/lib/utils/or-paste';
@@ -22,7 +22,7 @@ const WIDTH: Record<CaseField, string> = {
 const OUTLINED = 'border-[var(--soon)] ring-1 ring-[var(--soon)]';
 
 type Row = CaseDraft & { id: string; editing?: boolean };
-interface Picture { url: string; width: number; height: number; zoom: number }
+interface Picture { url: string; width: number; height: number; zoom: number; stretches: Stretch[] }
 
 interface Shot {
   key: string;
@@ -45,15 +45,33 @@ const warn = 'flex items-start gap-1.5 font-semibold text-[var(--soon)]';
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** The part of the screenshot between two heights, at a size she can read. */
-function Strip({ picture, y0, y1, label, onScroll }: { picture: Picture; y0: number; y1: number; label: string; onScroll?: (left: number) => void }) {
+/** The picture without its blank stretches, so a whole row fits at a readable size. */
+function stretchesOf(image: ImageBitmap, letters: number): Stretch[] {
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return [{ x0: 0, x1: image.width }];
+  ctx.drawImage(image, 0, 0);
+  const { data } = ctx.getImageData(0, 0, image.width, image.height);
+  canvas.width = canvas.height = 0;
+  return inkedStretches(data, image.width, image.height, Math.max(4, Math.round(letters)));
+}
+
+/** The part of the screenshot between two heights, at a size she can read. `full` keeps the blank stretches. */
+function Strip({ picture, y0, y1, label, full, onScroll }: { picture: Picture; y0: number; y1: number; label: string; full?: boolean; onScroll?: (left: number) => void }) {
   const { url, width, height, zoom } = picture;
+  const parts = full ? [{ x0: 0, x1: width }] : picture.stretches;
   return (
-    <div data-strip className="overflow-x-auto rounded-md border border-border bg-white" tabIndex={0} role="group" aria-label={label} onScroll={(e) => onScroll?.(e.currentTarget.scrollLeft)}>
-      <div style={{
-        width: width * zoom, height: (y1 - y0) * zoom, backgroundImage: `url(${url})`, backgroundRepeat: 'no-repeat',
-        backgroundSize: `${width * zoom}px ${height * zoom}px`, backgroundPosition: `0 ${-y0 * zoom}px`,
-      }} />
+    <div {...(full ? {} : { 'data-strip': '' })} className="overflow-x-auto rounded-md border border-border bg-white" tabIndex={0} role="group" aria-label={label} onScroll={(e) => onScroll?.(e.currentTarget.scrollLeft)}>
+      <div className="flex w-max">
+        {parts.map((p) => (
+          <div key={p.x0} className="shrink-0" style={{
+            width: (p.x1 - p.x0) * zoom, height: (y1 - y0) * zoom, backgroundImage: `url(${url})`, backgroundRepeat: 'no-repeat',
+            backgroundSize: `${width * zoom}px ${height * zoom}px`, backgroundPosition: `${-p.x0 * zoom}px ${-y0 * zoom}px`,
+          }} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -195,11 +213,12 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
         const url = URL.createObjectURL(file);
         urls.current.push(url);
         const tall = letterHeight(first);
-        // The whole width when its letters stay readable, else letters about 9 pixels tall and the strip scrolls.
-        const fit = ((box.current?.clientWidth ?? 600) - 52) / image.width;
-        const zoom = !tall ? Math.min(1, fit) : fit * tall >= 5 ? Math.min(fit, 10 / tall) : 9 / tall;
+        const stretches = stretchesOf(image, tall);
+        // The whole width when its letters stay readable (7 pixels tall or more), else 9 pixels and the strip scrolls.
+        const fit = ((box.current?.clientWidth ?? 600) - 52) / stretches.reduce((n, x) => n + x.x1 - x.x0, 0);
+        const zoom = !tall ? Math.min(1, fit) : fit * tall >= 7 ? Math.min(fit, 10 / tall) : 9 / tall;
         change(key, {
-          picture: { url, width: image.width, height: image.height, zoom },
+          picture: { url, width: image.width, height: image.height, zoom, stretches },
           rows: readCases(first, second, knownSurgeons()).map((c) => ({ ...c, id: crypto.randomUUID() })),
           found: dateIn(imageText(first), today),
         });
@@ -356,10 +375,11 @@ export function OrImagesReview({ files, today, openDay, controls, onFiles, onAdd
         <span>Include initials and MRN in the email (for the encrypted team email). Check every digit. Kept in this browser only, never in a backup, and erased after that week.</span>
       </label>
       <p className="text-[13px] text-muted-foreground">Screenshots are read on this Mac only: no AI, nothing sent, and they are not kept. No patient name should be in the lines above.</p>
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Always in reach: a full week is several screens long. */}
+      <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-border bg-card px-1 py-2.5">
         <Button size="sm" disabled={!total || blocked > 0 || undated.length > 0 || reading > 0} onClick={add}>Add {total && days.length ? `${many(total, 'case')} to ${addTo}` : 'cases'}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <span className="text-[13px] text-muted-foreground">{[blocked && `${many(blocked, 'case')} to fix first`, reading === 0 && undated.length && `${many(undated.length, 'day')} to pick first`].filter(Boolean).join(' · ')}</span>
+        <span className="text-[13px] text-muted-foreground">{[blocked && `${many(blocked, 'case')} to fix first`, reading === 0 && undated.length && `${many(undated.length, 'day')} to pick first`, unsure && `${many(unsure, 'field')} to check`].filter(Boolean).join(' · ')}</span>
       </div>
     </div>
   );
@@ -370,7 +390,7 @@ function Whole({ picture, start }: { picture: Picture; start: boolean }) {
   return (
     <>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-7 text-[13px] font-medium text-primary hover:underline">{open ? 'Hide the whole screenshot' : 'Show the whole screenshot'}</button>
-      {open && <div className="max-h-72 overflow-y-auto"><Strip picture={picture} y0={0} y1={picture.height} label="Your screenshot" /></div>}
+      {open && <div className="max-h-72 overflow-y-auto"><Strip picture={picture} y0={0} y1={picture.height} label="Your screenshot" full /></div>}
     </>
   );
 }

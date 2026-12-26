@@ -1,6 +1,6 @@
 // Made-up patients, MRNs and surgeons only. Words are placed as a screenshot reader reports them.
 import assert from 'node:assert/strict';
-import { caseProblem, emptyCase, readCases, toCases, UNREADABLE, type ImageWord } from '../or-image';
+import { caseProblem, emptyCase, inkedStretches, readCases, toCases, UNREADABLE, type ImageWord } from '../or-image';
 import { caseLine, scrubProcedure } from '../or-paste';
 
 /** Text at x,y: 10 px a letter, letters 10 px tall. A trailing ~40 sets the confidence of a word. */
@@ -103,4 +103,24 @@ assert.match(caseProblem({ ...typed, time: '9999' })!, /time/);
 
 // These used to lose words in a text paste too: taken for a patient's name.
 for (const keep of ['EXPLORATORY LAPAROTOMY, INTERVAL DEBULKING', 'VULVECTOMY, SKINNING', 'COLPOCLEISIS, PERINEORRHAPHY']) assert.equal(scrubProcedure(keep), keep);
+
+// Only stretches with nothing drawn in them are folded away, whatever was read.
+{
+  const width = 300, height = 10;
+  const picture = (ink: number[], grey = 0) => {
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let x = 0; x < width; x++) data.fill(200, (5 * width + x) * 4, (5 * width + x) * 4 + 3); // a line between rows
+    for (const x of ink) data.fill(grey, (2 * width + x) * 4, (2 * width + x) * 4 + 3);
+    return data;
+  };
+  const shown = (ink: number[], grey?: number) => inkedStretches(picture(ink, grey), width, height, 5);
+  assert.deepEqual(shown([]), [{ x0: 0, x1: 300 }], 'a blank picture stays whole');
+  assert.deepEqual(shown([50, 60, 200]), [{ x0: 45, x1: 66 }, { x0: 195, x1: 206 }]);
+  for (const ink of [[0], [299], [3, 150, 297], [40, 52, 64]]) {
+    const parts = shown(ink);
+    for (const x of ink) assert.ok(parts.some((p) => x >= p.x0 && x < p.x1), `ink at ${x} is shown`);
+    parts.forEach((p, i) => assert.ok(p.x0 >= 0 && p.x1 <= width && p.x0 < p.x1 && (i === 0 || p.x0 >= parts[i - 1].x1), 'in order, no overlap'));
+  }
+  assert.ok(shown([150], 240).some((p) => p.x0 > 100 && p.x1 < 200), 'pale grey counts');
+}
 console.log('or-image ok');

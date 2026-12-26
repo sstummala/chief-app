@@ -522,3 +522,33 @@ export function toCases(drafts: CaseDraft[], withPatients: boolean): PastedCase[
     ...(withPatients && c.mrn.trim() ? { mrn: c.mrn.trim() } : {}),
   }));
 }
+
+export interface Stretch { x0: number; x1: number }
+
+/**
+ * The parts of a picture worth showing, left to right: everything except wide
+ * stretches where nothing changes from one column of pixels to the next.
+ * Judged on the pixels, not on what was read, so words the readers missed are
+ * never hidden. `keep` pixels stay on each side of a fold.
+ */
+export function inkedStretches(data: Uint8ClampedArray, width: number, height: number, keep: number): Stretch[] {
+  const changes = (x: number) => {
+    for (let y = 0; y < height; y++) {
+      const i = (y * width + x) * 4;
+      if (Math.abs(data[i] - data[i - 4]) + Math.abs(data[i + 1] - data[i - 3]) + Math.abs(data[i + 2] - data[i - 2]) > 24) return true;
+    }
+    return false;
+  };
+  const out: Stretch[] = [];
+  let from = 0;
+  let last = 0; // the last column that changed
+  const fold = (x: number) => {
+    if (x - last <= keep * 3) return;
+    if (last > 0) out.push({ x0: from, x1: last + keep });
+    from = x - keep;
+  };
+  for (let x = 1; x < width; x++) if (changes(x)) { fold(x); last = x; }
+  if (!last) return [{ x0: 0, x1: width }];
+  out.push({ x0: from, x1: width - last > keep * 3 ? last + keep : width });
+  return out;
+}
