@@ -62,3 +62,6 @@ data/cases.json
 
 # her own schedules (names); never commit
 /data/
+
+# the screenshot reader, copied from node_modules by scripts/copy-reader.mjs
+/public/ocr/

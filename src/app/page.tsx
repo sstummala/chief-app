@@ -24,7 +24,7 @@ import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
 import { draftNight, nextEmailDay, saveNightDraft, serviceForNight } from '@/lib/utils/nightly-draft';
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import { ReadyNight } from '@/components/chief/ReadyNight';
-import { PastePreview, usualService } from '@/components/chief/PastePreview';
+import { ImagePaste, PastePreview, usualService } from '@/components/chief/PastePreview';
 import { RequestBox } from '@/components/chief/RequestBox';
 import { CalendarLink } from '@/components/chief/CalendarLink';
 import { copyIsOld, refreshCalendar, type CalendarStatus } from '@/lib/utils/call-calendar';
@@ -34,6 +34,7 @@ import { loadPeopleNotes, type PeopleNotes } from '@/lib/utils/people-notes';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { PeopleSection } from '@/components/chief/PeopleSection';
 import { mentionsPatient } from '@/lib/utils/or-paste';
+import { pastedImage } from '@/lib/utils/or-image-reader';
 import { loadAddressBook, missingAddresses } from '@/lib/utils/outlook';
 import { looksPasted } from '@/lib/utils/paste-box';
 import { requestProblem } from '@/lib/utils/request-schema';
@@ -225,6 +226,8 @@ export default function ThisWeekPage() {
   const [quick, setQuick] = useState('');
   /** Text pasted into the box, held only while its preview is open. */
   const [boxPaste, setBoxPaste] = useState<string | null>(null);
+  /** A pasted screenshot, held only while it is checked. */
+  const [boxImage, setBoxImage] = useState<File | null>(null);
   const [setupHidden, setSetupHidden] = useState(true);
   const [hour, setHour] = useState(12);
   const xlsx = useRef<HTMLInputElement>(null);
@@ -275,6 +278,20 @@ export default function ThisWeekPage() {
       window.removeEventListener('focus', refresh);
     };
   }, []);
+
+  // A screenshot can be pasted anywhere on the page; one at a time, so checked rows are never lost.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const image = pastedImage(e.clipboardData);
+      if (!image) return;
+      e.preventDefault();
+      if (boxImage) { toast('Add or cancel the screenshot you are checking first.'); return; }
+      setBoxPaste(null);
+      setBoxImage(image);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, [boxImage]);
 
   const week = useMemo(() => (input ? buildWeek(input) : null), [input]);
   const conflicts = useMemo(() => (input ? scheduleConflicts(input.master, input.conferences, input.today) : []), [input]);
@@ -582,8 +599,8 @@ export default function ThisWeekPage() {
             e.preventDefault();
             setBoxPaste(t);
           }}
-          placeholder="What's on your mind? Type a to-do, or paste an email or OR schedule"
-          aria-label="Type a to-do or paste an email or schedule"
+          placeholder="Type a to-do, or paste an email, OR list or screenshot"
+          aria-label="Type a to-do, or paste an email, a schedule or a screenshot of one"
           className="h-12 rounded-full bg-card px-5 text-[15px] shadow-[var(--shadow-card)]"
         />
         <Button type="submit" className="h-12 rounded-full px-5" disabled={!quick.trim()}><Plus className="h-4 w-4" /><span className="hidden sm:inline">Add</span></Button>
@@ -594,6 +611,15 @@ export default function ThisWeekPage() {
           service={usualService(tonightsService(input), input.services, (monday) => (input.master ? myServices(input.master, input.services, input.myName, monday) : []), input.today)}
           dateIso={nextEmailDay(input.master, nextWorkday())}
           onAdded={() => { setBoxPaste(null); setInput(readInput()); }} onCancel={() => setBoxPaste(null)}
+        />
+      )}
+
+      {boxImage && (
+        <ImagePaste
+          file={boxImage} today={input.today} master={input.master} services={input.services}
+          service={usualService(tonightsService(input), input.services, (monday) => (input.master ? myServices(input.master, input.services, input.myName, monday) : []), input.today)}
+          dateIso={nextEmailDay(input.master, nextWorkday())}
+          onAdded={() => { setBoxImage(null); setInput(readInput()); }} onCancel={() => setBoxImage(null)}
         />
       )}
 

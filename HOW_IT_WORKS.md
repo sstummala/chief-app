@@ -30,7 +30,7 @@ To start it the first time, from the app folder: `npm install`, `npm run build`,
 - **Master schedule export (.xlsx)** from the program: rotation blocks, vacations, and the R4 and R2–R3 weekend call sheets. The Jan–Jun 2027 export is kept on her Mac in the app's data folder (never in the code online) and loads by itself. When a new half-year comes out, put the new file in that folder (its name must contain "Master-Schedule"; the newest name wins), or load it from the ⋯ menu.
 - **The program's Google calendars** (once linked): the R1, R2/R3 and R4 call schedules and Coverage, which lists who is away. They are the source of truth for call and vacation, because the program keeps them up to date after the export. Rotations still come from the master schedule.
 - **Her roster:** residents arrive from the master schedule with their class. Students and PAs, continuity clinic half days and regular days off are added by hand in the roster.
-- OR case lines are procedures only. The one exception is the opt-in initials and MRN from Paste from Epic, kept in the browser on her Mac for the week (see section 6).
+- OR case lines are procedures only, from text or a screenshot pasted from Epic. The one exception is the opt-in initials and MRN from Paste from Epic, kept in the browser on her Mac for the week (see section 6).
 
 ## 4. Rules the nightly plan checks
 
@@ -49,6 +49,13 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Paste a screenshot of the Epic OR schedule (2026-12-26, her ask):** take a screenshot of the list and press ⌘V on Nightly email or This week. To copy part of the screen on a Mac, press ⌃⇧⌘4 and drag over the list. "Paste from Epic" also has "Or choose a saved screenshot". Copied text still works as before.
+  - *It stays on her Mac.* The app reads the picture itself: no AI, nothing sent, and the picture is not kept. This is not the old Photo button, which sent the picture out.
+  - *She checks before anything is saved.* Each case shows its strip of the screenshot above what was read, and every field can be corrected. Scrolling one strip sideways moves them all.
+  - *Nothing is guessed silently.* The picture is read twice. Anything the two readings disagree on, or that was hard to read, is outlined. A time or MRN they disagree on is left blank, and a word that can't be made out shows as [?] and has to be replaced before adding. A gap where a case may be missing shows as an empty row. It can still misread or miss something without knowing, so compare the lines and count the cases.
+  - *Same rules as pasted text:* patient names are never saved, and initials and MRN go in the email only if she ticks the box. If the screenshot shows another date than the day it is going to, the app says so.
+  - *What reads best:* a list with column headings (room, time, patient, procedure, surgeon), with nothing covering it. A colored block or grid view of the rooms will probably not work, and then she can type the cases in beside the picture. Tested only on made-up schedules, not a real Epic screen. A longer list can be pasted in parts, one after the other.
+  - *Fixed on the way, for pasted text too:* "EXPLORATORY LAPAROTOMY, INTERVAL DEBULKING" lost words because it was taken for a patient's name, and some procedures (vulvectomy, conization, laparotomy) were not recognised, so those cases could be skipped.
 - **Full check of the app (2026-12-26, her ask: fix all bugs, remove anything made up, improve the screens):**
   - *Patient safety with an Epic paste.* Ages written "45 y.o. F", two-part surnames, second first names, birth dates with dashes and 6-digit record numbers are now all taken out. The lines that will be added are shown before she presses Add. In a whole-week email, initials and MRN go only under their own day; before, two days with the same case at the same time could have shared one patient's tag. If two patients have the same line, it says so instead of choosing. The layout is still untested on a real Epic copy, so read those lines.
   - *The right person.* Names that look alike (two residents a letter apart, or the same last name with different initials) are never swapped or merged; when the app can't tell, it leaves the name or address out. She is no longer a recipient of her own emails.

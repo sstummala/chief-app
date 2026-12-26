@@ -28,7 +28,9 @@ import { conferenceNote, lastPlannedDay, notInOn, postCallOn, withWeekChanges } 
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
-import { addCases, caseLine, loadOrPhi, parseOrPaste, saveOrPhi, tagCases, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
+import { addCases, caseLine, loadOrPhi, parseOrPaste, saveOrPhi, tagCases, withPhi, withPhiWeek, type OrPhiStore, type PastedCase } from '@/lib/utils/or-paste';
+import { isImage, pastedImage } from '@/lib/utils/or-image-reader';
+import { OrImageReview } from '@/components/chief/OrImageReview';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
@@ -135,11 +137,28 @@ export function NightlyPlanner({
   const [copied, setCopied] = useState(false);
   const [whole, setWhole] = useState(false);
   const [orPaste, setOrPaste] = useState<string | null>(null);
+  /** A pasted screenshot of the schedule, held only while it is checked. */
+  const [orImage, setOrImage] = useState<File | null>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
   const [orPhiOn, setOrPhiOn] = useState(false);
   const [phi, setPhi] = useState<OrPhiStore>({ tags: {}, include: {} });
   // Initials + MRN live only in this browser and are cleared once the week is over.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setPhi(loadOrPhi(localToday())); }, []);
+  // A screenshot can be pasted anywhere on the page; one at a time, so checked rows are never lost.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const image = pastedImage(e.clipboardData);
+      if (!image) return;
+      e.preventDefault();
+      if (orImage) { toast('Add or cancel the screenshot you are checking first.'); return; }
+      setOrPaste(null);
+      setOrImage(image);
+      setOpen((cur) => new Set(cur).add('or'));
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, [orImage]);
   const [filledNote, setFilledNote] = useState<{ key: string; text: string } | null>(null);
   const dismissed = useRef(new Set<string>());
 
@@ -178,17 +197,18 @@ export function NightlyPlanner({
   const pastedCases = useMemo(() => (orPaste?.trim() ? parseOrPaste(orPaste) : []), [orPaste]);
   const phiCount = Object.keys(phi.tags[dateIso] ?? {}).length;
 
-  function addPastedCases() {
-    patch({ or: addCases(plan.or, pastedCases) });
-    if (orPhiOn) {
-      const next = tagCases(phi, dateIso, pastedCases);
+  function addPastedCases(cases: PastedCase[] = pastedCases, withPatients = orPhiOn) {
+    patch({ or: addCases(plan.or, cases) });
+    if (withPatients) {
+      const next = tagCases(phi, dateIso, cases);
       saveOrPhi(next);
       setPhi(next);
     }
     setOrPaste(null);
+    setOrImage(null);
     setOrPhiOn(false);
     setOpen((cur) => new Set(cur).add('or'));
-    toast.success(`Added ${pastedCases.length} case${pastedCases.length === 1 ? '' : 's'}.`, { description: 'Check them against Epic.' });
+    toast.success(`Added ${cases.length} case${cases.length === 1 ? '' : 's'}.`, { description: 'Check them against Epic.' });
   }
 
   function setPhiIncluded(on: boolean) {
@@ -516,19 +536,29 @@ export function NightlyPlanner({
             onToggle={() => toggle('or')}
             action={
               <span className="inline-flex items-center gap-3">
-              <button type="button" onClick={() => { setOrPaste(orPaste === null ? '' : null); setOpen((cur) => new Set(cur).add('or')); }} className="inline-flex min-h-7 shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline" title="Paste the OR schedule copied from Epic">
+              <button type="button" onClick={() => { setOrPaste(orPaste === null && !orImage ? '' : null); setOpen((cur) => new Set(cur).add('or')); }} className="inline-flex min-h-7 shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline" title="Paste the OR schedule from Epic: copied text or a screenshot">
                 <ClipboardPaste className="h-3 w-3" />Paste from Epic
               </button>
               </span>
             }
           >
-            {orPaste !== null && (
+            {orImage && (
+              <div className="mb-3 rounded-lg border border-primary/30 bg-muted/40 p-3">
+                <OrImageReview
+                  file={orImage} today={localToday()} expected={dateIso} addTo={weekdayName(dateIso)}
+                  onAdd={(cases, withPatients) => addPastedCases(cases, withPatients)} onCancel={() => setOrImage(null)}
+                />
+              </div>
+            )}
+            {orPaste !== null && !orImage && (
               <div className="mb-3 space-y-2 rounded-lg border border-border bg-muted/40 p-3">
                 <p className="text-xs text-muted-foreground">
-                  In Epic, select the day&apos;s OR schedule, copy it and paste it here. It is read on this Mac only (no AI, nothing sent anywhere).
+                  Paste the day&apos;s OR schedule from Epic with ⌘V: copied text, or a screenshot (⌃⇧⌘4, then drag over the list, copies one). It is read on this Mac only (no AI, nothing sent anywhere).
                   Only rooms, surgeons, times and procedures are added. Check the lines below: no patient name should be left in them.
                 </p>
-                <Textarea value={orPaste} onChange={(e) => setOrPaste(e.target.value)} rows={5} placeholder="Paste the OR schedule here" />
+                <Textarea value={orPaste} onChange={(e) => setOrPaste(e.target.value)} rows={5} placeholder="Paste the text or screenshot here" aria-label="Paste the OR schedule: text or a screenshot" />
+                <input ref={imageInput} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (isImage(f)) { setOrPaste(null); setOrImage(f); } }} />
+                <button type="button" onClick={() => imageInput.current?.click()} className="min-h-7 text-xs font-medium text-primary hover:underline">Or choose a saved screenshot</button>
                 <label className="flex items-start gap-2 text-xs">
                   <input type="checkbox" checked={orPhiOn} onChange={(e) => setOrPhiOn(e.target.checked)} className="mt-0.5" />
                   <span>Add patient initials and MRN to this day&apos;s email (for the encrypted team email). Kept in this browser only, never in a backup, and erased after this week.</span>
@@ -545,7 +575,7 @@ export function NightlyPlanner({
                         ? `${pastedCases.length} case${pastedCases.length === 1 ? '' : 's'} in ${new Set(pastedCases.map((c) => c.room)).size} room${new Set(pastedCases.map((c) => c.room)).size === 1 ? '' : 's'}: ${[...new Set(pastedCases.map((c) => c.room))].join(', ')}`
                         : 'No cases found yet. Each case needs a procedure on its line.'}
                     </span>
-                    {pastedCases.length > 0 && <Button size="sm" className="h-7 text-xs" onClick={addPastedCases}>Add to {weekdayName(dateIso)}</Button>}
+                    {pastedCases.length > 0 && <Button size="sm" className="h-7 text-xs" onClick={() => addPastedCases()}>Add to {weekdayName(dateIso)}</Button>}
                     <button type="button" onClick={() => setOrPaste(null)} className="text-muted-foreground hover:text-foreground">Cancel</button>
                   </div>
                 )}
