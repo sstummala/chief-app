@@ -368,6 +368,14 @@ export function spreadResidents(plan: DayPlan, config: Pick<RotationScheduleConf
     b.residentIds = b.residentIds.map((id) => (id === r1 ? older : id));
     other.residentIds = other.residentIds.map((id) => (id === older ? r1 : id));
   }
+  // Not enough people for every room: the R1 has the basic one, and the bigger one is the one left to ask about.
+  for (const b of benign.filter((x) => !basicRoom(x) && alone(x)?.pgyLevel === 1)) {
+    const basic = benign.find((x) => x.cases?.some((c) => c.trim()) && basicRoom(x) && !inRoom(x).length);
+    if (!basic) break;
+    const r1 = alone(b)!.id;
+    b.residentIds = b.residentIds.filter((id) => id !== r1);
+    basic.residentIds.unshift(r1);
+  }
   return { ...plan, or };
 }
 
@@ -412,6 +420,7 @@ export function checkDay(
     const team = people(block.residentIds);
     const name = block.label || block.room ? orName(block) : 'An OR';
     if (/^\s*OR\s*$/i.test(block.room ?? '') && (block.cases ?? []).some((c) => c.trim())) checks.push({ level: 'warn', text: `${name}: no room yet for "${block.cases!.find((c) => c.trim())!.trim()}".` });
+    for (const a of attendingsOf(block)) if (/(\.{2,}|…)/.test(a)) checks.push({ level: 'warn', text: `${name}: the attending's name is cut off. Fill in the rest.` });
     for (const c of block.cases ?? []) {
       if (/(\.{2,}|…)(\s*\([^()]*\))?\s*$/.test(c)) checks.push({ level: 'warn', text: `${name}: "${c.trim()}" is cut off. Fill in the rest of the name.` });
       else if (endsMidWord(c.replace(/\s*\([^()]*\)\s*$/, ''))) checks.push({ level: 'warn', text: `${name}: "${c.trim()}" may be cut off or misspelled at the end. Check it in Epic.` });

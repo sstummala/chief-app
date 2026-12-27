@@ -44,6 +44,8 @@ export interface CaseDraft extends Record<CaseField, string> {
   maybeCut?: boolean;
   /** The picture ends in this row: more of the name can be on the next line. */
   endsPicture?: boolean;
+  /** Scrolled half under the heading: the name can begin on a line that is hidden. */
+  startsHidden?: boolean;
   /** Top of the last line of the name, and how far apart its lines are. */
   lastLine?: number;
   linePitch?: number;
@@ -405,7 +407,8 @@ function attending(words: ImageWord[], height: number): string {
   const department = lines.length > 1 && !lines.join(' ').includes(',') && /[a-z]{2}/.test(first) && /^\W*(?!(?:MD|DO)\b)[A-Z&]{2,}\s+\S/.test(lines[1]);
   const short = (/(\.{2,}|…)$/.test(first) || department) && !first.includes(',');
   // A surname doesn't begin with a small L: "lqbal" is Iqbal.
-  return `${surgeonName(short ? first : textOf(words)).replace(/[.…]+$/, '').replace(/^[l1|](?=[a-z])(?!(?:a|as|os|e)\b)/, 'I')}${short ? '…' : ''}`;
+  // A sliver of a name sliced off in the column before it: "( Whitaker".
+  return `${surgeonName(short ? first : textOf(words)).replace(/[.…]+$/, '').replace(/^[^A-Za-zÀ-ÿ]+/, '').replace(/^[l1|](?=[a-z])(?!(?:a|as|os|e)\b)/, 'I')}${short ? '…' : ''}`;
 }
 
 function surgeonName(text: string): string {
@@ -781,7 +784,13 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       y1: Math.min(below, end !== undefined && end - y1 < height * 8 ? end : y1 + height * 1.8),
     };
   });
-  if (end && head) atPictureEnd(out, end, head.headings, breaks, height, underHeading);
+  if (end && head) {
+    const more = rowAtTheEnd(out, end, head.headings, breaks, height);
+    // The sliver is the next case's then, not the end of the last one's name.
+    atPictureEnd(out, more ? { ...end, sliced: end.sliced.filter((b) => b.y1 < end.bottom - 1) } : end, head.headings, breaks, height, underHeading);
+    if (more) out.push(more);
+  }
+  if (head && underHeading) underTheHeading(out, breaks, all[head.last].y1, height);
   checkSurgeons(out, written, known);
   // "1:45" among "9:40 AM" and "12:30 PM" lost its half of the day, and so did "1:45" anywhere: nobody starts a case then.
   const halves = out.some((c) => /[AP]M$/i.test(c.time));
@@ -829,6 +838,59 @@ function atPictureEnd(cases: CaseDraft[], { bottom, sliced }: PictureEnd, headin
     Object.assign(last, { endsPicture: true, maybeCut: !last.cut, edgeOnly: false });
     last.state.procedure = 'check';
   }
+}
+
+/**
+ * A case of which the picture shows only a sliver: half a line of letters under
+ * the last case. Nothing of it can be read, so it is an empty row for her to
+ * fill in or take out, never left out without a word.
+ */
+function rowAtTheEnd(cases: CaseDraft[], { bottom, sliced }: PictureEnd, headings: Heading[], breaks: number[], height: number): CaseDraft | null {
+  const last = cases.at(-1);
+  const boxes = sliced.filter((b) => b.y1 >= bottom - 1);
+  if (!last?.band || !boxes.length) return null;
+  const y0 = Math.min(...boxes.map((b) => b.y0));
+  const ends = last.band.y1;
+  if (!breaks.some((b) => b >= ends - 1 && b <= y0 + 1)) {
+    // No line between them: as far below as the cases are apart, and further than the lines of one cell.
+    const usual = median(cases.slice(1).map((c, i) => (c.band?.y0 ?? 0) - (cases[i].band?.y1 ?? 0)));
+    const lines = Math.min(...cases.map((c) => c.linePitch ?? Infinity), height * 1.8) - height;
+    if (cases.length < 3 || y0 - ends < usual * 0.8 || y0 - ends < lines * 1.4) return null;
+  }
+  // Two cells or more, so a page number is no case.
+  const cells = intoColumns(boxes.map((b) => ({ ...b, x0: b.x0 + height, x1: b.x1 - height, text: UNREADABLE, confidence: 100 })), headings, height);
+  if (cells.filter((c) => c.length).length < 2) return null;
+  const band = { y0, y1: bottom };
+  return { ...blank(), band, row: { y0: Math.max(ends, y0 - height * 3), y1: bottom }, endsPicture: true };
+}
+
+/**
+ * A list scrolled under Epic's heading row: the first case can begin above what
+ * shows. Its print then stands closer to the heading than the others do to the
+ * line above them.
+ */
+function underTheHeading(cases: CaseDraft[], breaks: number[], headingEnd: number, height: number) {
+  const above = (c: CaseDraft) => { const b = breaks.filter((x) => c.band && x <= c.band.y0 + 2).at(-1); return b === undefined || !c.band ? null : c.band.y0 - b; };
+  const [first, ...others] = cases;
+  const line = breaks.find((b) => b >= headingEnd - 2);
+  if (!first?.band || line === undefined) return;
+  const next = breaks.find((b) => b > line + 1);
+  // Not even a line of it could be read.
+  if (next !== undefined && first.band.y0 > next - 2 && next - line >= height * 0.5) {
+    cases.unshift({ ...blank(), band: { y0: line, y1: next }, row: { y0: line, y1: next }, startsHidden: true });
+    return;
+  }
+  const space = others.map(above).filter((n): n is number => n !== null);
+  // Half letters right under the heading can be read as standing on its line.
+  const own = first.band.y0 - line;
+  // Or what stands on the first line of a row is not there at all.
+  const without = (!first.time || !first.initials) && others.every((c) => c.time && c.initials);
+  // A line under the whole row is not the heading's: then its place says nothing.
+  const tight = own < Math.min(...space) * 0.5 && line < first.band.y0 + height;
+  if (space.length < 2 || (!tight && !without)) return;
+  first.startsHidden = true;
+  if (first.procedure && first.state.procedure === 'ok') first.state.procedure = 'check';
+  if (first.initials) first.state.initials = 'check';
 }
 
 /**

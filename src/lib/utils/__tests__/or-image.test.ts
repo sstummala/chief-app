@@ -327,3 +327,35 @@ assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.ro
   const f = faintly(faintly(p, 74), 118);
   assert.deepEqual(readCases(f, f).map((c) => c.state.room), ['ok', 'ok', 'check']);
 }
+
+// ── Seventeenth review ── A case of which only a sliver shows is an empty row to fill in or take out, never left out.
+{
+  const p = [...heading, ...row(30, doe), ...row(74, roe), ...row(118, { ...doe, time: '1300', mrn: '02345678' })];
+  const sliver = [X.time, X.patient, X.surgeon].map((x) => ({ x0: x - 10, x1: x + 60, y0: 162, y1: 166 }));
+  const upTo = (breaks: number[], sliced: typeof sliver) => readCases(p, p, [], [], breaks, [], { bottom: 166, sliced });
+  for (const breaks of [[20, 64, 108, 152], []]) {
+    const got = upTo(breaks, sliver);
+    assert.deepEqual([got.length, got[3]?.procedure, got[3]?.time, got[3]?.endsPicture], [4, '', '', true], breaks.length ? 'with lines' : 'without lines');
+    assert.ok(caseProblem(got[3]), 'it cannot be added empty');
+    assert.equal(got[2].procedure, 'EXPLORATORY LAPAROTOMY, INTERVAL');
+    if (breaks.length) assert.ok(Object.values(got[2].state).every((s) => s === 'ok'), 'the case above is whole');
+    // A page number in one place is no case.
+    assert.equal(upTo(breaks, sliver.slice(0, 1)).length, 3);
+  }
+}
+{
+  // Scrolled half under the heading: the first case can begin above what shows.
+  const lines = [15, 59, 103, 147];
+  const at = (y: number, first = doe as Partial<typeof doe>) => { const p = [...heading, ...row(y, first), ...row(74, roe), ...row(118, { ...doe, time: '1300', mrn: '02345678' })]; return readCases(p, p, [], [], lines); };
+  assert.deepEqual([at(30)[0].startsHidden, at(30)[0].state.procedure], [undefined, 'ok']);
+  assert.deepEqual([at(17)[0].startsHidden, at(17)[0].state.procedure, at(17)[0].state.initials], [true, 'check', 'check']);
+  assert.equal(at(30, { room: 'KFK OR 02', procedure: 'DEBULKING', surgeon: 'Quill, Anna, MD' })[0].startsHidden, true);
+  // Nothing of it could be read.
+  const none = at(74, roe).filter((c) => c.startsHidden);
+  assert.deepEqual(none.map((c) => c.procedure), ['']);
+}
+{
+  // A sliver of the column before stands in front of the attending.
+  const p = [...heading, ...row(30, { ...doe, surgeon: '( Quill, Anna, MD' })];
+  assert.equal(readCases(p, p)[0].surgeon, 'Quill');
+}

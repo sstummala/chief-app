@@ -76,6 +76,8 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *Room headings and the check match who is operating.* An attending whose cases left a room is taken out of its heading, and the day's check says when a named attending has no case there. IHC rooms no longer get a false warning about needing an R3 or R4. "In Room" in the Status column is no longer taken for the hospital.
   - *New rooms and pagers.* A room added to a day that is already planned goes to someone without a pager first. A pager holder who has continuity clinic that day hands it to someone free, or the check says so. If the Onc pager holder is operating and an R1 has nothing on, the check tells her.
   - *Fewer false "cut off" warnings.* A whole name that ends near the edge of the column is marked "may be cut off", and "Looks right" clears it.
+  - *A case half on the picture.* If only a sliver of a case shows at the bottom of a screenshot, or it is scrolled halfway under Epic's heading, it is listed as an empty or marked row to fill in or remove. Before, it could be left out without a word. A row that is selected (blue) in Epic now reads as well as the others.
+  - *One R1 and two ORs.* When there are not enough people, the R1 is suggested for the basic case and the bigger OR is left open to ask about. The check also asks about an attending whose name is cut off.
   - *Changes email.* When a whole OR is canceled, each of its cases is named, not only the room.
   - *Copied text can be fixed before adding.* A case with no OR, or a name that is cut off, has a box to type in.
   - *Names sliced off with no "…".* A name that runs right up to the next column is marked "may be cut off", with suggestions, even when Epic shows no dots.

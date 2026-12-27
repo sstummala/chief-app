@@ -360,3 +360,11 @@ for (const n of ['HYSTEROSCOPY, RESECTION OF UTERINE SEPTUM', 'TUBAL REANASTOMOS
 for (const n of ['7:30 AM HYSTEROSCOPY, D&C, POLYPECTOMY (Quill)', '0730 LAPAROSCOPIC BILATERAL SALPINGECTOMY', 'EXAM UNDER ANESTHESIA, IUD REMOVAL', 'HYSTEROSCOPY, DIL…', 'TF D&C']) assert.equal(basicCase(n), true, n);
 // Cut right after a comma.
 assert.ok(suggestNames('ROBOTIC SACROCOLPOPEXY, MIDURETHRAL SLING,…', '', [], true).some((n) => n.name.endsWith('CYSTOSCOPY')));
+
+// ── Seventeenth review ──
+// Two rooms and one R1: they have the basic one, and the bigger one is left to ask about.
+const loneR1 = { ...emptyDayPlan(), or: [{ ...pair, id: 'a', room: 'KFK OR 1', residentIds: ['r1'], cases: ['7:30 AM TLH, BS'] }, { ...pair, id: 'b', room: 'KFK OR 2', residentIds: [], cases: ['7:30 AM HYSTEROSCOPY, D&C'] }] };
+assert.deepEqual(spreadResidents(loneR1, { services: ['Benign Gyn'] }, [person('r1', 1)]).or.map((b) => b.residentIds), [[], ['r1']]);
+assert.ok(checkDay({ ...emptyDayPlan(), or: [one('KFK OR 1', ['7:30 AM LEEP'], 'Whit… OR')] }, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [], {}).some((c) => /attending's name is cut off/.test(c.text)));
+assert.ok(suggestNames('LAPAROSCOPIC BILATERAL &', '', [], true).some((n) => /^LAPAROSCOPIC BILATERAL SALPINGECTOMY/.test(n.name)));
+assert.ok(suggestNames('DILATION AND E', '', [], true).some((n) => n.name === 'DILATION AND EVACUATION'));

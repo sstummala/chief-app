@@ -264,6 +264,8 @@ function fits(name: string, text: string, cut: boolean, least = 4): number | nul
  * word, or looks misread. The name as it stands is never offered back.
  */
 export function suggestNames(text: string, surgeon: string, used: UsedName[], cut: boolean): NameSuggestion[] {
+  // Half a letter at the edge, read as a sign: "BILATERAL &".
+  if (cut && !text.includes('[?]')) text = text.replace(/\s+[^A-Za-z0-9\s.…]$/, '');
   const whose = surgeon.trim().toLowerCase();
   const out = new Map<string, NameSuggestion & { apart: number; rank: number; count: number }>();
   const offer = (name: string, why: string, rank: number, count: number, apart: number) => {

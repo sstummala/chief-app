@@ -52,6 +52,23 @@ function prepare(image: ImageBitmap, wanted: number): { canvas: HTMLCanvasElemen
   return { canvas, scale };
 }
 
+/** Takes out the lines between columns that run down a cell (white on a selected row): the reader takes them for letters. */
+function wipeUprights(canvas: HTMLCanvasElement, box: { left: number; top: number; width: number; height: number }): void {
+  if (box.width < 4 || box.height < 10) return;
+  const ctx = canvas.getContext('2d')!;
+  const px = ctx.getImageData(box.left, box.top, box.width, box.height);
+  let wiped = false;
+  for (let x = 0; x < box.width; x++) {
+    let dark = 0;
+    for (let y = 0; y < box.height; y++) if (px.data[(y * box.width + x) * 4] < 215) dark++;
+    // No letter is as tall as its row.
+    if (dark < box.height * 0.88) continue;
+    wiped = true;
+    for (let y = 0; y < box.height; y++) { const i = (y * box.width + x) * 4; px.data[i] = px.data[i + 1] = px.data[i + 2] = 255; }
+  }
+  if (wiped) ctx.putImageData(px, box.left, box.top);
+}
+
 /** The columns of the list below `top`: stretches of ink with a clear gap between them. In the canvas's own pixels. */
 function lanes(canvas: HTMLCanvasElement, top: number, gap: number): { left: number; width: number }[] {
   const { width, height } = canvas;
@@ -166,6 +183,9 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
   const ctx = canvas.getContext('2d')!;
   const out: CellBox[] = [];
   const atEdge: CellBox[] = [];
+  const wholeNumbers = new Map<CellBox, number>();
+  /** How close to the next column the times come: they are right-aligned, so that is where a cell ends. */
+  let end = Infinity;
   const tall = height * scale;
   for (const r of rows) {
     const [y0, y1] = [Math.ceil(r.y0 * scale + tall * 0.12), Math.min(canvas.height, Math.floor(r.y1 * scale - tall * 0.12))];
@@ -197,6 +217,18 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
       // Judged from the ink: a digit sliced in half is often not read at all, and then the words end well before the edge.
       const next = columns[i + 1]?.x0;
       if (next === undefined || !letter) continue;
+      let right = x1 - 1;
+      while (right > x0 && !ink[right]) right--;
+      if (c.column === 'time') end = Math.min(end, next * scale - right);
+      /** The last digit is as wide as the others, so the column didn't cut into it. */
+      const wholeDigit = () => {
+        const runs: number[] = [];
+        for (let x = x0, n = 0; x <= x1; x++) { if (x < x1 && ink[x]) n++; else if (n) { runs.push(n); n = 0; } }
+        const last = runs.pop() ?? 0;
+        const usual = runs.sort((a, b) => a - b)[Math.floor(runs.length / 2)] ?? 0;
+        return runs.length >= 5 && last >= usual * 0.88 && last <= usual * 1.15;
+      };
+      const whole = c.column === 'mrn' && wholeDigit();
       const limit = Math.max(x0, Math.round(next * scale - letter * 1.3));
       let start = -1;
       for (let y = 0; y <= y1 - y0; y++) {
@@ -205,12 +237,17 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
         if (any && start < 0) start = y;
         if (any || start < 0) continue;
         // The top of a "0" that lost its right half is a thin stroke.
-        if (y - start >= Math.max(2, letter * 0.06)) atEdge.push({ x0: limit / scale, x1: x1 / scale, y0: (y0 + start) / scale, y1: (y0 + y) / scale });
+        if (y - start >= Math.max(2, letter * 0.06)) {
+          const box = { x0: limit / scale, x1: x1 / scale, y0: (y0 + start) / scale, y1: (y0 + y) / scale };
+          atEdge.push(box);
+          if (whole) wholeNumbers.set(box, next * scale - right);
+        }
         start = -1;
       }
     }
   }
-  return { cells: out, atEdge };
+  // A whole last digit with space left before the end of the cell: nothing was cut off.
+  return { cells: out, atEdge: atEdge.filter((b) => !((wholeNumbers.get(b) ?? 0) > end + letter * 0.18)) };
 }
 
 /**
@@ -371,7 +408,15 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
         // A heading can have a box that reaches into the first row: it stays.
         const under = grid.top;
         words = words.filter((w) => (w.y0 + w.y1) / 2 < under || !cells.some((c) => Math.min(w.x1, c.x1) - Math.max(w.x0, c.x0) > 0 && Math.min(w.y1, c.y1) - Math.max(w.y0, c.y0) > 0));
-        for (const c of cells) words.push(...await recognize(boxOf(c)));
+        for (const c of cells) {
+          wipeUprights(canvas, boxOf(c));
+          let found = await recognize(boxOf(c));
+          // A line down the side of the cell (white on a selected row) can keep the reader from seeing the print beside it.
+          const inset = letter / scale * 0.15;
+          const sure = (ws: ImageWord[]) => Math.max(-1, ...ws.filter((w) => /[A-Za-z0-9]/.test(w.text)).map((w) => w.confidence));
+          if (sure(found) < 60) { const again = await recognize(boxOf({ x0: c.x0 + inset, x1: c.x1 - inset, y0: c.y0 + inset, y1: c.y1 - inset })); if (sure(again) > sure(found)) found = again; }
+          words.push(...found);
+        }
       }
       const missing = cellsMissing(words, breaks);
       if (missing?.blanks && !grid) {

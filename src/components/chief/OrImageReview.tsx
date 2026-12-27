@@ -348,7 +348,8 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
       const todo = [...(box.current?.querySelectorAll<HTMLElement>('[data-todo]') ?? [])];
       const from = last.current && box.current?.querySelector(`[data-row="${last.current}"]`);
       const next = todo.find((el) => from && from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) ?? todo[0];
-      if (!next) return;
+      // Nothing left to check: on to Add.
+      if (!next) { box.current?.querySelector<HTMLElement>('[data-add]')?.focus(); return; }
       last.current = next.dataset.row!;
       next.scrollIntoView({ block: 'center' });
       (next.querySelector<HTMLElement>('[data-check]') ?? next).focus({ preventScroll: true });
@@ -559,7 +560,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
       <p className="text-[13px] text-muted-foreground">Screenshots are read on this Mac only: no AI, nothing sent, and they are not kept. No patient name should be in the lines above.</p>
       {/* Always in reach: a full week is several screens long. */}
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-border bg-card px-1 py-2.5">
-        <Button size="sm" disabled={!total || blocked > 0 || roomsLeft > 0 || unanswered > 0 || undated.length > 0 || reading > 0} onClick={add}>Add {total && days.length ? `${many(total, 'case')} to ${addTo}` : 'cases'}</Button>
+        <Button size="sm" data-add disabled={!total || blocked > 0 || roomsLeft > 0 || unanswered > 0 || undated.length > 0 || reading > 0} onClick={add}>Add {total && days.length ? `${many(total, 'case')} to ${addTo}` : 'cases'}</Button>
         {unsure + cut > 0 && <Button size="sm" variant="outline" onClick={nextToCheck} aria-keyshortcuts="Alt+N" title="Option+N"><ArrowDown className="h-3.5 w-3.5" />Next to check<kbd aria-hidden className="ml-1 hidden font-sans text-[11px] text-muted-foreground sm:inline">⌥N</kbd></Button>}
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
         <span className="text-[13px] text-muted-foreground">{[blocked && `${many(blocked, 'case')} to fix first`, roomsLeft && `${many(roomsLeft, 'OR')} to check first`, unanswered && 'answer the question above first', reading === 0 && undated.length && `${many(undated.length, 'day')} to pick first`, unsure && `${many(unsure, 'field')} to check`, cut && `${many(cut, 'name')} cut off`].filter(Boolean).join(' · ')}</span>
@@ -573,6 +574,7 @@ function NameIdeas({ row, saved, settled, onPick }: { row: Row; saved: UsedName[
   const { procedure, surgeon } = row;
   const part = !!(row.cut || row.maybeCut || row.typing);
   const ideas = useMemo(() => suggestNames(procedure, surgeon, withThisWeek(saved, JSON.parse(settled) as { procedure: string; surgeon: string }[]), part), [procedure, surgeon, saved, settled, part]);
+  if (row.startsHidden || (row.endsPicture && !procedure.trim())) return <><p className="text-[13px] text-muted-foreground">{!procedure.trim() ? `Only a sliver of this case shows at the ${row.startsHidden ? 'top' : 'end'} of the screenshot. Fill it in from Epic, or remove it if another screenshot has it.` : 'The top of this row is hidden under the heading, so the name may begin earlier. If it is whole, press “Looks right”.'}</p><NamePicks ideas={procedure.trim() ? ideas : []} onPick={onPick} /></>;
   if (row.endsPicture && part) return <><p className="text-[13px] text-muted-foreground">The screenshot ends in this row, so the name may go on.{ideas.length ? '' : ' No name you have used, and no common one, goes on from here.'} If it is whole, press “Looks right”.</p><NamePicks ideas={ideas} onPick={onPick} /></>;
   if (row.maybeCut) return <><p className="text-[13px] text-muted-foreground">{usedBefore(procedure, saved) ? 'You have used exactly this name before, but it runs right up to the next column, so Epic may have cut more off.' : `This runs right up to the next column, so Epic may have cut it.${ideas.length ? '' : ' No name you have used, and no common one, goes on from here.'}`} If it is whole, press “Looks right”.</p><NamePicks ideas={ideas} onPick={onPick} /></>;
   if (!ideas.length) {
