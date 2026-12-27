@@ -219,7 +219,7 @@ export interface Grid { /** Bottom of the heading row. */ top: number; /** Heigh
  * change of background) between the rows, so that each cell can be read on its
  * own. Null when the picture has no such lines. `bottom` is its height.
  */
-export function gridOf(words: ImageWord[], breaks: number[], bottom: number): Grid | null {
+export function gridOf(words: ImageWord[], breaks: number[], bottom: number, least = 2): Grid | null {
   const tidied = tidy(words);
   if (!tidied.length) return null;
   const height = median(tidied.map((w) => w.y1 - w.y0));
@@ -230,7 +230,7 @@ export function gridOf(words: ImageWord[], breaks: number[], bottom: number): Gr
   const edges = [top, ...breaks.filter((b) => b > top), bottom];
   const rows = edges.slice(1).map((y1, i) => ({ y0: edges[i], y1 })).filter((r) => r.y1 - r.y0 > height * 1.3);
   const filled = rows.filter((r) => isRow(tidied.filter((w) => { const y = (w.y0 + w.y1) / 2; return y > r.y0 && y < r.y1; }), head.headings, height));
-  return filled.length >= 2 ? { top, height, columns: head.headings, rows } : null;
+  return filled.length >= least ? { top, height, columns: head.headings, rows } : null;
 }
 
 /** Print in three or more columns is a case, also when neither its time nor its record number could be read. */

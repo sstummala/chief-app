@@ -200,6 +200,8 @@ function fits(name: string, text: string, cut: boolean, least = 4): number | nul
     if (full.startsWith(seen)) return 0;
     // No "…": the name was sliced, maybe through its last letter ("PC" is the start of "POSSIBLE").
     if (!CUT.test(text) && seen.length >= 8 && (full.startsWith(seen.slice(0, -1)) || (seen.length >= 14 && fold(wordsIn(text).at(-1)!).length >= 6 && full.startsWith(seen.slice(0, -2))))) return 1;
+    // "LAPAROSCORP…": the letter that the "…" follows is often read with one too many before it.
+    if (seen.length >= 9 && full.startsWith(seen.slice(0, -2) + seen.slice(-1))) return 1;
     // A letter off, but not in what is left of the cut word: "WITH D…" is no myomectomy.
     const last = fold(wordsIn(text.replace(CUT, '')).at(-1) ?? '');
     const end = last.length <= 3 ? last : last.slice(-2);

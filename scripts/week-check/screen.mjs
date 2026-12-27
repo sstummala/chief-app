@@ -35,7 +35,7 @@ function html(day, week) {
     .head{position:relative;height:32px;border-top:1px solid #ccc;border-bottom:1px solid #ccc;color:#555}
     .head div{position:absolute;top:9px;white-space:nowrap}
     .row{display:grid;position:relative;${week.unruled ? '' : 'border-bottom:1px solid #e3e3e3;'}padding:6px 0}
-    .row:nth-child(even){background:${week.unruled ? '#eef3f9' : '#f7f9fc'}}.sel{background:#2f6db5!important;color:#fff}
+    .row:nth-child(even){background:${week.plain ? '#fff' : week.unruled ? '#eef3f9' : '#f7f9fc'}}.sel{background:#2f6db5!important;color:#fff}
     .cell{grid-area:1/1;position:relative;line-height:15px;overflow:hidden${week.centered ? ';align-self:center' : ''}}.time{text-align:right;margin-left:-20px;padding-right:0}
     .cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   </style><div id="list">${title}<div class="head">${HEADINGS.map(([k, t]) => `<div style="left:${k === 'time' ? 91 : L[k]}px">${t}</div>`).join('')}</div>${rows}</div>`;

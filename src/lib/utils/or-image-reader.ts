@@ -144,6 +144,43 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
   return out;
 }
 
+/**
+ * The lines between the rows of a list that has none drawn: between two times
+ * in the Time column, the widest stretch without any print across the list. Only
+ * when it is clearly wider than the space between two lines of one cell.
+ */
+function rowsByTime(canvas: HTMLCanvasElement, scale: number, words: ImageWord[], bottom: number): number[] {
+  const grid = gridOf(words, [], bottom, 1);
+  const time = grid?.columns.findIndex((c) => c.column === 'time') ?? -1;
+  if (!grid || time < 0) return [];
+  const tall = grid.height * scale;
+  const top = Math.ceil(grid.top * scale + tall * 0.2);
+  const { width } = canvas;
+  const { data } = canvas.getContext('2d')!.getImageData(0, top, width, canvas.height - top);
+  const next = grid.columns[time + 1]?.x0 ?? grid.columns[time].x0 + grid.height * 8;
+  const [from, to] = [Math.max(0, grid.columns[time].x0 * scale - tall * 2), next * scale - tall * 0.5];
+  const any: boolean[] = [];
+  const timed: boolean[] = [];
+  for (let y = 0; y < canvas.height - top; y++) {
+    any[y] = timed[y] = false;
+    for (let x = 0; x < width; x++) if (data[(y * width + x) * 4] < 140) { any[y] = true; if (x > from && x < to) { timed[y] = true; break; } }
+  }
+  const times: [number, number][] = [];
+  // "10:45" over "AM" is one time.
+  timed.forEach((t, y) => { if (!t) return; const last = times.at(-1); if (last && y - last[1] < tall * 1.1) last[1] = y; else times.push([y, y]); });
+  const out: number[] = [];
+  const spaces: number[] = [];
+  for (let i = 1; i < times.length; i++) {
+    const runs: [number, number][] = [];
+    for (let y = times[i - 1][1] + 1; y < times[i][0]; y++) if (!any[y]) { const last = runs.at(-1); if (last && last[0] + last[1] === y) last[1]++; else runs.push([y, 1]); }
+    runs.sort((a, b) => b[1] - a[1]);
+    if (!runs.length || (runs[1] && runs[1][1] * 1.3 > runs[0][1])) return [];
+    spaces.push(runs[0][1]);
+    out.push((top + runs[0][0] + runs[0][1] / 2) / scale);
+  }
+  return spaces.length && Math.min(...spaces) >= tall * 0.35 ? out : [];
+}
+
 export interface Reading { first: ImageWord[]; second: ImageWord[]; /** Where the picture has a line between two rows. */ breaks: number[]; /** Print that `first` has no word for. */ missed: CellBox[] }
 
 /** The lines between the rows, from the picture at its own size. */
@@ -208,7 +245,7 @@ export function readWords(image: ImageBitmap, wanted: () => boolean = () => true
 
 async function readNow(image: ImageBitmap): Promise<Reading> {
   const onMac = await readOnMac(image);
-  const breaks = breaksIn(image);
+  let breaks = breaksIn(image);
   const { createWorker, PSM } = await import('tesseract.js');
   const worker = await createWorker('eng', 1, {
     workerPath: '/ocr/worker.min.js', corePath: '/ocr', langPath: '/ocr',
@@ -242,7 +279,12 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
       const missedIn = (ws: ImageWord[]) => { const start = cellsMissing(ws, breaks)?.top; return start === undefined ? [] : missedInk(canvas, scale, ws, start + 1, tallOf(ws)); };
       // With lines between the rows, every cell is read on its own: a reader that goes line by line mixes up cells that are centered in their row.
       let words = known ? await recognize({ left: 0, top: 0, width: canvas.width, height: Math.ceil((known.top + known.height * 0.3) * scale) }) : await recognize();
-      const grid = known ?? gridOf(words, breaks, image.height);
+      let grid = known ?? gridOf(words, breaks, image.height);
+      if (!grid) {
+        const spaces = rowsByTime(canvas, scale, words, image.height);
+        grid = gridOf(words, spaces, image.height);
+        if (grid) breaks = spaces;
+      }
       if (grid) {
         const cells = cellsWithPrint(canvas, scale, grid);
         words = words.filter((w) => !cells.some((c) => Math.min(w.x1, c.x1) - Math.max(w.x0, c.x0) > 0 && Math.min(w.y1, c.y1) - Math.max(w.y0, c.y0) > 0));

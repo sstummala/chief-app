@@ -100,6 +100,8 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *Text copied from Epic without columns*: "In Room", "Phase II", "Closing" and the department after the attending no longer get into the case name.
   - *"12:40" with its PM hidden* is filled in as 12:40 PM and marked for you to check.
   - *An attending cut short* ("Fairban…") is completed when one person in your plans fits, and "Iqbal" is no longer marked on every row.
+  - *Each cell of the list is now read on its own*, using the lines, the shading or the space between rows. Lists with centered cells and wrapped names used to mix up words or lose a case; they now read cleanly, with far fewer fields to check. A row whose time could not be read still shows up as a case to complete.
+  - *A note in front of the operation* in text copied without columns ("latex allergy COLPOCLEISIS") is pointed out so you can delete it.
   - *"In Room", "In Recovery" and other statuses* beside the OR no longer end up in the OR's name.
   - *A case that goes to another attending* on an updated list stays the same case, and the nightly email says "(now ...)" beside it under the changes.
   - *Pagers.* When a day starts from the last one, a pager held by someone who is now post-call or away goes to someone who is there. A case without an OR yet gets staffed after the real rooms.
