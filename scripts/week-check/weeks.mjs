@@ -29,6 +29,7 @@ export const SCENARIOS = [
   { id: 'small', what: 'A low-resolution screenshot, then Monday copied from Epic as text', service: 'beeper', seed: 55, layout: 'wide', cut: false, scale: 1.5, dated: true, text: true },
   { id: 'centered', what: 'Cells centered in their row, long names wrapped, "In Room" and other statuses, and nothing in her plans yet', service: 'onc', seed: 66, layout: 'narrow', cut: false, scale: 2, centered: true, statuses: true, newHere: true },
   { id: 'shaded', what: 'No lines between the rows, only shading, cells centered, names wrapped over four lines or more, the picture ending at the last row', service: 'ihc', seed: 77, layout: 'narrow', cut: false, scale: 2, centered: true, unruled: true, statuses: true },
+  { id: 'sentence', what: 'Centered cells between ruled lines, sentence-case names that wrap onto a second line, a smaller picture', service: 'ihc', seed: 88, layout: 'narrow', cut: false, scale: 1.25, centered: true, statuses: true, sentence: true },
 ];
 
 const clock = (min) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, '0')} ${min < 720 ? 'AM' : 'PM'}`;
@@ -40,6 +41,8 @@ export function makeWeek(scenario, shift = 0) {
   const service = SERVICES[scenario.service];
   const pool = POOL.filter((p) => p.service === service.pool).flatMap((p) => Array(p.weight).fill(p.name));
   const pick = (list) => list[int(list.length)];
+  /** Some lists write "Dilation and curettage, suction". */
+  const written = (name) => (scenario.sentence ? name[0] + name.slice(1).toLowerCase() : name);
 
   // Half of what each attending does is already in her saved plans, as after a few weeks of use.
   const history = {};
@@ -56,7 +59,7 @@ export function makeWeek(scenario, shift = 0) {
         const whose = scenario.shared && k === 0 && i === n - 1 ? service.attendings[(d + k + 2) % service.attendings.length] : surgeon;
         cases.push({
           room, surgeon: whose, time: clock(at), minutes: at,
-          procedure: r() < 0.5 ? pick(history[whose]) : pick(pool),
+          procedure: written(r() < 0.5 ? pick(history[whose]) : pick(pool)),
           last: pick(LAST), first: pick(FIRST), age: 24 + int(60), mrn: String(10_000_000 + int(89_999_999)),
           canceled: !!scenario.canceled && d === 1 && k === 0 && i === 0,
         });

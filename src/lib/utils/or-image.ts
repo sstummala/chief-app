@@ -73,7 +73,7 @@ const median = (n: number[]) => [...n].sort((a, b) => a - b)[Math.floor(n.length
 
 /** Grid lines come out as bars and dashes. */
 /** "1&D" and "l&D" are always "I&D": both readers take that I for a 1. */
-const fixLetters = (s: string) => s.replace(/^[1l|](?=&[DE]\b)/, 'I');
+const fixLetters = (s: string) => s.replace(/^[1l|](?=&[DE]\b)/i, 'I');
 
 function tidy(words: ImageWord[]): ImageWord[] {
   // A "…" that stands apart still says the word before it is cut off.
@@ -212,6 +212,32 @@ export function cellsMissing(words: ImageWord[], breaks: number[] = [], missed: 
 
 const DATE = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g;
 const isMrn = (w: ImageWord) => /^\W*\d{6,10}\W*$/.test(w.text);
+export interface Grid { /** Bottom of the heading row. */ top: number; /** Height of the letters. */ height: number; columns: { x0: number; column: string }[]; rows: { y0: number; y1: number }[] }
+
+/**
+ * The rows and columns of a list that has its heading row and a line (or a
+ * change of background) between the rows, so that each cell can be read on its
+ * own. Null when the picture has no such lines. `bottom` is its height.
+ */
+export function gridOf(words: ImageWord[], breaks: number[], bottom: number): Grid | null {
+  const tidied = tidy(words);
+  if (!tidied.length) return null;
+  const height = median(tidied.map((w) => w.y1 - w.y0));
+  const lines = toLines(tidied, height);
+  const head = findHeading(lines, height);
+  if (!head) return null;
+  const top = lines[head.last].y1;
+  const edges = [top, ...breaks.filter((b) => b > top), bottom];
+  const rows = edges.slice(1).map((y1, i) => ({ y0: edges[i], y1 })).filter((r) => r.y1 - r.y0 > height * 1.3);
+  const filled = rows.filter((r) => isRow(tidied.filter((w) => { const y = (w.y0 + w.y1) / 2; return y > r.y0 && y < r.y1; }), head.headings, height));
+  return filled.length >= 2 ? { top, height, columns: head.headings, rows } : null;
+}
+
+/** Print in three or more columns is a case, also when neither its time nor its record number could be read. */
+function isRow(words: ImageWord[], headings: Heading[], height: number): boolean {
+  return intoColumns(words, headings, height).filter((ws, i) => headings[i].column !== 'other' && ws.some((w) => letters(w.text).length > 1)).length >= 3;
+}
+
 const hasTime = (words: ImageWord[]) => TIME.test(fixDigits(textOf(words)).replace(DATE, ''));
 
 /**
@@ -317,7 +343,7 @@ export function rowBreaks(data: ArrayLike<number>, width: number, height: number
  * the text when cells are centered in their row. Null when the picture has no
  * such lines, or they don't fit what was read.
  */
-function groupByBreaks(lines: Line[], breaks: number[], height: number, starts: (l: Line) => boolean, underHeading: boolean): Line[][] | null {
+function groupByBreaks(lines: Line[], breaks: number[], height: number, starts: (l: Line) => boolean, underHeading: boolean, headings?: Heading[]): Line[][] | null {
   const bands = new Map<number, ImageWord[]>();
   for (const w of lines.flatMap((l) => l.words)) {
     const at = breaks.filter((b) => b < (w.y0 + w.y1) / 2).length;
@@ -325,7 +351,7 @@ function groupByBreaks(lines: Line[], breaks: number[], height: number, starts: 
   }
   const rows = [...bands].sort(([a], [b]) => a - b).map(([at, words]) => ({ closed: at < breaks.length, lines: toLines(words, height) }));
   const begins = rows.map((r) => r.lines.filter(starts).length);
-  const started = begins.filter(Boolean).length;
+  const started = rows.filter((r, i) => begins[i] || (headings && isRow(r.lines.flatMap((l) => l.words), headings, height))).length;
   if (started < 2 || rows.length - started >= started / 2) return null;
   return rows.flatMap((r, i) => {
     // A record number half a line below its time is still one case; two times are two.
@@ -520,7 +546,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
   const roomLines = body.filter(isRoomLine);
   const listed = body.filter((l) => !isRoomLine(l));
   const underHeading = !!head && head.last >= 0;
-  const groups = groupByBreaks(listed, breaks, height, starts, underHeading) ?? groupLines(listed, height, starts, underHeading);
+  const groups = groupByBreaks(listed, breaks, height, starts, underHeading, head?.headings) ?? groupLines(listed, height, starts, underHeading);
 
   const out: CaseDraft[] = [];
   /** What each surgeon was read from, to tell a surname from a first name whose surname was missed. */
@@ -599,7 +625,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       mrnAtEdge = cell('mrn').length > 0 && afterMrn !== undefined && Math.max(...cell('mrn').map((w) => w.x1)) > afterMrn - height * 0.6;
       // Two patients in one row: two cases ran together.
       const people = textOf(cell('patient'));
-      if ((people.match(/[A-Za-z],/g) ?? []).length > 1 || (people.match(/\by\.?\s?o\b/gi) ?? []).length > 1 || mrn.filter(isMrn).length > 1) {
+      if ((people.match(/[A-Za-z],/g) ?? []).length > 1 || (people.match(/\by\.?\s?o\b/gi) ?? []).length > 1 || mrn.filter(isMrn).length > 1 || (fixDigits(textOf(cell('time'))).match(new RegExp(TIME.source, 'gi')) ?? []).length > 1) {
         c.twoCases = true;
         if (c.procedure) c.state.procedure = 'check';
       }
@@ -686,7 +712,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
     if (c.room) lastRoom = c.room;
 
     // A footer or a totals line has neither a procedure nor a patient.
-    if (!c.procedure && !c.mrn && !c.initials) continue;
+    if (!c.procedure && !c.mrn && !c.initials && !(head && isRow(lines.flatMap((l) => l.words), head.headings, height))) continue;
     out.push(c);
   }
   // Where most rows print their own OR, one without it was not read: "Which OR?", never the OR of the case above.

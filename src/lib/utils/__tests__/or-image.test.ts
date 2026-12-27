@@ -1,6 +1,6 @@
 // Made-up patients, MRNs and surgeons only. Words are placed as a screenshot reader reports them.
 import assert from 'node:assert/strict';
-import { caseProblem, emptyCase, inkedStretches, readCases, rowBreaks, toCases, UNREADABLE, type ImageWord } from '../or-image';
+import { caseProblem, emptyCase, gridOf, inkedStretches, readCases, rowBreaks, toCases, UNREADABLE, type ImageWord } from '../or-image';
 import { caseLine, scrubProcedure } from '../or-paste';
 
 /** Text at x,y: 10 px a letter, letters 10 px tall. A trailing ~40 sets the confidence of a word. */
@@ -262,4 +262,18 @@ assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.ro
   // Half of the day under the next column: filled in, and hers to check.
   const half = [...heading, ...row(30, { ...doe, time: '12:40' }), ...row(74, { ...roe, time: '11:15 AM' }), ...row(118, { ...doe, time: '11:45' })];
   assert.deepEqual(readCases(half, half).map((c) => [c.time, c.state.time]), [['12:40 PM', 'check'], ['11:15 AM', 'ok'], ['11:45 AM', 'check']]);
+}
+
+// ── Thirteenth review ── The rows and columns of a ruled list, and a row whose time and number were not read is still a case.
+{
+  const p = [...heading, ...row(30, doe), ...row(74, { ...roe, time: '', mrn: '' }), ...row(118, { ...doe, time: '', mrn: '' })];
+  const lines = [20, 60, 104, 140];
+  assert.deepEqual(gridOf(p, lines, 142)?.rows, [{ y0: 20, y1: 60 }, { y0: 60, y1: 104 }, { y0: 104, y1: 140 }]);
+  assert.equal(gridOf(p, [], 142), null);
+  const got = readCases(p, p, [], [], lines);
+  assert.deepEqual(got.map((c) => [c.surgeon, c.time, c.state.time]), [['Quill', '0730', 'ok'], ['Sage', '', 'unread'], ['Quill', '', 'unread']]);
+}
+{
+  const p = [...heading, ...row(30, { ...doe, procedure: '1&d vulvar abscess' })];
+  assert.equal(readCases(p, p)[0].procedure, 'I&d vulvar abscess');
 }

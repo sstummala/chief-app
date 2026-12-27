@@ -125,6 +125,12 @@ function withoutPatientColumns(line: string): string {
   return line;
 }
 
+/** Is the first word of this name one of the field, or in the same capitals as the rest? */
+function startsAsOperation(name: string): boolean {
+  const first = name.match(/[A-Za-z][A-Za-z'’-]+/)?.[0] ?? '';
+  return !first || known(first) || PROCEDURE_HINT.test(first) || PLAIN_WORD.test(first) || (first === first.toUpperCase() && !/[a-z]{3}/.test(name));
+}
+
 /** The attending ends a copied row without tabs: what follows is the department ("Quill, Anna, MD HCH MAIN OR"). */
 function withoutDepartment(line: string): string {
   const m = line.match(SURGEON);
@@ -177,7 +183,7 @@ export function initialsOf(text: string): { value: string; sure: boolean } {
 
 const STATUS = /^(?:un)?(?:scheduled|confirmed|sched|cancell?ed|arrived|completed|in progress|pre-?op|posted|ready)\b/i;
 /** Every status word in front of the operation in a copied row without tabs: "In Room", "Phase II", "Closing". */
-const STATUSES = /^\W*(?:(?:(?:un)?(?:scheduled|confirmed)|sched|cancell?ed|arrived|completed?|posted|ready|checked in|pre-?op|post-?op|phase(?:\s*(?:i{1,3}|[1-3]))?|closing|pacu|holding|in\s+(?:room|or|recovery|progress|pre-?op|pacu|holding|phase)|recovery|started)(?![A-Za-z-])\W*)+/i;
+const STATUSES = /^\W*(?:(?:(?:un)?(?:scheduled|confirmed)|sched|cancell?ed|not\s+(?:yet\s+)?arrived|arrived|completed?|posted|ready|checked in|pre-?op|post-?op|phase(?:\s*(?:i{1,3}|[1-3]))?|closing|pacu|holding|in\s+(?:room|or|recovery|progress|pre-?op|pacu|holding|phase)|recovery|started)(?![A-Za-z-])\W*)+/i;
 const CANCELED = /\bcancell?ed\b/i;
 
 export interface OrPaste {
@@ -307,8 +313,8 @@ export function readOrPaste(text: string): OrPaste {
     const scrubbed = cells.length > 1 && patient ? scrubKnown(procedure, patient) : { value: scrubProcedure(procedure), odd: false };
     procedure = cells.length === 1 ? scrubbed.value.replace(STATUSES, '').trim() : scrubbed.value;
     if (!procedure) { if (caseLike) out.unread.push(line); continue; }
-    // "Anesthesia Start LEEP, CERVIX": something of the row that isn't the operation, in other letters.
-    if (cells.length === 1 && /^[A-Z][a-z]+\b.*\b[A-Z]{4,}/.test(procedure)) unsure.push('check the start of the name');
+    // "Anesthesia Start LEEP, CERVIX": a word of the row that isn't the operation's ("latex allergy COLPOCLEISIS").
+    if (cells.length === 1 && (!startsAsOperation(procedure) || /^[A-Z][a-z]+\b.*\b[A-Z]{4,}/.test(procedure))) unsure.push('check the start of the name');
     if (scrubbed.odd) unsure.push('check that no person is named in the procedure');
     if (/^\d{1,2}:\d\d\s*AM$/i.test(time ?? '') && parseInt(time!) % 12 < 6) unsure.push('check the time');
     if (caseLike && !time) unsure.push('no time');

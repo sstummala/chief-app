@@ -299,3 +299,8 @@ assert.equal(looksMisread('EXCISION, VULVAWITH ADVANCEMENT FLAP', []), true);
 assert.equal(looksMisread('EXCISION, VULVA WITH ADVANCEMENT FLAP', []), false);
 assert.ok(!suggestNames('EXCISION, VU…', 'Hsu', [{ name: 'EXCISION, VULVAWITH ADVANCEMENT FLAP', by: { hsu: 1 }, count: 1 }], true).some((n) => /VULVAWITH/.test(n.name)));
 assert.ok(suggestNames('MARSUPIALIZATION O…', '', [], true).length);
+
+// ── Thirteenth review ── A note in front of the operation, in a copied row without tabs: asked about.
+const inFront = readOrPaste('10:05 AM Not Yet Arrived KFK OR 14 Doe, Jane L 67 y.o. / F 33445566 latex allergy COLPOCLEISIS, LE FORT Quill, Anna, MD\n11:05 AM Not Yet Arrived KFK OR 14 Roe, Mary 57 y.o. / F 33445577 COLPOCLEISIS, LE FORT Quill, Anna, MD').cases;
+assert.deepEqual(inFront.map((c) => [c.procedure, !!c.unsure?.length]), [['latex allergy COLPOCLEISIS, LE FORT', true], ['COLPOCLEISIS, LE FORT', false]]);
+assert.equal(looksMisread('REPAIR, FISTULA, VAGINALAPPROACH', []), true);

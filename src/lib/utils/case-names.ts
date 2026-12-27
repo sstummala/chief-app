@@ -83,7 +83,12 @@ const vocabularyOf = (used: UsedName[]) => new Set([...VOCABULARY, ...used.flatM
 
 /** "VULVAWITH": the space between two words was not read. */
 const JOINED = /^([a-z]{4,})(?:with|and)$|^(?:with|and)([a-z]{4,})$/;
-const joined = (text: string) => wordsIn(text).some((w) => { const half = !VOCABULARY.has(w) && w.match(JOINED); return !!half && VOCABULARY.has(half[1] ?? half[2]); });
+const joined = (text: string) => wordsIn(text).some((w) => {
+  if (VOCABULARY.has(w)) return false;
+  const half = w.match(JOINED);
+  // Also two words of the field in one: "VAGINALAPPROACH".
+  return (!!half && VOCABULARY.has(half[1] ?? half[2])) || [...w].some((_, i) => i >= 5 && w.length - i >= 5 && VOCABULARY.has(w.slice(0, i)) && VOCABULARY.has(w.slice(i)));
+});
 
 /** Read alike by both readers, a word on the line still looks misread: one letter off a word of the field, or its end is missing. */
 export function looksMisread(text: string, used: UsedName[]): boolean {
