@@ -234,3 +234,32 @@ assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.ro
   const q = [...heading, ...row(30, { ...doe, time: '7:15 AM' }), ...row(74, { ...roe, time: '11:15 AM' })];
   assert.deepEqual(readCases(q, p).map((c) => [c.time, c.state.time]), [['7:15 AM', 'check'], ['11:15 AM', 'ok']]);
 }
+
+// "Iqbal" as the reader sees it: Iqbal when her plans know them, else hers to check. A name cut short takes the one person it fits.
+{
+  const p = [...heading, ...row(30, { ...doe, surgeon: 'Igbal, Sana, MD' }), ...row(74, { ...roe, surgeon: 'lqbal, Sana, MD' })];
+  assert.deepEqual(readCases(p, p, ['Iqbal']).map((c) => [c.surgeon, c.state.surgeon]), [['Iqbal', 'ok'], ['Iqbal', 'ok']]);
+  assert.ok(readCases(p, p).every((c) => c.state.surgeon === 'check'));
+  const cut = [...heading, ...row(30, { ...doe, surgeon: 'Fairban…' }), ...put(X.surgeon, 44, 'IMC OP…'), ...row(80, { ...roe, surgeon: 'Fairban…' }), ...put(X.surgeon, 94, 'IMC OP…')];
+  assert.deepEqual(readCases(cut, cut, ['Fairbanks', 'Ng']).map((c) => [c.surgeon, c.state.surgeon]), [['Fairbanks', 'check'], ['Fairbanks', 'check']]);
+  const shrunk = [...row(0, { room: 'Room', time: 'Time', patient: 'Patient', mrn: 'MRN', procedure: 'Procedure', surgeon: 'Provi…' }), ...row(30, doe), ...row(74, roe)];
+  assert.deepEqual(readCases(shrunk, shrunk).map((c) => c.surgeon), ['Quill', 'Sage']);
+}
+
+// ── Twelfth review ── The hospital on the line above its OR, in a narrow Status column.
+{
+  const wrapped = (y: number, status: string, place: string, or: string) => [...put(47, y + 13, '7:30 AM'), ...at(y, { status }), ...at(y + 13, { status: place, patient: 'Doe, Jane A', mrn: '01234567', procedure: 'HYSTERECTOMY, TOTAL', provider: 'Quill, Anna M, MD' }), ...at(y + 26, { status: or })];
+  for (const [status, place] of [['Scheduled', 'KFK'], ['Phase II', 'HCH'], ['Closing', 'Area E']]) {
+    const p = hers([...wrapped(30, status, place, 'OR 03'), ...wrapped(110, status, place, 'OR 12')]);
+    assert.deepEqual(readCases(p, p).map((c) => [c.room, c.state.room]), [[`${place} OR 03`, 'ok'], [`${place} OR 12`, 'ok']], place);
+  }
+  // A record number that runs up to the next column can have lost a digit there.
+  const edge = hers([...put(47, 30, '7:30 AM'), ...at(30, { status: 'KFK OR 02', patient: 'Doe, Jane A', procedure: 'LEEP, CERVIX', provider: 'Quill, Anna M, MD' }), ...put(H.notes - 83, 30, '01234567')]);
+  assert.equal(readCases(edge, edge)[0].state.mrn, 'check');
+  // No hospital on any row, and her plans name one: to check, never as if it were whole.
+  const bare = [...heading, ...row(30, { ...doe, room: 'OR 03' }), ...row(74, { ...roe, room: 'OR 05' })];
+  assert.deepEqual(readCases(bare, bare, [], ['KFK']).map((c) => [c.room, c.state.room]), [['OR 03', 'check'], ['OR 05', 'check']]);
+  // Half of the day under the next column: filled in, and hers to check.
+  const half = [...heading, ...row(30, { ...doe, time: '12:40' }), ...row(74, { ...roe, time: '11:15 AM' }), ...row(118, { ...doe, time: '11:45' })];
+  assert.deepEqual(readCases(half, half).map((c) => [c.time, c.state.time]), [['12:40 PM', 'check'], ['11:15 AM', 'ok'], ['11:45 AM', 'check']]);
+}

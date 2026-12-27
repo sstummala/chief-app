@@ -81,9 +81,14 @@ export const usedBefore = (text: string, used: UsedName[]): boolean => used.some
 
 const vocabularyOf = (used: UsedName[]) => new Set([...VOCABULARY, ...used.flatMap((u) => wordsIn(u.name))]);
 
+/** "VULVAWITH": the space between two words was not read. */
+const JOINED = /^([a-z]{4,})(?:with|and)$|^(?:with|and)([a-z]{4,})$/;
+const joined = (text: string) => wordsIn(text).some((w) => { const half = !VOCABULARY.has(w) && w.match(JOINED); return !!half && VOCABULARY.has(half[1] ?? half[2]); });
+
 /** Read alike by both readers, a word on the line still looks misread: one letter off a word of the field, or its end is missing. */
 export function looksMisread(text: string, used: UsedName[]): boolean {
   if (/[A-Za-z]{3}[\\)}\]|](?=\s|$)/.test(text) && !/[({[]/.test(text)) return true;
+  if (joined(text)) return true;
   // Words that only she has used can be misreads she once let through, so they don't count as known here.
   const vocabulary = vocabularyOf(used.filter((u) => !u.now && u.count > 1));
   // Two letters off ("TRACHELECTON") counts too, unless the word ends the way an operation does: then it can be one no list has.
@@ -207,6 +212,7 @@ export function suggestNames(text: string, surgeon: string, used: UsedName[], cu
   const whose = surgeon.trim().toLowerCase();
   const out = new Map<string, NameSuggestion & { apart: number; rank: number; count: number }>();
   const offer = (name: string, why: string, rank: number, count: number, apart: number) => {
+    if (joined(name)) return;
     const key = plain(name);
     if (key && key !== plain(text) && !out.has(key)) out.set(key, { name, why, rank, count, apart });
   };

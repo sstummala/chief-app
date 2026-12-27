@@ -288,3 +288,14 @@ assert.deepEqual(addCases(placed, withSavedNames(placed, [again])).map((b) => [b
 // The R2 takes the prolapse repair, the R1 the Bartholin and IUD room.
 const prolapse = { ...emptyDayPlan(), or: [{ ...pair, id: 'a', room: 'KFK OR 1', residentIds: ['r1'], cases: ['7:30 AM COLPORRHAPHY, ANTERIOR AND POSTERIOR'] }, { ...pair, id: 'b', room: 'KFK OR 2', residentIds: ['r2'], cases: ['7:30 AM LABIAPLASTY', '9:00 AM IUD REMOVAL', '10:00 AM MARSUPIALIZATION, BARTHOLIN CYST'] }] };
 assert.deepEqual(spreadResidents(prolapse, { services: ['Benign Gyn'] }, [person('r1', 1), person('r2', 2)]).or.map((b) => b.residentIds), [['r2'], ['r1']]);
+
+// ── Twelfth review ── Copied rows without tabs: every status word and the department stay out of the name.
+for (const [status, name] of [['In Room', 'LE FORT COLPOCLEISIS WITH PERINEORRHAPHY'], ['Phase II', 'D&C, SUCTION'], ['In Recovery', 'COLD KNIFE CONIZATION'], ['Closing', 'COLD KNIFE CONIZATION'], ['Pre-op', 'LABIAPLASTY, BILATERAL']]) {
+  const got = readOrPaste(`10:05 AM ${status} KFK OR 14 Doe, Jane L 67 y.o. / F 33445566 ${name} Quill, Anna, MD KFK MAIN OR`).cases[0];
+  assert.deepEqual([got.room, got.time, got.procedure, got.surgeon, got.unsure], ['KFK OR 14', '10:05 AM', name, 'Quill', undefined], status);
+}
+assert.ok(readOrPaste('10:05 AM Anesthesia Start KFK OR 14 Doe, Jane L 67 y.o. / F 33445566 COLD KNIFE CONIZATION Quill, Anna, MD').cases[0].unsure?.length, 'an unknown status word is asked about');
+assert.equal(looksMisread('EXCISION, VULVAWITH ADVANCEMENT FLAP', []), true);
+assert.equal(looksMisread('EXCISION, VULVA WITH ADVANCEMENT FLAP', []), false);
+assert.ok(!suggestNames('EXCISION, VU…', 'Hsu', [{ name: 'EXCISION, VULVAWITH ADVANCEMENT FLAP', by: { hsu: 1 }, count: 1 }], true).some((n) => /VULVAWITH/.test(n.name)));
+assert.ok(suggestNames('MARSUPIALIZATION O…', '', [], true).length);

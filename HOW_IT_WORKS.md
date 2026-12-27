@@ -95,6 +95,11 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *"OR 08" with no hospital*, when the other ORs have one, is always marked, and filled in only when a single OR fits.
   - *Fewer false "may be cut off" marks* on lists where Epic wraps long names.
   - *Start times partly hidden by the next column* ("10:35 A") are read when every digit is clear, instead of being left blank or marked.
+  - *A narrow Status column* that puts "HCH" on one line and "OR 03" on the next now gives "HCH OR 03". An OR with no hospital is always marked when your plans name hospitals.
+  - *A record number that runs into the next column* is marked, because its last digit can be hidden there.
+  - *Text copied from Epic without columns*: "In Room", "Phase II", "Closing" and the department after the attending no longer get into the case name.
+  - *"12:40" with its PM hidden* is filled in as 12:40 PM and marked for you to check.
+  - *An attending cut short* ("Fairban…") is completed when one person in your plans fits, and "Iqbal" is no longer marked on every row.
   - *"In Room", "In Recovery" and other statuses* beside the OR no longer end up in the OR's name.
   - *A case that goes to another attending* on an updated list stays the same case, and the nightly email says "(now ...)" beside it under the changes.
   - *Pagers.* When a day starts from the last one, a pager held by someone who is now post-call or away goes to someone who is there. A case without an OR yet gets staffed after the real rooms.
