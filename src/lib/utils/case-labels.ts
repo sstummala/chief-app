@@ -37,6 +37,7 @@ const LABELS: [string, string][] = [
   ['sentinel lymph node biopsy', 'SLN mapping/biopsy'],
   ['sentinel lymph node mapping', 'SLN mapping/biopsy'],
   ['d&c', 'D&C'],
+  ['suction d&c', 'suction D&C'],
   ['d&e', 'D&E'],
   ['loop electrosurgical excision procedure', 'LEEP'],
   ['cold knife conization', 'CKC'],

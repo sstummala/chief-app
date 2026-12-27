@@ -17,11 +17,22 @@ const minutes = (t) => {
 const plain = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
 const room = (s) => plain(s).replace(/\b0+(?=\d)/g, '');
 
+// The app writes Epic's "HYSTERECTOMY, TOTAL" as "Total hysterectomy" (2026-12-27). Right means every word
+// Epic had and no other: only the order, the capitals, "of"/"and" and vulva/vulvar may differ. Written here on
+// its own, not taken from the app, so a word the app loses or adds is a fault. The order itself is in case-wording.test.ts.
+const SITE = { vulvar: 'vulva', vaginal: 'vagina', cervical: 'cervix', uterine: 'uterus', abdominal: 'abdomen', urethral: 'urethra', perineal: 'perineum', ovarian: 'ovary' };
+const bag = (s) => plain(s).split(' ').filter((w) => w && !['of', 'and', '&'].includes(w)).map((w) => SITE[w] ?? w).sort().join(' ');
+/** The operation on a line of an email: without its time, its attending and its initials and MRN. */
+export const caseOn = (line) => line.replace(/ \(was [^()]*\)$/, '').replace(/ — .*$/, '').replace(/^.*?\d{1,2}:\d{2}\s*[AP]M\s*/i, '');
+export const says = (line, c) => [caseOn(line), caseOn(line).replace(/ \([^()]*\)$/, '')].some((l) => bag(l) === bag(c.procedure));
+/** Still the way Epic shouts it. */
+export const shouted = (line) => /\b[A-Z]{6,}\b/.test(caseOn(line).replace(/\([^()]*\)$/, '')) || /ectomy, (total|laparoscopic|vaginal|abdominal|radical)(,|$| with| \()/i.test(caseOn(line));
+
 export const same = {
   room: (a, b) => room(a) === room(b),
   time: (a, b) => minutes(a) !== null && minutes(a) === minutes(b),
   surgeon: (a, b) => plain(a) === plain(b),
-  procedure: (a, b) => plain(a) === plain(b),
+  procedure: (a, b) => bag(a) === bag(b),
   initials: (a, b) => plain(a) === plain(b),
   mrn: (a, b) => String(a) === String(b),
 };
@@ -61,14 +72,15 @@ export function readEmail(lines, cases, roomFirst) {
   let right = 0;
   let used = 0;
   for (const c of want) {
-    const hits = ors.flatMap((o) => o.cases.filter((l) => minutes(l) === c.minutes && plain(l).includes(plain(c.procedure)) && roomOf(o.head) === room(c.room)).map((l) => ({ o, l })));
+    const hits = ors.flatMap((o) => o.cases.filter((l) => minutes(l) === c.minutes && says(l, c) && roomOf(o.head) === room(c.room)).map((l) => ({ o, l })));
     if (hits.length !== 1) { faults.push(`${c.time} ${c.room} ${c.procedure}: ${hits.length ? 'twice' : 'missing or wrong'}`); continue; }
     used++;
     // With two attendings in one room, the line itself has to say whose case it is.
     const inRoom = new Set(want.filter((x) => x.room === c.room).map((x) => x.surgeon));
-    const says = inRoom.size > 1 ? hits[0].l : `${hits[0].o.head} ${hits[0].l}`;
-    if (plain(says).includes(plain(c.surgeon))) right++; else faults.push(`${c.time} ${c.room}: attending ${c.surgeon} not named`);
+    const names = inRoom.size > 1 ? hits[0].l : `${hits[0].o.head} ${hits[0].l}`;
+    if (plain(names).includes(plain(c.surgeon))) right++; else faults.push(`${c.time} ${c.room}: attending ${c.surgeon} not named`);
   }
+  for (const l of ors.flatMap((o) => o.cases)) if (shouted(l)) faults.push(`not in normal wording: ${l}`);
   const extra = ors.reduce((n, o) => n + o.cases.length, 0) - used;
   if (extra > 0) faults.push(`${extra} line(s) that should not be there or are wrong`);
   const rooms = [...new Set(want.map((c) => c.room))];

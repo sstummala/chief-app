@@ -9,6 +9,7 @@
  * fairly, not an authoritative solver. Every cell stays hand-editable.
  */
 
+import { readableLine } from './case-wording';
 import { STORAGE_KEYS } from './storage-keys';
 import { loadVersioned, saveVersioned, isPlainObject } from './migration';
 
@@ -346,11 +347,16 @@ function weekKey(rotationName: string, weekMonday: string): string {
 }
 
 export function loadAllWeeks(): Record<string, WeekSchedule> {
-  return loadVersioned<Record<string, WeekSchedule>>(
+  const weeks = loadVersioned<Record<string, WeekSchedule>>(
     STORAGE_KEYS.SCHEDULE_WEEKS, {}, WEEKS_VERSION,
     { detectLegacy: (raw) => (isPlainObject(raw) ? (raw as unknown as Record<string, WeekSchedule>) : null) },
   );
+  return Object.fromEntries(Object.entries(weeks).map(([k, w]) => [k, inNormalWording(w)]));
 }
+/** Weeks saved while case names were still in Epic's capitals read like the ones saved now. */
+const inNormalWording = (w: WeekSchedule): WeekSchedule => (w?.dayPlans ? {
+  ...w, dayPlans: Object.fromEntries(Object.entries(w.dayPlans).map(([d, p]) => [d, Array.isArray(p?.or) ? { ...p, or: p.or.map((b) => (b.cases ? { ...b, cases: b.cases.map((l) => readableLine(l, attendingsOf(b))) } : b)) } : p])),
+} : w);
 
 export function loadWeekSchedule(rotationName: string, weekMonday: string): WeekSchedule {
   const all = loadAllWeeks();

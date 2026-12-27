@@ -52,7 +52,7 @@ async function main() {
   // ── what leaves the Mac ──
   const payload = pr.requestPayload(onc, TUE, days);
   const sent = JSON.stringify(payload);
-  for (const no of ['SECRET', '7654321', '5501', A, B, C]) assert.ok(!sent.includes(no), `never sent: ${no}`);
+  for (const no of ['SECRET', '7654321', '5501', A, B, C]) assert.ok(!sent.toUpperCase().includes(no.toUpperCase()), `never sent: ${no}`);
   for (const yes of ['Alder', 'Birch', 'Area E 4 (Zinnia)', 'Yarrow clinic']) assert.ok(sent.includes(yes), yes);
   const ref = (n: string) => payload.people.find((p) => p.name === n)!.id;
   const [a, b, c] = ['Alder', 'Birch', 'Cedar'].map(ref);
@@ -85,7 +85,7 @@ async function main() {
   assert.deepEqual(d1.after.plan.or[0].residentIds, [B, C]);
   assert.deepEqual(d1.after.plan.clinic[0].residentIds, [A]);
   assert.equal(d1.after.plan.services!.Onc.pagerId, A);
-  assert.deepEqual(d1.after.plan.or[0].cases, ['SECRETCASE TLH, BS'], 'cases untouched');
+  assert.deepEqual(d1.after.plan.or[0].cases, ['Secretcase TLH, BS'], 'cases untouched');
   assert.ok(d1.now.some((l) => /\(Zinnia\).*Birch, Cedar/.test(l)), d1.now.join('|'));
   assert.ok(!d1.now.some((l) => /^Rounds/.test(l)), 'both rounding: that line stays as it was');
   assert.ok(d1.was.some((l) => /\(Zinnia\).*Alder, Cedar/.test(l)));

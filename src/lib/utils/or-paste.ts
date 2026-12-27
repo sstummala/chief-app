@@ -17,6 +17,7 @@
  * from that line or the last room heading above it ("KFK OR 02", "Area E OR 5");
  * the surgeon from "Dr. X", a cell ending in MD/DO, or a "Surgeon: X" cell.
  */
+import { readableCase, readableLine, startsWithPrint } from './case-wording';
 import { VOCABULARY } from './gyn-words';
 import { sameName } from './master-schedule';
 import { attendingsOf, type AssignmentBlock } from './schedule-builder';
@@ -375,10 +376,12 @@ export const parseOrPaste = (text: string): PastedCase[] => readOrPaste(text).ca
 /** "KFK OR 2" and "KFK OR 02" are one room, and so are "OR 3" and "03". */
 const roomKey = (room: string | undefined) => (room ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/\b0+(?=\d)/g, '').replace(/^or (?=\d)/, '').trim();
 
-/** The case line as it is saved and printed: time and procedure, nothing else. */
+/** The case line as it is saved and printed: time and procedure in normal wording, nothing else. */
 export function caseLine(c: PastedCase): string {
-  return [c.time, c.procedure].filter(Boolean).join(' ');
+  return [c.time, readableCase(c.procedure)].filter(Boolean).join(' ');
 }
+/** A plan saved in Epic's capitals reads as one saved now, so the same case is found in it. */
+const worded = (or: AssignmentBlock[]): AssignmentBlock[] => or.map((b) => (b.cases ? { ...b, cases: b.cases.map((l) => readableLine(l, attendingsOf(b))) } : b));
 
 /** "1300 LEEP (Marsh)" → "1300 LEEP", for the attendings of that room. */
 function withoutAttending(line: string, attendings: string[]): string {
@@ -443,6 +446,7 @@ function oneBlockPerRoom<T extends AssignmentBlock & { cases: string[] }>(blocks
  * share names both, with each case saying whose it is.
  */
 export function addCases(or: AssignmentBlock[], cases: PastedCase[], replace = false): AssignmentBlock[] {
+  or = worded(or);
   const key = roomKey;
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const gone = new Set(replace ? casesNotIn(or, cases).map((g) => g.id) : []);
@@ -512,7 +516,7 @@ const SHORT: Record<string, RegExp> = {
 function alike(a: string, b: string): boolean {
   const flat = (s: string) => s.toLowerCase().replace(/(\.{2,}|…)/g, '').replace(/[^a-z0-9&]/g, '');
   const [x, y] = [flat(a), flat(b)];
-  if (!x || !y || x.startsWith(y) || y.startsWith(x)) return true;
+  if (!x || !y || x.startsWith(y) || y.startsWith(x) || startsWithPrint(a, b) || startsWithPrint(b, a)) return true;
   const fits = (short: string, long: string) => {
     const words = short.toLowerCase().replace(/ex lap/g, 'exlap').split(/[^a-z0-9&]+/).filter((w) => w.length > 1);
     const full = long.toLowerCase();
@@ -542,7 +546,7 @@ export function savedName(or: AssignmentBlock[], c: PastedCase): string | null {
   const start = flat(c.procedure);
   if (start.length < 4) return null;
   const names = new Set<string>();
-  for (const b of or) {
+  for (const b of worded(or)) {
     if (!b.room || roomKey(b.room) !== roomKey(c.room)) continue;
     const whose = attendingsOf(b);
     for (const l of b.cases ?? []) {
@@ -550,7 +554,7 @@ export function savedName(or: AssignmentBlock[], c: PastedCase): string | null {
       const line = withoutAttending(l.trim(), whose);
       if (minutesOf(line) !== minutesOf(caseLine(c)) || (by && c.surgeon && by.toLowerCase() !== c.surgeon.toLowerCase())) continue;
       const name = withoutTime(line);
-      if (!/(\.{2,}|…)\W*$/.test(name) && flat(name).startsWith(start) && flat(name) !== start) names.add(name);
+      if (!/(\.{2,}|…)\W*$/.test(name) && startsWithPrint(name, c.procedure) && flat(name) !== start) names.add(name);
     }
   }
   return names.size === 1 ? [...names][0] : null;
@@ -558,7 +562,7 @@ export function savedName(or: AssignmentBlock[], c: PastedCase): string | null {
 /** The OR she already gave a case that Epic lists without one: same time, operation and attending, in one room only. */
 export function savedRoom(or: AssignmentBlock[], c: PastedCase): string | null {
   if (/\d/.test(c.room) || !c.time) return null;
-  const rooms = new Set(or.filter((b) => /\d/.test(b.room ?? '') && (b.cases ?? []).some((l) => sameCase(l.trim(), attendingsOf(b), c, false))).map((b) => b.room!));
+  const rooms = new Set(worded(or).filter((b) => /\d/.test(b.room ?? '') && (b.cases ?? []).some((l) => sameCase(l.trim(), attendingsOf(b), c, false))).map((b) => b.room!));
   return rooms.size === 1 ? [...rooms][0] : null;
 }
 /** Cases as the day already has them: the full name of one Epic cut off, the OR of one listed without. */
@@ -566,7 +570,7 @@ export const withSavedNames = (or: AssignmentBlock[], found: PastedCase[]): Past
 
 /** The day's cases that are not in this list: canceled, moved to another time or room, or never on it. */
 export function casesNotIn(or: AssignmentBlock[], cases: PastedCase[]): { id: string; room: string; line: string }[] {
-  return or.flatMap((b) => (b.cases ?? []).map((line, i) => ({ id: `${b.id}|${i}`, room: b.room ?? b.label, line: line.trim(), b })))
+  return worded(or).flatMap((b) => (b.cases ?? []).map((line, i) => ({ id: `${b.id}|${i}`, room: b.room ?? b.label, line: line.trim(), b })))
     .filter(({ line, b }) => line && !cases.some((c) => (!b.room || roomKey(c.room) === roomKey(b.room)) && sameCase(line, attendingsOf(b), c, !!b.room && /\d/.test(c.room))))
     .map(({ id, room, line }) => ({ id, room, line }));
 }
@@ -607,9 +611,15 @@ export function saveOrPhi(store: OrPhiStore): void {
   else localStorage.setItem(STORAGE_KEYS.OR_PHI, JSON.stringify(store));
 }
 
+/** A day's tags by room and line, also the ones kept while names were still saved in Epic's capitals. */
+const wordedTags = (tags: Record<string, string> = {}): Record<string, string> => Object.fromEntries(Object.entries(tags).map(([k, v]) => {
+  const at = k.indexOf('|');
+  return [`${k.slice(0, at)}|${readableLine(k.slice(at + 1))}`, v];
+}));
+
 /** Remember these cases' initials and MRNs for the day and switch them on in its email. */
 export function tagCases(store: OrPhiStore, dateIso: string, cases: PastedCase[]): OrPhiStore {
-  const tags = { ...(store.tags[dateIso] ?? {}) };
+  const tags = wordedTags(store.tags[dateIso]);
   const seen = new Map<string, Set<string>>();
   const at = (c: PastedCase) => `${roomKey(c.room)}|${caseLine(c)}`;
   for (const c of cases) {
@@ -625,7 +635,7 @@ export function tagCases(store: OrPhiStore, dateIso: string, cases: PastedCase[]
 /** Cases added again without initials and MRN: the old ones may be another patient's, so they go. */
 export function untagCases(store: OrPhiStore, dateIso: string, cases: PastedCase[]): OrPhiStore {
   if (!store.tags[dateIso]) return store;
-  const tags = { ...store.tags[dateIso] };
+  const tags = wordedTags(store.tags[dateIso]);
   for (const c of cases) delete tags[`${roomKey(c.room)}|${caseLine(c)}`];
   return { ...store, tags: { ...store.tags, [dateIso]: tags } };
 }
@@ -633,14 +643,14 @@ export function untagCases(store: OrPhiStore, dateIso: string, cases: PastedCase
 /** Only the tags whose case is still in the day's plan: a canceled case's initials and MRN are not kept. */
 export function keepTagsFor(store: OrPhiStore, dateIso: string, or: AssignmentBlock[]): OrPhiStore {
   if (!store.tags[dateIso]) return store;
-  const there = new Set(or.flatMap((b) => (b.cases ?? []).map((l) => `${roomKey(b.room)}|${withoutAttending(l.trim(), attendingsOf(b))}`)));
-  return { ...store, tags: { ...store.tags, [dateIso]: Object.fromEntries(Object.entries(store.tags[dateIso]).filter(([k]) => there.has(k))) } };
+  const there = new Set(worded(or).flatMap((b) => (b.cases ?? []).map((l) => `${roomKey(b.room)}|${withoutAttending(l.trim(), attendingsOf(b))}`)));
+  return { ...store, tags: { ...store.tags, [dateIso]: Object.fromEntries(Object.entries(wordedTags(store.tags[dateIso])).filter(([k]) => there.has(k))) } };
 }
 
 /** Add "— JD 1234567" after each tagged case line, when that day is set to include them. */
 export function withPhi(email: string, dateIso: string, store: OrPhiStore): string {
   if (!store.include[dateIso]) return email;
-  const tags = store.tags[dateIso] ?? {};
+  const tags = wordedTags(store.tags[dateIso]);
   let room: string | null = null;
   return email.split('\n').map((l) => {
     const t = l.trim().replace(/^[-*•]\s*/, '');

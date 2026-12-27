@@ -14,6 +14,7 @@
  * All in the browser: no AI, no server call.
  */
 import { editDistance } from './master-schedule';
+import { inPrintedOrder, readableCase, sameWording } from './case-wording';
 import { APP_NAMES, LIST_NAMES, fieldOf, labelFor, usualField } from './case-labels';
 import { COMMON, VOCABULARY } from './gyn-words';
 import { scrubProcedure } from './or-paste';
@@ -37,7 +38,7 @@ export function usedNames(weeks: Pick<WeekSchedule, 'dayPlans'>[]): UsedName[] {
     const surgeons = attendingsOf(block);
     for (const line of block.cases ?? []) {
       const whose = surgeons.find((s) => line.trim().endsWith(`(${s})`)) ?? (surgeons.length === 1 ? surgeons[0] : undefined);
-      const name = line.replace(LEAD, '').replace(/\s*>.*$/, '').replace(whose ? ` (${whose})` : /$^/, '').trim();
+      const name = readableCase(line.replace(LEAD, '').replace(/\s*>.*$/, '').replace(whose ? ` (${whose})` : /$^/, '').trim());
       if (name.length < 3 || CUT.test(name) || name.includes('[?]') || scrubProcedure(name) !== name) continue;
       note(found, name, whose);
     }
@@ -58,7 +59,7 @@ export const loadUsedNames = (): UsedName[] => usedNames(Object.values(loadAllWe
 /** Her names plus the ones already right in the screenshots she is checking. */
 export function withThisWeek(used: UsedName[], cases: { procedure: string; surgeon: string }[]): UsedName[] {
   const found = new Map(used.map((u) => [plain(u.name), { ...u, by: { ...u.by } }]));
-  for (const c of cases) if (c.procedure.trim().length > 2) note(found, c.procedure.trim(), c.surgeon || undefined, true);
+  for (const c of cases) if (c.procedure.trim().length > 2) note(found, readableCase(c.procedure), c.surgeon || undefined, true);
   return [...found.values()];
 }
 
@@ -77,7 +78,7 @@ function meant(word: string, vocabulary: Set<string>, slip = 2): string[] {
 }
 
 /** Has she used exactly this name before? */
-export const usedBefore = (text: string, used: UsedName[]): boolean => used.some((u) => !u.now && plain(u.name) === plain(text));
+export const usedBefore = (text: string, used: UsedName[]): boolean => used.some((u) => !u.now && sameWording(u.name, text));
 
 const vocabularyOf = (used: UsedName[]) => new Set([...VOCABULARY, ...used.flatMap((u) => wordsIn(u.name))]);
 
@@ -105,7 +106,7 @@ export function endsMidWord(text: string): boolean {
   const t = text.trim();
   if (/,\s*[A-Z]$/.test(t)) return true;
   const word = t.match(/(?:^|[\s,-])([A-Za-z]{4,})$/)?.[1].toLowerCase();
-  if (!word || VOCABULARY.has(word) || VOCABULARY.has(word.replace(/s$/, '')) || /^(with|right|left|both|side|deep|cysto|tube|tubes|laparoscopy)$/.test(word)) return false;
+  if (!word || VOCABULARY.has(word) || VOCABULARY.has(word.replace(/s$/, '')) || /^(with|right|left|both|side|deep|cysto|cath|tube|tubes|laparoscopy)$/.test(word)) return false;
   // Sliced through a letter, the last one can be read as another.
   return [...VOCABULARY].some((v) => v.length > word.length && (v.startsWith(word) || v.startsWith(word.slice(0, -1))));
 }
@@ -271,13 +272,16 @@ export function suggestNames(text: string, surgeon: string, used: UsedName[], cu
   const out = new Map<string, NameSuggestion & { apart: number; rank: number; count: number }>();
   const offer = (name: string, why: string, rank: number, count: number, apart: number) => {
     if (joined(name)) return;
+    name = readableCase(name);
     const key = plain(name);
-    if (key && key !== plain(text) && !out.has(key)) out.set(key, { name, why, rank, count, apart });
+    if (key && !sameWording(name, text) && !out.has(key)) out.set(key, { name, why, rank, count, apart });
   };
   for (const u of used) {
     const his = u.by[whose] ?? 0;
     // Hardly anything readable: only what this attending usually does is worth offering.
-    const apart = fits(u.name, text, cut, his ? 1 : 4);
+    const inOrder = inPrintedOrder(u.name, text);
+    const ways = [u.name, inOrder].flatMap((n) => (n ? fits(n, text, cut, his ? 1 : 4) ?? [] : []));
+    const apart = ways.length ? Math.min(...ways) : null;
     if (apart === null) continue;
     if (his) offer(u.name, `${surgeon.trim()}, ${his === 1 ? 'once' : `${his} times`}${u.now ? ' here' : ''}`, 0, his, apart);
     else offer(u.name, u.now ? 'in these screenshots' : 'in your plans', 1, u.count, apart);

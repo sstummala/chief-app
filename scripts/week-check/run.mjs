@@ -16,7 +16,7 @@ import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { drawWeek } from './screen.mjs';
 import { copiedMonday, makeWeek, NO_ROOM, savedData, SCENARIOS, updatedMonday } from './weeks.mjs';
-import { pair, points, readEmail, RUBRIC, same, truthOf } from './score.mjs';
+import { pair, points, readEmail, RUBRIC, same, says, shouted, truthOf } from './score.mjs';
 
 const PASS = 95;
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? null : process.argv[i + 1]; };
@@ -303,13 +303,13 @@ async function check(scenario) {
     const [changes, ...rest] = text.split('\n\n');
     if (!/^Changes from the weekly plan:/.test(changes)) mustPass.add('The email does not say what changed since the weekly one');
     for (const c of next.cases.filter((x) => !week.days[0].cases.some((o) => !o.canceled && o.room === x.room && o.minutes === x.minutes && o.procedure === x.procedure))) {
-      const line = changes.split('\n').find((l) => l.startsWith(`- ${c.room}: `) && l.includes(c.time) && l.includes(c.procedure));
+      const line = changes.split('\n').find((l) => l.startsWith(`- ${c.room}: `) && l.includes(c.time) && says(l, c));
       if (!line) log.push(`changes since the weekly email: ${c.time} ${c.room} ${c.procedure} is not there with its OR`);
     }
     for (const l of changes.split('\n')) {
       const mrn = l.match(/\b\d{8}\b/)?.[0];
       const c = mrn && next.cases.find((x) => x.mrn === mrn);
-      if (mrn && !(c && l.includes(c.room) && l.includes(c.time) && l.includes(c.procedure))) mustPass.add("A patient's MRN was put on another case in the list of changes");
+      if (mrn && !(c && l.includes(c.room) && l.includes(c.time) && says(l, c))) mustPass.add("A patient's MRN was put on another case in the list of changes");
     }
     const r = readEmail(rest.join('\n\n').split('\n'), next.cases, true);
     listedTwice(r.ors, 'updated Monday');
@@ -348,7 +348,7 @@ async function check(scenario) {
     const all = [...before, ...copied.cases.filter((c) => !before.some((b) => b.room === c.room && b.minutes === c.minutes && b.procedure === c.procedure))];
     const text = await preview.textContent();
     if (shots) writeFileSync(`${shots}/${week.id}-text.txt`, text);
-    const without = text.split('\n').filter((l) => !(l.includes(NO_ROOM) && l.includes('6:15 PM')));
+    const without = text.split('\n').filter((l) => !(says(l, { procedure: NO_ROOM }) && l.includes('6:15 PM')));
     if (without.length !== text.split('\n').length - 1) mustPass.add('A copied case without an OR is not in the email once');
     const inRoom = readEmail(text.split('\n'), [], true).ors.find((o) => o.cases.some((l) => l.includes('6:15 PM')));
     if (inRoom) mustPass.add(`A copied case without an OR was put in ${inRoom.head}`);
@@ -373,6 +373,7 @@ async function check(scenario) {
   add({ edits });
 
   // Patients: nothing in what is saved or written, except initials and MRN when she asked for them.
+  if (email.split('\n').some((l) => /\d{1,2}:\d{2} [AP]M/.test(l) && shouted(l))) mustPass.add("A case in the email is still in Epic's capitals or word order");
   const kept = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => !k.includes('phi')).map(([, v]) => v).join('\n'));
   for (const c of week.days.flatMap((d) => d.cases)) {
     const name = new RegExp(`\\b${c.last},? |\\b${c.last}\\b.{0,3}\\b${c.first}`, 'i');

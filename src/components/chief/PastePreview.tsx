@@ -8,7 +8,7 @@ import { mondayOfIso } from '@/lib/utils/chief-emails';
 import { nextWorkday, type ScheduleResident } from '@/lib/utils/schedule-builder';
 import type { MasterSchedule } from '@/lib/utils/master-schedule';
 import { AlreadyThere, PasteLeftOut, PastedCases, OrImagesReview, usePickedNames } from '@/components/chief/OrImageReview';
-import { caseLine, type PastedCase, savedName } from '@/lib/utils/or-paste';
+import { type PastedCase, savedName } from '@/lib/utils/or-paste';
 import {
   applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, leftOver, readPaste, savedOr, type Paste,
 } from '@/lib/utils/paste-box';

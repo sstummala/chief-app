@@ -40,9 +40,9 @@ const used: UsedName[] = [
 const sac = suggestNames('SACR…', 'Quill', used, true)[0];
 assert.match(sac.why, /, Quill mostly does urogynecology$/);
 const uro = suggestNames('LAPAROSCOPIC S…', 'Quill', used, true);
-assert.equal(uro[0].name, 'LAPAROSCOPIC SACROCOLPOPEXY');
-assert.ok(uro.some((s) => s.name === 'LAPAROSCOPIC SALPINGECTOMY' && s.why === 'in your case conference app'), 'the others are still offered');
-assert.notEqual(suggestNames('LAPAROSCOPIC S…', 'Marsh', used, true)[0].name, 'LAPAROSCOPIC SACROCOLPOPEXY');
+assert.equal(uro[0].name, 'Laparoscopic sacrocolpopexy');
+assert.ok(uro.some((s) => s.name === 'Laparoscopic salpingectomy' && s.why === 'in your case conference app'), 'the others are still offered');
+assert.notEqual(suggestNames('LAPAROSCOPIC S…', 'Marsh', used, true)[0].name, 'Laparoscopic sacrocolpopexy');
 // Shorthand, cut off.
 assert.deepEqual(suggestNames('RA-TLH, B…', '', [], true).slice(0, 2).map((s) => s.name), ['RA-TLH, BS', 'RA-TLH, BSO']);
 // The label goes with the suggestion.
