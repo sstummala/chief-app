@@ -22,6 +22,7 @@
  */
 
 import { endsMidWord } from './case-names';
+import { readableLine } from './case-wording';
 import { minutesOf } from './or-paste';
 import {
   attendingsOf, loadWeekSchedule, mondayOf, previousWorkdays, unavailableResidentIdsOn, emptyDayPlan, orName, personTag,
@@ -416,6 +417,8 @@ export function checkDay(
   }
   if (config.overnight && !plan.overnightId) checks.push({ level: 'warn', text: 'No R3/R4 on overnight onc PRN.' });
 
+  // Lines as the email prints them, so a warning names a case the way she sees it.
+  plan = { ...plan, or: plan.or.map((b) => (b.cases ? { ...b, cases: b.cases.map((c) => readableLine(c, attendingsOf(b))) } : b)) };
   for (const block of plan.or) {
     const team = people(block.residentIds);
     const name = block.label || block.room ? orName(block) : 'An OR';
@@ -530,7 +533,7 @@ export function checkWeek(
 ): { dateIso: string; checks: PlanCheck[] }[] {
   const planned = days.filter((d) => !isEmptyPlan(d.plan));
   // One screenshot put on two days: the same case list twice in a week is never right.
-  const listOf = (p: DayPlan) => p.or.flatMap((b) => (b.cases ?? []).filter((c) => c.trim()).map((c) => `${b.room ?? ''}|${c.trim()}`)).sort();
+  const listOf = (p: DayPlan) => p.or.flatMap((b) => (b.cases ?? []).filter((c) => c.trim()).map((c) => `${b.room ?? ''}|${readableLine(c.trim(), attendingsOf(b))}`)).sort();
   return planned.map(({ dateIso, plan, postCallIds }, i) => {
     const checks = checkDay(plan, config, dateIso, residents, unavailability, postCallIds);
     const mine = listOf(plan);
@@ -556,7 +559,7 @@ function pagerLine(s: ServiceDay, byId: Map<string, ScheduleResident>): string {
 function orBlockLines(b: AssignmentBlock, byId: Map<string, ScheduleResident>, indent: string): string[] {
   const who = names(b.residentIds, byId) || 'Unassigned';
   const out = [`${indent}${orName(b)}: ${who}${b.note ? ` (${b.note})` : ''}`];
-  for (const c of b.cases ?? []) if (c.trim()) out.push(`${indent}  ${c.trim()}`);
+  for (const c of b.cases ?? []) if (c.trim()) out.push(`${indent}  ${readableLine(c.trim(), attendingsOf(b))}`);
   return out;
 }
 
@@ -807,7 +810,7 @@ export function formatWeekEmail(
     lines.push(`- OR Coverage${plan.or.length ? '' : ': None'}`);
     for (const b of plan.or) {
       lines.push(`   - ${orName(b)}: ${names(b.residentIds, byId) || 'Unassigned'}${b.note ? ` (${b.note})` : ''}`);
-      for (const c of b.cases ?? []) if (c.trim()) lines.push(`      - ${c.trim()}`);
+      for (const c of b.cases ?? []) if (c.trim()) lines.push(`      - ${readableLine(c.trim(), attendingsOf(b))}`);
     }
     for (const b of plan.clinic) lines.push(`- ${b.label}${/\bclinic\b/i.test(b.label) ? '' : ' clinic'}: ${names(b.residentIds, byId) || 'No resident/student'}${b.note ? ` (${b.note})` : ''}`);
     if (plan.overnightId && byId.has(plan.overnightId)) lines.push(`- Overnight onc PRN: ${byId.get(plan.overnightId)!.name}`);

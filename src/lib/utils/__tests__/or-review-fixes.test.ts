@@ -1,10 +1,15 @@
 // What the second independent review found (2026-12-26). Made-up patients, MRNs and surgeons only.
 import assert from 'node:assert/strict';
 import { addCases, casesNotIn, savedRoom, initialsOf, readOrPaste, scrubKnown, scrubProcedure, savedName, tagCases, withSavedNames, withPhi } from '../or-paste';
-import { endsMidWord, looksMisread, suggestNames } from '../case-names';
+import { endsMidWord, looksMisread, suggestNames as suggested } from '../case-names';
+import { readableCase } from '../case-wording';
 import { COMMON } from '../gyn-words';
 import { basicCase, changedLines, checkDay, formatNightEmail, freePagers, removedLines, suggestDay, restPostCall, spreadResidents, whatChanged } from '../nightly-plan';
 import { emptyDayPlan, type AssignmentBlock, type ScheduleResident } from '../schedule-builder';
+
+/** Names are offered in normal wording; these checks are about which ones, so both sides are put in capitals. */
+const caps = (name: string) => readableCase(name).toUpperCase();
+const suggestNames = (...a: Parameters<typeof suggested>) => suggested(...a).map((n) => ({ ...n, name: n.name.toUpperCase() }));
 
 // Initials: a dot inside a surname is not the comma.
 assert.deepEqual(initialsOf('St. Claire, Mary'), { value: 'MS', sure: true });
@@ -40,7 +45,7 @@ const block = (cases: string[]): AssignmentBlock => ({ id: 'b1', label: 'Quill',
 const now = [{ room: 'KFK OR 02', time: '7:30 AM', procedure: 'VULVECTOMY', surgeon: 'Quill' }];
 assert.equal(casesNotIn([block(['7:30 AM HYSTEROSCOPY'])], now).length, 1);
 const kept = addCases([block(['7:30 AM HYSTEROSCOPY'])], now)[0].cases!;
-assert.ok(kept.some((l) => /HYSTEROSCOPY/.test(l)) && kept.some((l) => /VULVECTOMY/.test(l)), kept.join('|'));
+assert.ok(kept.some((l) => /hysteroscopy/i.test(l)) && kept.some((l) => /vulvectomy/i.test(l)), kept.join('|'));
 assert.ok(!addCases([block(['7:30 AM HYSTEROSCOPY'])], now, true)[0].cases!.some((l) => /HYSTEROSCOPY/.test(l)));
 // Shorthand from a weekly email is the same case.
 const full = [{ room: 'KFK OR 02', time: '0730', procedure: 'TOTAL LAPAROSCOPIC HYSTERECTOMY', surgeon: 'Quill' }];
@@ -106,11 +111,11 @@ assert.equal(scrubProcedure('REPAIR, WOUND DEHISCENCE, ABDOMEN'), 'REPAIR, WOUND
 const hsu: AssignmentBlock = { id: 'h', label: 'Hsu OR', room: 'KFK OR 04', residentIds: ['r2'], cases: [] };
 const shared = [{ room: 'KFK OR 04', time: '7:30 AM', procedure: 'HYSTERECTOMY, VAGINAL', surgeon: 'Ortega' }, { room: 'KFK OR 04', time: '12:30 PM', procedure: 'LEEP', surgeon: 'Hsu' }];
 const once = addCases([hsu], shared);
-assert.deepEqual(once.map((b) => [b.label, b.cases, b.residentIds]), [['Ortega / Hsu OR', ['7:30 AM HYSTERECTOMY, VAGINAL (Ortega)', '12:30 PM LEEP (Hsu)'], ['r2']]]);
+assert.deepEqual(once.map((b) => [b.label, b.cases, b.residentIds]), [['Ortega / Hsu OR', ['7:30 AM Vaginal hysterectomy (Ortega)', '12:30 PM LEEP (Hsu)'], ['r2']]]);
 assert.deepEqual(addCases(once, shared), once, 'the same list again changes nothing');
 // A day saved with the room split before comes back together.
 const halves: AssignmentBlock[] = [{ ...hsu, cases: ['12:30 PM LEEP'] }, { id: 'o', label: 'Ortega OR', room: 'KFK OR 4', residentIds: ['r4'], cases: ['7:30 AM HYSTERECTOMY, VAGINAL'] }];
-assert.deepEqual(addCases(halves, shared).map((b) => [b.residentIds, b.cases]), [[['r2', 'r4'], ['7:30 AM HYSTERECTOMY, VAGINAL (Ortega)', '12:30 PM LEEP (Hsu)']]]);
+assert.deepEqual(addCases(halves, shared).map((b) => [b.residentIds, b.cases]), [[['r2', 'r4'], ['7:30 AM Vaginal hysterectomy (Ortega)', '12:30 PM LEEP (Hsu)']]]);
 // The attending who moves here brings the team; the block of whoever is elsewhere today goes there.
 const moved = addCases([hsu, { id: 'o', label: 'Ortega OR', room: 'KFK OR 01', residentIds: ['r4'], cases: [] }], [shared[0], { ...shared[1], room: 'KFK OR 07' }]);
 assert.deepEqual(moved.map((b) => [b.room, b.label, b.residentIds]), [['KFK OR 04', 'Ortega OR', ['r4']], ['KFK OR 07', 'Hsu OR', ['r2']]]);
@@ -155,11 +160,11 @@ assert.ok(checkDay({ ...emptyDayPlan(), or: halves }, gyn, '2027-01-12', people,
 
 // A cut end is matched letter for letter.
 assert.ok(!offered('HYSTEROSCOPY, WITH D…').some((n) => /MYOMECTOMY|POLYPECTOMY/.test(n)));
-assert.ok(offered('VULVECTOMY, MODIFIED RAD…').includes('VULVECTOMY, MODIFIED RADICAL'));
+assert.ok(offered('VULVECTOMY, MODIFIED RAD…').includes(caps('VULVECTOMY, MODIFIED RADICAL')));
 assert.ok(offered('LYSIS OF ADH…')[0].startsWith('LYSIS OF ADHESIONS'));
 
 // ── Fifth review ──
-assert.ok(offered('HYSTEROSCOPY, D&…').includes('HYSTEROSCOPY, D&C, POLYPECTOMY'));
+assert.ok(offered('HYSTEROSCOPY, D&…').includes(caps('HYSTEROSCOPY, D&C, POLYPECTOMY')));
 assert.ok(offered('LAPAROSCOPIC BIL…').some((n) => n === 'LAPAROSCOPIC BILATERAL SALPINGECTOMY'));
 assert.equal(offered('DIAGNOSTIC LAPAR…')[0], 'DIAGNOSTIC LAPAROSCOPY');
 // The same case with another attending is that case: it changes hands, and the email says so.
@@ -214,18 +219,18 @@ assert.ok(offered('VAGINAL HYSTERECTOMY WITH UTEROS…').some((n) => /SUSPENSION
 // An updated list that cuts a name off keeps the full one already on the day, and never guesses between two.
 const fullDay: AssignmentBlock = { id: 'p', label: 'Quill OR', room: 'KFK OR 04', residentIds: ['r4'], cases: ['7:30 AM PORT PLACEMENT, INTRAPERITONEAL', '9:30 AM D&C'] };
 const cutOne = { room: 'KFK OR 4', time: '07:30', procedure: 'PORT PLA…', surgeon: 'Quill' };
-assert.equal(savedName([fullDay], cutOne), 'PORT PLACEMENT, INTRAPERITONEAL');
+assert.equal(savedName([fullDay], cutOne), 'Port placement, intraperitoneal');
 assert.equal(savedName([fullDay], { ...cutOne, surgeon: 'Okafor' }), null);
 assert.equal(savedName([fullDay], { ...cutOne, time: '9:30 AM' }), null);
 assert.equal(savedName([fullDay], { ...cutOne, procedure: 'PORT PLACEMENT' }), null, 'only a name that is cut off');
-assert.deepEqual(addCases([fullDay], withSavedNames([fullDay], [cutOne, { ...cutOne, time: '9:30 AM', procedure: 'D&C' }])).map((b) => b.cases), [['07:30 PORT PLACEMENT, INTRAPERITONEAL', '9:30 AM D&C']]);
+assert.deepEqual(addCases([fullDay], withSavedNames([fullDay], [cutOne, { ...cutOne, time: '9:30 AM', procedure: 'D&C' }])).map((b) => b.cases), [['07:30 Port placement, intraperitoneal', '9:30 AM D&C']]);
 // One case, its time written two ways, has not changed.
 assert.deepEqual([changedLines, removedLines].map((f) => f(mail([fullDay]), mail([{ ...fullDay, cases: ['07:30 PORT PLACEMENT, INTRAPERITONEAL', '0930 D&C'] }]))), [[], []]);
 // The radical hysterectomy before the vulvectomy, when one senior is there.
 const rad = { ...emptyDayPlan(), or: [{ ...pair, id: 'v', room: 'HCH OR 1', residentIds: [], cases: ['7:30 AM VULVECTOMY, RADICAL'] }, { ...pair, id: 'h', room: 'HCH OR 2', residentIds: [], cases: ['7:30 AM HYSTERECTOMY, RADICAL, WITH NODES'] }] };
 assert.deepEqual(suggestDay(rad, { services: ['GynOnc'], pagers: [] } as never, '2027-01-12', [person('r4', 4)], {}, new Map()).plan.or.map((b) => b.residentIds.length), [0, 1]);
-assert.equal(offered('SACROCOLPOPEXY ROBOTIC WITH MIDURETHRAL…')[0], 'SACROCOLPOPEXY, ROBOTIC, WITH MIDURETHRAL SLING');
-assert.ok(offered('LAPAROSCOPY, SUR…').includes('LAPAROSCOPY, SURGICAL'));
+assert.equal(offered('SACROCOLPOPEXY ROBOTIC WITH MIDURETHRAL…')[0], caps('SACROCOLPOPEXY, ROBOTIC, WITH MIDURETHRAL SLING'));
+assert.ok(offered('LAPAROSCOPY, SUR…').includes(caps('LAPAROSCOPY, SURGICAL')));
 assert.ok(!offered('MYOMECTOMY ABDO…').some((n) => /ABDOMEN/.test(n)));
 
 // ── Ninth review ──
@@ -249,8 +254,8 @@ const benignDay = { ...emptyDayPlan(), or: [{ ...pair, id: 'a', room: 'KFK OR 1'
 assert.deepEqual(spreadResidents(benignDay, { services: ['Benign Gyn'] }, [person('r1', 1), person('r2', 2)]).or.map((b) => b.residentIds), [['r2'], ['r1']]);
 // Sliced through a letter, with no "…": the last letter counts for little. With "…" it still counts.
 const his = [{ name: 'LAPAROSCOPY, EXCISION OF ENDOMETRIOSIS, POSSIBLE URETEROLYSIS', by: { mbeki: 1 }, count: 1 }];
-assert.equal(suggestNames('LAPAROSCOPY, EXCISION OF ENDOMETRIOSIS, PC', 'Mbeki', his, true)[0]?.name, his[0].name);
-assert.ok(suggestNames('MYOMECTOMY, ROBOTIC ASSISTED, LAPAROSCOF', '', [], true).some((s) => /LAPAROSCOPIC$/.test(s.name)));
+assert.equal(suggestNames('LAPAROSCOPY, EXCISION OF ENDOMETRIOSIS, PC', 'Mbeki', his, true)[0]?.name, caps(his[0].name));
+assert.ok(suggestNames('MYOMECTOMY, ROBOTIC ASSISTED, LAPAROSCOF', '', [], true).some((s) => s.name === caps('MYOMECTOMY, ROBOTIC ASSISTED, LAPAROSCOPIC')));
 // A copied row whose time is still "TBD" keeps its OR and its operation.
 const tbd = readOrPaste(['Time\tStatus\tPatient\tMRN\tProcedure\tProvider', '7:30 AM\tScheduled\nKFK OR 01\tDoe, Ann\n40 y.o. / F\t1234567\tLEEP, CERVIX\tQuill, Ana, MD', 'TBD\tScheduled\nKFK OR 11\tRoe, Bea\n51 y.o. / F\t7654321\tCONE BIOPSY, CERVIX\tHsu, Lee, MD'].join('\n'));
 assert.deepEqual(tbd.cases.map((c) => [c.room, c.procedure, c.time]), [['KFK OR 01', 'LEEP, CERVIX', '7:30 AM'], ['KFK OR 11', 'CONE BIOPSY, CERVIX', undefined]]);
@@ -271,21 +276,21 @@ for (const who of ['Garza-Lopez, Sun-Hee', 'Doe, Anne-Marie', 'Doe, Jean-Luc', '
 assert.equal(scrubProcedure('Garza-Lopez, Sun-Hee LEEP'), 'LEEP');
 // Names: I and l look alike, two letters after "OF", and no filler.
 assert.equal(suggestNames('LAPAROSCOPIC Bl…', 'Hsu', [{ name: 'LAPAROSCOPIC BILATERAL SALPINGECTOMY', by: {}, count: 1 }], true)[0]?.name, 'LAPAROSCOPIC BILATERAL SALPINGECTOMY');
-assert.ok(offered('COLD KNIFE CONIZATION OF CE').includes('COLD KNIFE CONIZATION OF CERVIX'));
-assert.ok(offered('ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HY').includes('ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY'));
-assert.ok(offered('OPERATIVE HYSTEROSCOPY WITH PC').includes('OPERATIVE HYSTEROSCOPY WITH POLYPECTOMY'));
+assert.ok(offered('COLD KNIFE CONIZATION OF CE').includes(caps('COLD KNIFE CONIZATION OF CERVIX')));
+assert.ok(offered('ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HY').includes(caps('ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY')));
+assert.ok(offered('OPERATIVE HYSTEROSCOPY WITH PC').includes(caps('OPERATIVE HYSTEROSCOPY WITH POLYPECTOMY')));
 for (const [text, not] of [['TOTAL LAPARO…', /LAPAROSCOPY|LAPAROTOMY/], ['RADICAL HYSTERECTOMY WITH PELVIC LYM…', /LYMPH$/], ['WIDE LOCAL EXC…', /EXCISIONAL/]] as const) assert.ok(offered(text).length && !offered(text).some((n) => not.test(n)), `${text} ${offered(text).join(' | ')}`);
 // An R1 alone on a robotic case: said plainly.
 assert.ok(checkDay({ ...emptyDayPlan(), or: [{ ...one('KFK OR 1', ['7:30 AM ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY']), residentIds: ['r1'] }] }, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [person('r1', 1)], {}).some((c) => c.level === 'warn' && /only as bedside assist/.test(c.text)));
 
 // ── Eleventh review ──
-assert.equal(suggestNames('EXCISION, ENDOMETFE', 'Hsu', [{ name: 'EXCISION, ENDOMETRIOSIS, LAPAROSCOPIC', by: { hsu: 1 }, count: 1 }], true)[0]?.name, 'EXCISION, ENDOMETRIOSIS, LAPAROSCOPIC');
+assert.equal(suggestNames('EXCISION, ENDOMETFE', 'Hsu', [{ name: 'EXCISION, ENDOMETRIOSIS, LAPAROSCOPIC', by: { hsu: 1 }, count: 1 }], true)[0]?.name, caps('EXCISION, ENDOMETRIOSIS, LAPAROSCOPIC'));
 // Pasted again without its OR: the case she already placed, not a new one.
 const placed = [one('KFK OR 11', ['5:20 PM CERCLAGE'])];
 const again = { room: 'OR', time: '5:20 PM', procedure: 'CERCLAGE', surgeon: 'Quill' };
 assert.equal(savedRoom(placed, again), 'KFK OR 11');
 assert.equal(savedRoom(placed, { ...again, surgeon: 'Hsu' }), null);
-assert.deepEqual(addCases(placed, withSavedNames(placed, [again])).map((b) => [b.room, b.cases]), [['KFK OR 11', ['5:20 PM CERCLAGE']]]);
+assert.deepEqual(addCases(placed, withSavedNames(placed, [again])).map((b) => [b.room, b.cases]), [['KFK OR 11', ['5:20 PM Cerclage']]]);
 // The R2 takes the prolapse repair, the R1 the Bartholin and IUD room.
 const prolapse = { ...emptyDayPlan(), or: [{ ...pair, id: 'a', room: 'KFK OR 1', residentIds: ['r1'], cases: ['7:30 AM COLPORRHAPHY, ANTERIOR AND POSTERIOR'] }, { ...pair, id: 'b', room: 'KFK OR 2', residentIds: ['r2'], cases: ['7:30 AM LABIAPLASTY', '9:00 AM IUD REMOVAL', '10:00 AM MARSUPIALIZATION, BARTHOLIN CYST'] }] };
 assert.deepEqual(spreadResidents(prolapse, { services: ['Benign Gyn'] }, [person('r1', 1), person('r2', 2)]).or.map((b) => b.residentIds), [['r2'], ['r1']]);
@@ -305,7 +310,7 @@ assert.ok(suggestNames('MARSUPIALIZATION O…', '', [], true).length);
 const inFront = readOrPaste('10:05 AM Not Yet Arrived KFK OR 14 Doe, Jane L 67 y.o. / F 33445566 latex allergy COLPOCLEISIS, LE FORT Quill, Anna, MD\n11:05 AM Not Yet Arrived KFK OR 14 Roe, Mary 57 y.o. / F 33445577 COLPOCLEISIS, LE FORT Quill, Anna, MD').cases;
 assert.deepEqual(inFront.map((c) => [c.procedure, !!c.unsure?.length]), [['latex allergy COLPOCLEISIS, LE FORT', true], ['COLPOCLEISIS, LE FORT', false]]);
 assert.equal(looksMisread('REPAIR, FISTULA, VAGINALAPPROACH', []), true);
-assert.ok(suggestNames('LAPAROSCORP…', '', [{ name: 'LAPAROSCOPY, WITH OVARIAN CYSTECTOMY', by: {}, count: 1 }], true).some((n) => n.name === 'LAPAROSCOPY, WITH OVARIAN CYSTECTOMY'));
+assert.ok(suggestNames('LAPAROSCORP…', '', [{ name: 'LAPAROSCOPY, WITH OVARIAN CYSTECTOMY', by: {}, count: 1 }], true).some((n) => n.name === caps('LAPAROSCOPY, WITH OVARIAN CYSTECTOMY')));
 
 // ── Fourteenth review ── A status in front of the OR is no part of it, however Epic writes it.
 for (const status of ['Pre-Op', 'PRE-OP', 'In OR', 'Setup', 'Case Finish', 'Post-Op']) {
@@ -322,9 +327,9 @@ assert.deepEqual(readOrPaste('7:30 AM\tScheduled Area E OR 4\tDoe, Jane\t6123456
 // What usually comes next, when the name was cut after its first operation.
 {
   const names = (t: string) => suggestNames(t, '', [], true).map((n) => n.name);
-  assert.ok(names('HYSTEROSCOPY, DIL…').includes('HYSTEROSCOPY, DILATION AND CURETTAGE'));
-  assert.ok(names('EXAM UNDER ANESTHESIA, IUD R…').includes('EXAM UNDER ANESTHESIA, IUD REMOVAL'));
-  assert.ok(names('Diagnostic laparoscopy, …').includes('Diagnostic laparoscopy, ovarian cystectomy'));
+  assert.ok(names('HYSTEROSCOPY, DIL…').includes(caps('HYSTEROSCOPY, DILATION AND CURETTAGE')));
+  assert.ok(names('EXAM UNDER ANESTHESIA, IUD R…').includes(caps('EXAM UNDER ANESTHESIA, IUD REMOVAL')));
+  assert.ok(names('Diagnostic laparoscopy, …').includes(caps('DIAGNOSTIC LAPAROSCOPY, OVARIAN CYSTECTOMY')));
   assert.ok(!names('TOTAL VAGINAL HYS…').some((n) => /HYSTEROSCOPY/.test(n)));
   assert.ok(!names('RIGHT OVARIAN CYST…').some((n) => /CYSTOSCOPY/.test(n)));
 }
@@ -379,10 +384,10 @@ for (const note of ['+ Uro co-surgeon', 'Co-surgeon Dr. Wells', 'GU cosurgeon'])
   const c = readOrPaste(`7:30 AM Scheduled HCH OR 09 Doe, Jane 40 y.o. / F 40308346 ${note} CERVICAL CERCLAGE, MCDONALD Quill, Anna, MD HCH GYN ONCOLOGY`).cases[0];
   assert.deepEqual([c.procedure, c.surgeon, !!c.unsure], ['CERVICAL CERCLAGE, MCDONALD', 'Quill', true], note);
 }
-for (const [text, name] of [['ROBOTIC SACROCOLPOPEXY, SUPRA…', 'ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY'], ['LYMPHADENECTOMY, PELVIC ANL', 'LYMPHADENECTOMY, PELVIC AND PARA-AORTIC'], ['VAGINAL HYSTERECTOMY, UTER', 'VAGINAL HYSTERECTOMY, UTEROSACRAL LIGAMENT SUSPENSION'], ['DIAGNOSTIC LAPAROSCOPY, POSS…', 'DIAGNOSTIC LAPAROSCOPY, POSSIBLE LAPAROTOMY']]) assert.equal(suggestNames(text, '', [], true)[0]?.name, name);
+for (const [text, name] of [['ROBOTIC SACROCOLPOPEXY, SUPRA…', 'ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY'], ['LYMPHADENECTOMY, PELVIC ANL', 'LYMPHADENECTOMY, PELVIC AND PARA-AORTIC'], ['VAGINAL HYSTERECTOMY, UTER', 'VAGINAL HYSTERECTOMY, UTEROSACRAL LIGAMENT SUSPENSION'], ['DIAGNOSTIC LAPAROSCOPY, POSS…', 'DIAGNOSTIC LAPAROSCOPY, POSSIBLE LAPAROTOMY']]) assert.equal(suggestNames(text, '', [], true)[0]?.name, caps(name));
 
 // ── Nineteenth review ──
-for (const [text, name] of [['INSERTION, TAN…', 'INSERTION, TANDEM AND OVOID'], ['VULVECTOMY, P…', 'VULVECTOMY, PARTIAL'], ['LASER ABLATIO…', 'LASER ABLATION, VULVA'], ['WOUND EXPLO…', 'WOUND EXPLORATION']]) assert.ok(suggestNames(text, '', [], true).some((n) => n.name === name), text);
+for (const [text, name] of [['INSERTION, TAN…', 'INSERTION, TANDEM AND OVOID'], ['VULVECTOMY, P…', 'VULVECTOMY, PARTIAL'], ['LASER ABLATIO…', 'LASER ABLATION, VULVA'], ['WOUND EXPLO…', 'WOUND EXPLORATION']]) assert.ok(suggestNames(text, '', [], true).some((n) => n.name === caps(name)), text);
 assert.ok(!suggestNames('WOUND EXPLO…', '', [], true).some((n) => /EXPLORATORY$/.test(n.name)));
 const cysto = { ...emptyDayPlan(), or: [one('KFK OR 1', ['7:30 AM TVH, BS, USLS, CYSTO'], 'Quill OR')] };
 assert.ok(!checkDay(cysto, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [], {}).some((c) => /cut off/.test(c.text)));

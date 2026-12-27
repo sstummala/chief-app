@@ -28,7 +28,7 @@ import { conferenceNote, lastPlannedDay, notInOn, postCallOn, withWeekChanges } 
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
-import { caseLine, casesNotIn, savedName, withSavedNames, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
+import { casesNotIn, savedName, withSavedNames, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
 import { AlreadyThere, PasteLeftOut, PastedCases, ChooseScreenshots, DropHint, OrImagesReview, usePickedNames, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];

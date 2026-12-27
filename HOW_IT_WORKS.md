@@ -49,6 +49,12 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Surgeries in normal wording (2026-12-27, her ask):** Epic's "HYSTERECTOMY, TOTAL, LAPAROSCOPIC, WITH BILATERAL SALPINGECTOMY" now reads "Total laparoscopic hysterectomy with bilateral salpingectomy", in the emails, the plan, the lists before adding, and the suggested names.
+  - *No word is lost.* Every word and side is kept, and only "of" and "and" can be added ("EXCISION, LESION, VULVA" becomes "Excision of vulvar lesion"). D&C, LEEP, BSO, IUD and names such as Mirena keep their capitals.
+  - *When the order would be a guess, it stays.* In "SALPINGECTOMY, BILATERAL, OOPHORECTOMY" it isn't clear what "bilateral" goes with, so only the capitals change. The same goes for a name that is cut off.
+  - *While checking a screenshot,* a name still open to check keeps Epic's own words, so it can be compared with the picture above it. Once settled, it reads normally.
+  - *Plans already saved in capitals* read normally too. Adding the same list again changes nothing, and initials and MRN stay with their case.
+  - *What she types stays hers.* "TLH, BS, cysto" is left alone. A line typed all in capitals is put in normal capitals in the email.
 - **Clear ORs, suggested case names, and a check of the whole week (2026-12-26, her ask):**
   - *The OR comes first everywhere.* When she checks screenshots, the cases sit under a heading for each OR with its attending. In every email the line starts with the room: "HCH OR 07 (Quill): Elm, Cedar". The week at the top of Nightly email lists each room, its attending and who is in it.
   - *Cut-off case names come with suggestions.* When Epic cuts a name off, or a word was misread, the app offers up to five full names to tap. Names from her own saved plans come first, that attending's before others, then names already completed in the same screenshots, then common procedure names. Each says where it comes from. Nothing is filled in until she picks one, and if no name fits, it says so. The more weeks she saves, the better the suggestions get.

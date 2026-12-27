@@ -12,6 +12,7 @@ import {
 } from '@/lib/utils/or-image';
 import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
 import { CUT, loadUsedNames, looksMisread, suggestNames, usedBefore, withThisWeek, type NameSuggestion, type UsedName } from '@/lib/utils/case-names';
+import { readableCase } from '@/lib/utils/case-wording';
 import { NO_ROOM, caseLine, type OrPaste, type PastedCase } from '@/lib/utils/or-paste';
 import { dateIn, knownPlaces, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
 
@@ -491,14 +492,14 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
                           if (repeats.has(r.id)) {
                             return (
                               <li key={r.id} data-repeat="true" data-row={r.id} tabIndex={-1} aria-label={`Case ${i}`} className="rounded-lg border border-dashed border-border px-2 py-1.5 text-[13px] text-muted-foreground">
-                                <span className="font-semibold">Also on another screenshot of this day, counted once:</span> {[r.time, r.surgeon, r.procedure].filter(Boolean).join(' · ')}
+                                <span className="font-semibold">Also on another screenshot of this day, counted once:</span> {[r.time, r.surgeon, readableCase(r.procedure)].filter(Boolean).join(' · ')}
                               </li>
                             );
                           }
                           if (r.out) {
                             return (
                               <li key={r.id} data-left-out="true" data-row={r.id} tabIndex={-1} aria-label={`Case ${i}`} className="flex flex-wrap items-center gap-x-2 rounded-lg border border-dashed border-border px-2 py-1 text-[13px] text-muted-foreground">
-                                <span className="min-w-0 flex-1"><span className="font-semibold">Canceled in Epic, left out:</span> {[r.time, r.surgeon, r.procedure].filter(Boolean).join(' · ')}</span>
+                                <span className="min-w-0 flex-1"><span className="font-semibold">Canceled in Epic, left out:</span> {[r.time, r.surgeon, readableCase(r.procedure)].filter(Boolean).join(' · ')}</span>
                                 <Button size="sm" variant="ghost" onClick={() => { change(s.key, r.id, (x) => ({ ...x, out: false })); focusRow(r.id); }}>Put it back</Button>
                               </li>
                             );
@@ -516,7 +517,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
                                   {open.length < fields.length ? (
                                     <p className="py-1">
                                       {fields.filter((k) => !open.includes(k) && r[k].trim() && k !== 'room').map((k, at) => (
-                                        <span key={k}>{at > 0 && ' · '}<span className={k === 'procedure' ? undefined : 'font-semibold'}>{k === 'mrn' ? `MRN ${r[k]}` : r[k]}</span></span>
+                                        <span key={k}>{at > 0 && ' · '}<span className={k === 'procedure' ? undefined : 'font-semibold'}>{k === 'mrn' ? `MRN ${r[k]}` : k === 'procedure' ? readableCase(r[k]) : r[k]}</span></span>
                                       ))}
                                       {!open.includes('time') && !r.time.trim() && <span className="text-muted-foreground"> · no time</span>}
                                     </p>
