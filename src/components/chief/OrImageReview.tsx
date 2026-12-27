@@ -413,7 +413,11 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
               </select>
             </label>
             {undated.length > 1 && inOrder.length >= undated.length && (
-              <Button size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal bg-card text-left" onClick={() => undated.forEach((s, i) => patch(s.key, { picked: inOrder[i] }))}>
+              <Button size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal bg-card text-left" onClick={() => {
+                undated.forEach((s, i) => patch(s.key, { picked: inOrder[i] }));
+                // This button goes away: on to the first screenshot, not back to the top of the page.
+                requestAnimationFrame(() => box.current?.querySelector<HTMLElement>('section[aria-label^="Screenshot"] select')?.focus());
+              }}>
                 They are in order: {undated.map((_, i) => day(inOrder[i]).slice(0, 3)).join(', ')}
               </Button>
             )}

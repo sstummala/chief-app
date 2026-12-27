@@ -301,3 +301,21 @@ assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.ro
   assert.deepEqual(named('HYSTEROSCOPY, O&C'), ['HYSTEROSCOPY, O&C', 'check']);
   assert.deepEqual(named('BIOPSY, VÚLVA'), ['BIOPSY, VÚLVA', 'check']);
 }
+
+// ── Fifteenth review ── Print that runs right up to the next column can be sliced there: the number, the OR and the attending are hers to check.
+{
+  const p = [...heading, ...row(30, doe), ...row(74, { ...roe, surgeon: 'Sage' })];
+  const lines = [20, 60];
+  const states = (atEdge: { x0: number; x1: number; y0: number; y1: number }[]) => readCases(p, p, [], [], lines, [], { bottom: 130, sliced: [], atEdge }).map((c) => [c.state.mrn, c.state.room, c.state.procedure]);
+  assert.deepEqual(states([]), [['ok', 'ok', 'ok'], ['ok', 'ok', 'ok']]);
+  assert.deepEqual(states([{ x0: X.procedure - 12, x1: X.procedure - 4, y0: 30, y1: 40 }]), [['check', 'ok', 'ok'], ['ok', 'ok', 'ok']]);
+  assert.deepEqual(states([{ x0: X.time - 12, x1: X.time - 4, y0: 74, y1: 84 }]), [['ok', 'ok', 'ok'], ['ok', 'check', 'ok']]);
+}
+{
+  const by = (...surgeons: [string, string][]) => { const p = [...heading, ...surgeons.flatMap(([name, under], i) => [...row(30 + i * 44, { ...doe, time: `0${7 + i}30`, surgeon: name }), ...put(X.surgeon, 44 + i * 44, under)])]; return readCases(p, p, [], [], [20, ...surgeons.map((_, i) => 60 + i * 44)]).map((c) => [c.surgeon, c.state.surgeon]); };
+  // The comma is there: the surname is whole.
+  assert.deepEqual(by(['Lindgren, …', 'UH MAIN …'], ['D\'Angelo, …', 'UH MAIN …']), [['Lindgren', 'ok'], ["D'Angelo", 'ok']]);
+  // Sliced before the comma: never whole, and the department under it is nobody.
+  const sliced = by(['Strombe', 'HCH OP'], ['Fenwick', 'HCH OR']);
+  assert.ok(sliced.every(([name, state]) => state === 'check' && !/^o[pfr]\b/i.test(name)), JSON.stringify(sliced));
+}

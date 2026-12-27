@@ -327,3 +327,15 @@ assert.deepEqual(readOrPaste('7:30 AM\tScheduled Area E OR 4\tDoe, Jane\t6123456
   assert.ok(!names('TOTAL VAGINAL HYS…').some((n) => /HYSTEROSCOPY/.test(n)));
   assert.ok(!names('RIGHT OVARIAN CYST…').some((n) => /CYSTOSCOPY/.test(n)));
 }
+
+// ── Fifteenth review ── More of the common names, and only what fits after a drainage or an excision.
+{
+  const names = (t: string) => suggestNames(t, '', [], true).map((n) => n.name);
+  assert.ok(names('LASER ABLATION OF V…').some((n) => /VULVA/.test(n)));
+  assert.ok(names('WIDE LOCAL EXC…').length);
+  assert.ok(!names('INCISION AND DRAINAGE, …').some((n) => /HYSTERECTOMY|SALPING/.test(n)));
+}
+for (const status of ['Delayed', 'On Hold', 'In Transport']) {
+  const got = readOrPaste(`10:05 AM ${status} KFK OR 14 Doe, Jane L 67 y.o. / F 33445566 COLD KNIFE CONIZATION Quill, Anna, MD KFK MAIN OR`).cases[0];
+  assert.deepEqual([got.room, got.procedure, got.surgeon], ['KFK OR 14', 'COLD KNIFE CONIZATION', 'Quill'], status);
+}

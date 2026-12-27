@@ -1,6 +1,6 @@
 # How the chief app works
 
-_Last updated: 2026-12-26_
+_Last updated: 2026-12-27_
 
 Shilpa's plain-language description of the app. No patient information goes in this file.
 
@@ -103,6 +103,9 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *Each cell of the list is now read on its own*, using the lines, the shading or the space between rows. Lists with centered cells and wrapped names used to mix up words or lose a case; they now read cleanly, with far fewer fields to check. A row whose time could not be read still shows up as a case to complete.
   - *A note in front of the operation* in text copied without columns ("latex allergy COLPOCLEISIS") is pointed out so you can delete it.
   - *A screenshot that ends in the middle of a row*: that last case is now always listed, and its name is marked because it may go on below the picture. Before, half a name could look like the whole one.
+  - *Narrow columns.* When a narrow column slices off the MRN, the OR or the attending, that field is marked for her to check, even if what is left looks whole. An attending written as "Lindgren, …" is whole and is not marked.
+  - *Plain white lists.* A list with no lines or shading between its rows is read in full, also when the time sits on two lines.
+  - *Biggest case first.* A hysterectomy or a robotic case is staffed before a smaller laparoscopy, and the warning about an R1 alone names the biggest case in the room.
   - *More name suggestions*: when Epic cuts a name after its first operation, the app offers what is often done with it ("HYSTEROSCOPY, DIL…" offers dilation and curettage). They say "often done together, check in Epic", because they are a guess from general use.
   - *Copied text*: statuses such as "Pre-Op", "In OR" and "Setup" are no longer taken for part of the OR's name, and you can change the OR, time, attending or name of any copied case before adding it.
   - *"In Room", "In Recovery" and other statuses* beside the OR no longer end up in the OR's name.

@@ -187,7 +187,7 @@ export function initialsOf(text: string): { value: string; sure: boolean } {
 
 const STATUS = /^(?:un)?(?:scheduled|confirmed|sched|cancell?ed|arrived|completed|in progress|pre-?op|posted|ready)\b/i;
 /** Every status word in front of the operation in a copied row without tabs: "In Room", "Phase II", "Closing". */
-const STATUSES = /^\W*(?:(?:(?:un)?(?:scheduled|confirmed)|sched|cancell?ed|not\s+(?:yet\s+)?arrived|arrived|completed?|posted|ready|checked in|pre-?op|post-?op|phase(?:\s*(?:i{1,3}|[1-3]))?|closing|pacu|holding|in\s+(?:room|or|recovery|progress|pre-?op|pacu|holding|phase)|recovery|started|set-?up|case\s+(?:start(?:ed)?|finish(?:ed)?))(?![A-Za-z-])\W*)+/i;
+const STATUSES = /^\W*(?:(?:(?:un)?(?:scheduled|confirmed)|sched|cancell?ed|not\s+(?:yet\s+)?arrived|arrived|completed?|posted|ready|checked in|pre-?op|post-?op|phase(?:\s*(?:i{1,3}|[1-3]))?|closing|pacu|holding|in\s+(?:room|or|recovery|progress|pre-?op|pacu|holding|phase)|recovery|started|delayed|on\s+hold|in\s+transport|transport|set-?up|case\s+(?:start(?:ed)?|finish(?:ed)?))(?![A-Za-z-])\W*)+/i;
 const CANCELED = /\bcancell?ed\b/i;
 
 export interface OrPaste {

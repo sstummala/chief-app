@@ -138,6 +138,11 @@ function endings(seen: string, before: string, vocabulary: Set<string>): string[
     if (word === 'hy' && /\b(total|supracervical|subtotal|vaginal|abdominal|radical|simple|laparoscopic)\W*$/i.test(before)) return ['hysterectomy'];
     return word === 'po' && /,\s*$/.test(before) ? ['possible'] : [];
   }
+  // After a drainage, a biopsy or a lesion comes where it is, not another operation: "I&D, VULV…" is no vulvectomy.
+  if (/(\bi&d|\bdrainage|\bbiops(y|ies)|\blesions?|\bmass)\b(\s+of)?[,\s]*$/i.test(before) && word.length >= 3) {
+    const at = [...(/i&d|drainage/i.test(before) ? ['vulvar abscess', 'bartholin abscess', 'labial abscess'] : []), ...SITES].filter((s) => s.startsWith(word) && s !== word);
+    if (at.length) return at.slice(0, 2);
+  }
   // Both tubes or both adnexa is what usually follows, unless the line has said so already.
   if (word.length >= 3 && 'bilateral'.startsWith(word) && !/salping|ooph|\bbso?\b/i.test(before)) return ['bilateral salpingectomy', 'bilateral salpingo-oophorectomy', 'bilateral'];
   const only = /\bovar(y|ian)\W*$/i.test(before) ? 'cystectomy' : /\b(total|supracervical|subtotal|vaginal|abdominal|radical|simple|modified)\W*$/i.test(before) ? 'hysterectomy' : '';

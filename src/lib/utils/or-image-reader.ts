@@ -157,13 +157,15 @@ function slicedPrint(canvas: HTMLCanvasElement, scale: number, tall: number): Ce
 }
 
 /**
- * The cells of the list that have print in them, in the picture's own pixels.
+ * The cells of the list that have print in them, in the picture's own pixels, and
+ * the print that runs right up to the next column (`atEdge`): sliced off there.
  * Two columns are parted where there is no print, near where the heading of the
  * second one begins: a time ends under its heading and begins well left of it.
  */
-function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, rows, height }: Grid): CellBox[] {
+function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, rows, height }: Grid, letter: number): { cells: CellBox[]; atEdge: CellBox[] } {
   const ctx = canvas.getContext('2d')!;
   const out: CellBox[] = [];
+  const atEdge: CellBox[] = [];
   const tall = height * scale;
   for (const r of rows) {
     const [y0, y1] = [Math.ceil(r.y0 * scale + tall * 0.12), Math.min(canvas.height, Math.floor(r.y1 * scale - tall * 0.12))];
@@ -190,10 +192,25 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
       const [x0, x1] = [Math.round(edges[i]), Math.round(edges[i + 1] ?? canvas.width)];
       let count = 0;
       for (let x = x0; x < x1; x++) count += ink[x];
-      if (count > tall) out.push({ x0: x0 / scale, x1: x1 / scale, y0: y0 / scale, y1: y1 / scale });
+      if (count <= tall) continue;
+      out.push({ x0: x0 / scale, x1: x1 / scale, y0: y0 / scale, y1: y1 / scale });
+      // Judged from the ink: a digit sliced in half is often not read at all, and then the words end well before the edge.
+      const next = columns[i + 1]?.x0;
+      if (next === undefined || !letter) continue;
+      const limit = Math.max(x0, Math.round(next * scale - letter * 1.3));
+      let start = -1;
+      for (let y = 0; y <= y1 - y0; y++) {
+        let any = false;
+        if (y < y1 - y0) for (let x = limit; x < x1 && !any; x++) any = ink[x] > 0 && data[(y * canvas.width + x) * 4] < 140;
+        if (any && start < 0) start = y;
+        if (any || start < 0) continue;
+        // The top of a "0" that lost its right half is a thin stroke.
+        if (y - start >= Math.max(2, letter * 0.06)) atEdge.push({ x0: limit / scale, x1: x1 / scale, y0: (y0 + start) / scale, y1: (y0 + y) / scale });
+        start = -1;
+      }
     }
   }
-  return out;
+  return { cells: out, atEdge };
 }
 
 /**
@@ -201,11 +218,13 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
  * in the Time column, the widest stretch without any print across the list. Only
  * when it is clearly wider than the space between two lines of one cell.
  */
-function rowsByTime(canvas: HTMLCanvasElement, scale: number, words: ImageWord[], bottom: number): number[] {
-  const grid = gridOf(words, [], bottom, 1);
+function rowsByTime(canvas: HTMLCanvasElement, scale: number, words: ImageWord[], bottom: number, letter: number): number[] {
+  // Only its columns: the rows themselves may have been read as nothing.
+  const grid = gridOf(words, [], bottom, 0);
   const time = grid?.columns.findIndex((c) => c.column === 'time') ?? -1;
   if (!grid || time < 0) return [];
-  const tall = grid.height * scale;
+  // Words misread all over the list have boxes of any size: go by the letters themselves.
+  const tall = letter;
   const top = Math.ceil(grid.top * scale + tall * 0.2);
   const { width } = canvas;
   const { data } = canvas.getContext('2d')!.getImageData(0, top, width, canvas.height - top);
@@ -307,7 +326,7 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
   const whole = (ws: ImageWord[], sliced: CellBox[]) => ws.filter((w) => !sliced.some((c) => within(w, c)));
   try {
     await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
-    const read = async (wanted: number, known?: Grid | null) => {
+    const read = async (wanted: number, known?: Grid | null, before: ImageWord[] = []) => {
       const { canvas, scale } = prepare(image, wanted);
       const recognize = async (part = { left: 0, top: 0, width: canvas.width, height: canvas.height }) => {
         // A part goes to the reader as a small picture of its own, with a white edge: much faster than the whole picture each time.
@@ -333,17 +352,25 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
       const missedIn = (ws: ImageWord[]) => { const start = cellsMissing(ws, breaks)?.top; return start === undefined ? [] : missedInk(canvas, scale, ws, start + 1, tallOf(ws)); };
       // With lines between the rows, every cell is read on its own: a reader that goes line by line mixes up cells that are centered in their row.
       let words = known ? await recognize({ left: 0, top: 0, width: canvas.width, height: Math.ceil((known.top + known.height * 0.3) * scale) }) : await recognize();
-      const sliced = slicedPrint(canvas, scale, inkHeight(canvas, scale, words));
+      // One heading missed at this size ("Procedure") and no column would be known: the ones the first look found stay.
+      if (known) words.push(...before.filter((w) => w.y1 < known.top + known.height * 0.3 && !words.some((x) => Math.min(x.x1, w.x1) > Math.max(x.x0, w.x0) && Math.min(x.y1, w.y1) > Math.max(x.y0, w.y0))));
+      const letter = inkHeight(canvas, scale, words);
+      const sliced = slicedPrint(canvas, scale, letter);
+      let atEdge: CellBox[] = [];
       words = whole(words, sliced);
       let grid = known ?? gridOf(words, breaks, image.height);
       if (!grid) {
-        const spaces = rowsByTime(canvas, scale, words, image.height);
-        grid = gridOf(words, spaces, image.height);
-        if (grid) breaks = spaces;
+        const spaces = rowsByTime(canvas, scale, words, image.height, letter);
+        grid = spaces.length ? gridOf(words, spaces, image.height, 0) : null;
+        if (grid) { breaks = spaces; grid.height = letter / scale; }
       }
       if (grid) {
-        const cells = cellsWithPrint(canvas, scale, grid);
-        words = words.filter((w) => !cells.some((c) => Math.min(w.x1, c.x1) - Math.max(w.x0, c.x0) > 0 && Math.min(w.y1, c.y1) - Math.max(w.y0, c.y0) > 0));
+        const print = cellsWithPrint(canvas, scale, grid, letter);
+        const { cells } = print;
+        ({ atEdge } = print);
+        // A heading can have a box that reaches into the first row: it stays.
+        const under = grid.top;
+        words = words.filter((w) => (w.y0 + w.y1) / 2 < under || !cells.some((c) => Math.min(w.x1, c.x1) - Math.max(w.x0, c.x0) > 0 && Math.min(w.y1, c.y1) - Math.max(w.y0, c.y0) > 0));
         for (const c of cells) words.push(...await recognize(boxOf(c)));
       }
       const missing = cellsMissing(words, breaks);
@@ -366,17 +393,17 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
       }
       const missed = missedIn(onMac ? whole(onMac, sliced) : words);
       canvas.width = canvas.height = 0;
-      return { words, scale, missed, grid, sliced };
+      return { words, scale, missed, grid, sliced, atEdge };
     };
     const probe = await read(2);
     const heights = probe.words.filter((w) => /[A-Z0-9]{2}/.test(w.text)).map((w) => w.y1 - w.y0).sort((a, b) => a - b);
-    if (!heights.length) return { first: onMac ?? [], second: [], breaks, missed: [], end: { bottom: image.height, sliced: [] } };
+    if (!heights.length) return { first: onMac ?? [], second: [], breaks, missed: [], end: { bottom: image.height, sliced: [], atEdge: [] } };
     const best = Math.min(4, Math.max(1, LETTER_HEIGHT / heights[Math.floor(heights.length / 2)]));
-    const end = { bottom: image.height, sliced: probe.sliced };
-    if (onMac) return { first: whole(onMac, probe.sliced), second: Math.abs(best / probe.scale - 1) > 0.15 ? (await read(best, probe.grid)).words : probe.words, breaks, missed: probe.missed, end };
-    const first = await read(best, probe.grid);
+    const end = { bottom: image.height, sliced: probe.sliced, atEdge: probe.atEdge };
+    if (onMac) return { first: whole(onMac, probe.sliced), second: Math.abs(best / probe.scale - 1) > 0.15 ? (await read(best, probe.grid, probe.words)).words : probe.words, breaks, missed: probe.missed, end };
+    const first = await read(best, probe.grid, probe.words);
     // Two readings at the same size would always agree.
-    const second = Math.abs(first.scale / probe.scale - 1) > 0.15 ? probe : await read(first.scale * 0.8, probe.grid);
+    const second = Math.abs(first.scale / probe.scale - 1) > 0.15 ? probe : await read(first.scale * 0.8, probe.grid, probe.words);
     return { first: first.words, second: second.words, breaks, missed: first.missed, end };
   } finally {
     await worker.terminate();

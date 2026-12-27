@@ -92,8 +92,11 @@ export const basicCase = (line: string): boolean => !line.trim() || (BASIC.test(
 /** How big a room's biggest case is, to give the seniors there are to the biggest first. */
 const BIGGEST = /debulk|hipec|hypertherm|cytoreduc|exenterat|staging|radical\W+(?:\w+\W+){0,3}hysterectomy|hysterectomy\W+(?:\w+\W+){0,3}radical/i;
 const BIG = /radical|(?:hysterectomy|\bt[lav]h\b|\brta?lh\b).*(?:lymph|\bnodes?\b)|(?:lymphadenectomy|node dissection).*hysterectomy/i;
+/** A hysterectomy, a pelvic floor repair from above or a robotic case is bigger than a cystectomy or a myomectomy through the scope. */
+const MAJOR = /hysterectomy|\br?-?t[lav]h\b|\blavh\b|\blsh\b|sacrocolpo|sacrohyst|robot|\bra-|laparotomy|\bex lap\b|\bxl\b|abdominal myomectomy|myomectomy, abdominal|debulk/i;
 const SMALL = /\bleep\b|loop electro|coni[sz]|\bckc\b|biops|\beua\b|exam under|\bd\s*&\s*[ce]\b|curettage|lesion|\biud\b|brachy|tandem|hysteroscop|\bports?\b|catheter|ablation|cerclage|labi[ao]plasty|bartholin|marsupial|polypectomy/i;
-const roomSize = (b: AssignmentBlock): number => Math.max(0, ...(b.cases ?? []).filter((c) => c.trim()).map((c) => (BIGGEST.test(c) ? 3 : BIG.test(c) ? 2.5 : basicCase(c) || (SMALL.test(c) && !NOT_BASIC.test(c)) ? 1 : 2)));
+const caseSize = (c: string): number => (BIGGEST.test(c) ? 3 : BIG.test(c) ? 2.5 : basicCase(c) || (SMALL.test(c) && !NOT_BASIC.test(c)) ? 1 : MAJOR.test(c) ? 2.2 : 2);
+const roomSize = (b: AssignmentBlock): number => Math.max(0, ...(b.cases ?? []).filter((c) => c.trim()).map(caseSize));
 const basicRoom = (b: AssignmentBlock): boolean => (b.cases ?? []).every(basicCase);
 
 /** Nobody and nothing is assigned yet. A day can be empty and still hold a line she typed: `hasTypedText`. */
@@ -418,9 +421,10 @@ export function checkDay(
     } else {
       const residentsHere = team.filter(isResident);
       if (residentsHere.length > 0 && residentsHere.every((r) => r.pgyLevel === 1)) {
-        const big = (block.cases ?? []).find((c) => !basicCase(c) && !/robot|\bra-/i.test(c));
-        const robot = (block.cases ?? []).find((c) => /robot|\bra-/i.test(c));
-        checks.push(!big && robot ? { level: 'warn', text: `${name} has only an R1, and "${robot.trim()}" is robotic. An R1 alone is fine there only as bedside assist.` } : big ? { level: 'warn', text: `${name} has only an R1, and "${big.trim()}" is not a basic case.` } : { level: 'info', text: `${name} has only an R1. Fine for basic hysteroscopy, basic laparoscopy or robot bedside assist — check the case list.` });
+        // The biggest one is named, so the line says what the room is about.
+        const big = (block.cases ?? []).filter((c) => !basicCase(c)).sort((x, y) => caseSize(y) - caseSize(x))[0];
+        const robot = big && /robot|\bra-/i.test(big);
+        checks.push(robot ? { level: 'warn', text: `${name} has only an R1, and "${big.trim()}" is robotic. An R1 alone is fine there only as bedside assist.` } : big ? { level: 'warn', text: `${name} has only an R1, and "${big.trim()}" is not a basic case.` } : { level: 'info', text: `${name} has only an R1. Fine for basic hysteroscopy, basic laparoscopy or robot bedside assist — check the case list.` });
       }
     }
   }

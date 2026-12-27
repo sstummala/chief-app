@@ -223,7 +223,7 @@ export function cellsMissing(words: ImageWord[], breaks: number[] = [], missed: 
 const DATE = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g;
 const isMrn = (w: ImageWord) => /^\W*\d{6,10}\W*$/.test(w.text);
 /** Where the picture ends (its height) and the print that its top or bottom edge slices. */
-export interface PictureEnd { bottom: number; sliced: CellBox[] }
+export interface PictureEnd { bottom: number; sliced: CellBox[]; /** Print that runs right up to the next column. */ atEdge?: CellBox[] }
 export interface Grid { /** Bottom of the heading row. */ top: number; /** Height of the letters. */ height: number; columns: { x0: number; column: string }[]; rows: { y0: number; y1: number }[] }
 
 /**
@@ -399,8 +399,11 @@ function timeOf(text: string): string | undefined {
 
 /** "Fairban…" over "IMC OP…": a name cut short on its line ends there, and the next line is the department. */
 function attending(words: ImageWord[], height: number): string {
-  const first = textOf(toLines(words, height)[0]?.words ?? []);
-  const short = /(\.{2,}|…)$/.test(first) && !first.includes(',');
+  const lines = toLines(words, height).map((l) => textOf(l.words));
+  const first = lines[0] ?? '';
+  // "Strombe" over "HCH OP": the name is sliced off before its comma, and the department under it is nobody.
+  const department = lines.length > 1 && !lines.join(' ').includes(',') && /[a-z]{2}/.test(first) && /^\W*(?!(?:MD|DO)\b)[A-Z&]{2,}\s+\S/.test(lines[1]);
+  const short = (/(\.{2,}|…)$/.test(first) || department) && !first.includes(',');
   // A surname doesn't begin with a small L: "lqbal" is Iqbal.
   return `${surgeonName(short ? first : textOf(words)).replace(/[.…]+$/, '').replace(/^[l1|](?=[a-z])(?!(?:a|as|os|e)\b)/, 'I')}${short ? '…' : ''}`;
 }
@@ -434,7 +437,7 @@ const blank = (): CaseDraft => ({
 /** An empty row for a case the reader missed. */
 export const emptyCase = (room = ''): CaseDraft => ({ ...blank(), room, state: { ...blank().state, room: room ? 'check' : 'unread' } });
 
-const STATUS_WORD = /^(set-?up|case|start(ed)?|finish(ed)?|wheels|sch|sched|scheduled|unscheduled|confirmed|unconfirmed|arrived|completed?|posted|pending|active|signed|in|out|pre-?op|post-?op|ready|new|not|yet|of|the|case|surgery|surgical|inpatient|outpatient|cancell?ed|add-?on|progress|started|no|show|checked|recovery|pacu|phase|prep|holding|closing|room|i{1,3})$/i;
+const STATUS_WORD = /^(set-?up|case|start(ed)?|finish(ed)?|wheels|delayed|hold|transport|sch|sched|scheduled|unscheduled|confirmed|unconfirmed|arrived|completed?|posted|pending|active|signed|in|out|pre-?op|post-?op|ready|new|not|yet|of|the|case|surgery|surgical|inpatient|outpatient|cancell?ed|add-?on|progress|started|no|show|checked|recovery|pacu|phase|prep|holding|closing|room|i{1,3})$/i;
 
 /** The room inside a status cell ("Scheduled KFK OR 02"): the place without the status words. */
 function roomInStatus(words: ImageWord[], height: number): ImageWord[] {
@@ -534,6 +537,7 @@ function inferColumns(lines: Line[], height: number, known: string[]): Heading[]
  * `missed` is print on it that `first` has no word for, `end` where it stops.
  */
 export function readCases(first: ImageWord[], second: ImageWord[], known: string[] = [], places: string[] = [], breaks: number[] = [], missed: CellBox[] = [], end?: PictureEnd): CaseDraft[] {
+  const atEdge = end?.atEdge;
   let words = tidy(first);
   let other = tidy(second);
   if (!words.length) return [];
@@ -714,6 +718,19 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
     if (c.time && letters(c.time) !== letters(textOf(from.time ?? []).match(TIME)?.[1] ?? '') && !clipped) c.state.time = 'check';
     if (c.room && from.room?.length && !roomName(textOf(from.room)).sure) c.state.room = 'check';
     if (c.mrn && mrnAtEdge) c.state.mrn = 'check';
+    // A number, an OR or an attending sliced off by a narrow column: what is left can look whole.
+    if (head) {
+      const edge = (k: Column, ws?: ImageWord[]) => {
+        const i = columns.findIndex((h) => h.column === k);
+        const next = columns[i + 1]?.x0;
+        const [top, end] = ws?.length ? [Math.min(...ws.map((w) => w.y0)), Math.max(...ws.map((w) => w.y1))] : [bandTop, bandEnd];
+        return i >= 0 && next !== undefined && (atEdge ?? []).some((b) => b.x0 >= columns[i].x0 && b.x0 < next && Math.min(b.y1, end) - Math.max(b.y0, top) > 0);
+      };
+      if (c.mrn && edge('mrn', from.mrn)) c.state.mrn = 'check';
+      if (c.room && (edge('room', from.room) || edge('status', from.room))) c.state.room = 'check';
+      // With its comma there the surname is whole, whatever is cut off after it.
+      if (c.surgeon && !(written.get(c) ?? '').includes(',') && edge('surgeon')) c.state.surgeon = 'check';
+    }
     // Something in that cell wasn't read: another digit of the OR, "Canceled", a second surname.
     if (c.room && (lostIn('room').length || lostIn('status').length)) c.state.room = 'check';
     for (const k of ['time', 'mrn', 'surgeon'] as const) if (c[k] && lostIn(k).some((m) => (from[k] ?? []).some((w) => Math.min(w.y1, m.y1) - Math.max(w.y0, m.y0) > 0))) c.state[k] = 'check';
@@ -801,7 +818,8 @@ function atPictureEnd(cases: CaseDraft[], { bottom, sliced }: PictureEnd, headin
   const under = sliced.filter((b) => b.y1 >= bottom - 1 && near(last, b.y0, b.y1));
   at(last, under);
   if (!underHeading) at(cases[0], sliced.filter((b) => b.y0 <= 1 && near(cases[0], b.y0, b.y1)));
-  const pitch = Math.min(...cases.map((c) => c.linePitch ?? Infinity));
+  // No name on two lines to measure by: about twice the letters.
+  const pitch = Math.min(height * 2.2, ...cases.map((c) => c.linePitch ?? Infinity));
   if (last?.band && last.procedure && !last.endsPicture && last.lastLine !== undefined && !breaks.some((b) => b > last.lastLine! + height && b <= bottom) && bottom <= last.lastLine + pitch + 1) {
     Object.assign(last, { endsPicture: true, maybeCut: !last.cut, edgeOnly: false });
     last.state.procedure = 'check';
@@ -835,6 +853,8 @@ function checkSurgeons(cases: CaseDraft[], written: Map<CaseDraft, string>, know
   const sure = new Set([...full.map((c) => c.surgeon), ...known].map((n) => n.toLowerCase()));
   for (const c of cases) {
     if (!c.surgeon || !written.has(c) || known.some((k) => k.toLowerCase() === c.surgeon.toLowerCase())) continue;
+    // "Lindgren, …": the list cut off the first name, the surname before the comma is whole.
+    if (/^\W*[A-Za-z][^,]*[a-z],\s*(\.{2,}|…)/.test(written.get(c)!) && letters(c.surgeon).length > 1) continue;
     const alone = !/[A-Za-z]{2,}[\s.]+(?:[A-Z]\.?\s+)?[A-Za-z]{2,}/.test(written.get(c)!.split(',')[0]);
     if (letters(c.surgeon).length < 2 || (!inFull(c) && (full.length ? !sure.has(c.surgeon.toLowerCase()) : alone && /,/.test(written.get(c)!)))) {
       c.state.surgeon = 'check';
