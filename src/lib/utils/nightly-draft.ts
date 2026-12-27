@@ -18,7 +18,7 @@ import { callFriday } from './call-calendar';
 import { conferencesOn, loadConferences } from './conferences';
 import { dayRoster, holidayCall, isExact, rotationMatches, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
 import {
-  changedLines, checkDay, DIDACTICS_LINE, formatNightEmail, freePagers, hasTypedText, isEmptyPlan, keepTyped, planFor, removedLines, serviceDay, servicesOf, suggestDay, suggestOvernight, unavailableReason,
+  checkDay, DIDACTICS_LINE, formatNightEmail, freePagers, hasTypedText, isEmptyPlan, keepTyped, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight, unavailableReason, whatChanged,
   restPostCall, spreadResidents, sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
 } from './nightly-plan';
 import { addCases, type PastedCase } from './or-paste';
@@ -113,7 +113,7 @@ export function withWeekChanges(
   const sent = weekSentPlan(rotationName, dateIso);
   if (!sent) return text;
   const before = formatNightEmail(sent, config, dateIso, residents, header, unavailability);
-  const changes = [...changedLines(before, text), ...removedLines(before, text)].filter((l) => !/^(monday|tuesday|wednesday|thursday|friday)\b/i.test(l));
+  const changes = whatChanged(before, text).filter((l) => !/^(monday|tuesday|wednesday|thursday|friday)\b/i.test(l));
   return changes.length
     ? `Changes from the weekly plan:\n${changes.map((c) => `- ${c}`).join('\n')}\n\n${text}`
     : `No changes from the weekly plan.\n\n${text}`;

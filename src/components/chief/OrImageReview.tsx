@@ -100,9 +100,16 @@ function Strip({ picture, y0, y1, label, full, from, until, onScroll }: { pictur
   const begin = from === undefined ? undefined : shownAt(from);
   // On a narrow screen the case name is off to the right, and it is what she checks most.
   const strip = useRef<HTMLDivElement>(null);
-  useEffect(() => { const el = strip.current; if (el && end > el.clientWidth) el.scrollLeft = Math.min(begin === undefined ? Infinity : begin - 8, end - el.clientWidth + 24); }, [end, begin]);
+  // Its own first position is not her scrolling: only that moves the other strips along.
+  const placed = useRef<number | null>(null);
+  useEffect(() => { const el = strip.current; if (el && end > el.clientWidth) placed.current = el.scrollLeft = Math.min(begin === undefined ? Infinity : begin - 8, end - el.clientWidth + 24); }, [end, begin]);
   return (
-    <div ref={strip} {...(full ? {} : { 'data-strip': '' })} className="overflow-x-auto rounded-md border border-border bg-white" tabIndex={0} role="group" aria-label={label} onScroll={(e) => onScroll?.(e.currentTarget.scrollLeft)}>
+    <div ref={strip} {...(full ? {} : { 'data-strip': '' })} className="overflow-x-auto rounded-md border border-border bg-white" tabIndex={0} role="group" aria-label={label} onScroll={(e) => {
+      const left = e.currentTarget.scrollLeft;
+      const own = placed.current !== null && (Math.abs(left - placed.current) < 2 || left >= e.currentTarget.scrollWidth - e.currentTarget.clientWidth - 1);
+      placed.current = null;
+      if (!own) onScroll?.(left);
+    }}>
       <div className="flex w-max">
         {parts.map((p) => (
           <div key={p.x0} className="shrink-0" style={{
@@ -327,6 +334,14 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
   const problem = (r: Row) => (r.out || repeats.has(r.id) ? null : caseProblem(withPatients ? r : { ...r, initials: '', mrn: '' }));
   // A cut-off name is counted on its own.
   const unsureOf = (r: Row) => fields.filter((k) => r.state[k] !== 'ok' && !(k === 'procedure' && r.cut));
+  /** The part of the picture to show first on a narrow screen: the first short field to check, else the case name. */
+  const lookAt = (r: Row) => { const k = fields.find((f) => r.shown.includes(f) && r.at?.[f]); return k && r.at![k]; };
+  /** ORs read with doubt: nothing is added until she has looked at them, because the email sends people there. */
+  const roomsToCheck = (rows: Row[]) => rows.filter((r) => !r.out && !repeats.has(r.id) && r.room.trim() && r.state.room !== 'ok');
+  const roomRight = (key: string, ids: string[]) => {
+    setRows(key, (rows) => rows.map((r) => (ids.includes(r.id) ? { ...r, state: { ...r.state, room: 'ok' }, shown: r.shown.filter((k) => k !== 'room') } : r)));
+    focusRow(ids[0]);
+  };
   const unsureIn = (rows: Row[]) => rows.reduce((n, r) => n + (r.out || repeats.has(r.id) ? 0 : unsureOf(r).length), 0);
   const going = (rows: Row[]) => rows.filter((r) => !r.out && !repeats.has(r.id));
   const reading = shots.filter((s) => !s.rows && !s.failed).length;
@@ -335,6 +350,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
   const undated = withCases.filter((s) => !dayOf(s));
   const total = withCases.filter(dayOf).reduce((n, s) => n + going(s.rows!).length, 0);
   const unsure = withCases.reduce((n, s) => n + unsureIn(s.rows!), 0);
+  const roomsLeft = withCases.reduce((n, s) => n + roomsToCheck(s.rows!).length, 0);
   const blocked = withCases.reduce((n, s) => n + s.rows!.filter(problem).length, 0);
   /** Epic cut this name off, and the day already has it in full: adding keeps the full one. */
   const already = (s: Shot, r: Row) => { const d = r.cut && dayOf(s); return d ? savedFor(d, toCases([r], false)[0]) : null; };
@@ -431,6 +447,11 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
                         <span className={cn('rounded-md px-2.5 py-1 text-[16px] font-bold leading-tight', g.room ? 'bg-primary text-primary-foreground' : 'border border-[var(--soon)] text-[var(--soon)]')}>{g.room || 'Which OR?'}</span>
                         <span className="text-[15px] font-semibold">{who.join(' / ')}</span>
                         <span className="text-[13px] text-muted-foreground">{live.length ? many(live.length, 'case') : g.rows.some(({ row }) => repeats.has(row.id)) ? 'already counted' : 'nothing going ahead'}</span>
+                        {roomsToCheck(live.map(({ row }) => row)).length > 0 && (
+                          <Button size="sm" variant="outline" className="font-sans" onClick={() => roomRight(s.key, roomsToCheck(live.map(({ row }) => row)).map((r) => r.id))}>
+                            <Check className="h-3.5 w-3.5" />{roomsToCheck(live.map(({ row }) => row)).length === 1 ? `Yes, ${g.room}` : `Yes, ${roomsToCheck(live.map(({ row }) => row)).length === 2 ? 'both' : `all ${roomsToCheck(live.map(({ row }) => row)).length}`} are ${g.room}`}
+                          </Button>
+                        )}
                       </h3>
                       <ol className="space-y-1.5">
                         {g.rows.map(({ row: r, n: i }) => {
@@ -459,7 +480,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
                               key={r.id} data-row={r.id} tabIndex={-1} aria-label={`Case ${i}`} className="space-y-1.5 rounded-lg border border-border bg-card p-2"
                               onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) afterPress(() => settle(s.key, r.id)); }}
                             >
-                              {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i} in your screenshot`} from={r.procedureStart} until={r.procedureEnd} onScroll={scrollAll} />}
+                              {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i} in your screenshot`} from={lookAt(r)?.x0 ?? r.procedureStart} until={lookAt(r)?.x1 ?? r.procedureEnd} onScroll={scrollAll} />}
                               <div className="flex items-start gap-1">
                                 <div className={cn('min-w-0 flex-1', nameOnly && 'sm:flex sm:items-end sm:gap-3')}>
                                   {open.length < fields.length ? (
@@ -509,9 +530,9 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
       <p className="text-[13px] text-muted-foreground">Screenshots are read on this Mac only: no AI, nothing sent, and they are not kept. No patient name should be in the lines above.</p>
       {/* Always in reach: a full week is several screens long. */}
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-border bg-card px-1 py-2.5">
-        <Button size="sm" disabled={!total || blocked > 0 || unanswered > 0 || undated.length > 0 || reading > 0} onClick={add}>Add {total && days.length ? `${many(total, 'case')} to ${addTo}` : 'cases'}</Button>
+        <Button size="sm" disabled={!total || blocked > 0 || roomsLeft > 0 || unanswered > 0 || undated.length > 0 || reading > 0} onClick={add}>Add {total && days.length ? `${many(total, 'case')} to ${addTo}` : 'cases'}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <span className="text-[13px] text-muted-foreground">{[blocked && `${many(blocked, 'case')} to fix first`, unanswered && 'answer the question above first', reading === 0 && undated.length && `${many(undated.length, 'day')} to pick first`, unsure && `${many(unsure, 'field')} to check`, cut && `${many(cut, 'name')} cut off`].filter(Boolean).join(' · ')}</span>
+        <span className="text-[13px] text-muted-foreground">{[blocked && `${many(blocked, 'case')} to fix first`, roomsLeft && `${many(roomsLeft, 'OR')} to check first`, unanswered && 'answer the question above first', reading === 0 && undated.length && `${many(undated.length, 'day')} to pick first`, unsure && `${many(unsure, 'field')} to check`, cut && `${many(cut, 'name')} cut off`].filter(Boolean).join(' · ')}</span>
       </div>
     </div>
   );

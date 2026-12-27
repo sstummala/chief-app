@@ -114,7 +114,12 @@ function repaired(text: string, cut: boolean, used: UsedName[]): string[] {
     const [, before, tail] = part.match(/^(.*[A-Za-z]-)?(.*)$/)!;
     const word = plain(tail);
     let ways = word.includes(' ') ? [] : meant(word, vocabulary);
-    if (cut && i === parts.length - 1 && word.length >= 3 && !word.includes(' ') && (!vocabulary.has(word) || LIKELY.some((w) => w !== word && w.startsWith(word)))) ways = endings(word, parts.slice(0, i).join(' ') + (before ?? ''), vocabulary);
+    if (cut && i === parts.length - 1 && word.length >= 3 && !word.includes(' ') && (!vocabulary.has(word) || LIKELY.some((w) => w !== word && w.startsWith(word)))) {
+      const said = parts.slice(0, i).join(' ') + (before ?? '');
+      ways = endings(word, said, vocabulary);
+      // Sliced through a letter, the last one can be read as another: "LAPAROSCOF".
+      if (!ways.length && !CUT.test(text) && word.length >= 5) ways = endings(word.slice(0, -1), said, vocabulary);
+    }
     const upper = part === part.toUpperCase();
     const end = part.match(/[,;]$/)?.[0] ?? '';
     const next = ways.length && ways.length <= 3 ? ways.map((w) => (before ?? '') + (upper ? w.toUpperCase() : w) + end) : [part];
@@ -170,6 +175,8 @@ function fits(name: string, text: string, cut: boolean, least = 4): number | nul
   if (seen.length < 3 || full === seen) return null;
   if (cut) {
     if (full.startsWith(seen)) return 0;
+    // No "…": the name was sliced, maybe through its last letter ("PC" is the start of "POSSIBLE").
+    if (!CUT.test(text) && seen.length >= 8 && full.startsWith(seen.slice(0, -1))) return 1;
     // A letter off, but not in what is left of the cut word: "WITH D…" is no myomectomy.
     const last = wordsIn(text.replace(CUT, '')).at(-1) ?? '';
     const end = last.length <= 3 ? last : last.slice(-2);
@@ -208,7 +215,7 @@ export function suggestNames(text: string, surgeon: string, used: UsedName[], cu
   };
   for (const name of COMMON) general(name, 'common name');
   for (const name of [...APP_NAMES, ...LIST_NAMES]) general(name, 'in your case conference app');
-  if (!text.includes('[?]')) repaired(text, cut, used).forEach((name, i) => offer(name, cut ? 'word completed, the rest is not shown' : 'close match, check the picture', cut ? 3 : 1.5, -i, 0));
+  if (!text.includes('[?]')) repaired(text, cut, used).forEach((name, i) => offer(name, cut ? 'word completed, the rest is not shown' : 'close match, check the picture', cut ? 3 : 1.5, -i, cut && !CUT.test(text) ? 1 : 0));
   const sorted = [...out.values()].sort((a, b) => a.apart - b.apart || a.rank - b.rank || b.count - a.count || a.name.length - b.name.length);
   // "LAPAROSCOP…" can be LAPAROSCOPY or LAPAROSCOPIC: one kind of common name doesn't take every place.
   const kinds = new Map<string, number>();

@@ -33,6 +33,8 @@ export interface CaseDraft extends Record<CaseField, string> {
   state: Record<CaseField, FieldState>;
   /** Epic cut the procedure off with "…". */
   cut?: boolean;
+  /** Where each short field is on the picture, left to right, to show it when it needs a check. */
+  at?: Partial<Record<CaseField, { x0: number; x1: number }>>;
   /** Where the procedure starts and ends on the picture, and whether it runs over more lines than one. */
   procedureStart?: number;
   procedureEnd?: number;
@@ -226,6 +228,22 @@ function intoColumns(words: ImageWord[], columns: Heading[], height: number): Im
   return cells;
 }
 
+/**
+ * A name sliced off right where the next column begins runs into it:
+ * "LAPARCMbeki," is "LAPARC" and "Mbeki,". Split where the capitals of the
+ * operation end, only in a word that crosses into the surgeon's column.
+ */
+function apartAt(words: ImageWord[], columns: Heading[], height: number): ImageWord[] {
+  const at = columns.findIndex((h) => h.column === 'procedure');
+  const edge = columns[at + 1]?.column === 'surgeon' ? columns[at + 1].x0 : undefined;
+  if (at < 0 || edge === undefined) return words;
+  return words.flatMap((w) => {
+    if (w.x0 > edge - height * 0.2 || w.x1 < edge + height) return [w];
+    const m = w.text.match(/^([^a-z]+?)((?:Mc|Mac|O['’]|D['’])?[A-Z][a-z][A-Za-z'’-]*[,.]?)$/);
+    return m ? [{ ...w, text: m[1], x1: edge - 1 }, { ...w, text: m[2], x0: edge }] : [w];
+  });
+}
+
 /** Does a line begin a case? It holds a record number or a start time ("To follow" counts in a time column). */
 function startsWith(headings: Heading[] | undefined, height: number): (l: Line) => boolean {
   if (!headings) return (l) => l.words.some(isMrn) || hasTime(l.words);
@@ -345,6 +363,8 @@ function roomName(text: string): { value: string; sure: boolean } {
     .replace(/^(?:Sch|Sched|Scheduled)(?=[A-Z])/, '')
     .replace(/(?<=[A-Z])(?<!\b(?:FLO|DO))OR(?=\s*\d)/, ' OR')
     .replace(/(?<=\b[A-Z]{2,5})ORS(?=\d)/, ' OR ')
+    // "OR 11" in a tight font: the two ones run together into an M. A guess, so always hers to check.
+    .replace(/\bORM\b/, 'OR 11')
     .replace(/\bOR\s*([O0-9lI]{1,2})\b/, (_, n: string) => `OR ${n.replace(/O/g, '0').replace(/[lI]/g, '1')}`);
   return { value: fixed.match(ROOM)?.[1] ?? fixed, sure: ROOM.test(fixed) && letters(fixed) === letters(t) };
 }
@@ -446,13 +466,17 @@ function inferColumns(lines: Line[], height: number, known: string[]): Heading[]
  * `missed` is print on it that `first` has no word for.
  */
 export function readCases(first: ImageWord[], second: ImageWord[], known: string[] = [], places: string[] = [], breaks: number[] = [], missed: CellBox[] = []): CaseDraft[] {
-  const words = tidy(first);
-  const other = tidy(second);
+  let words = tidy(first);
+  let other = tidy(second);
   if (!words.length) return [];
   const height = median(words.map((w) => w.y1 - w.y0));
-  const all = toLines(words, height);
+  let all = toLines(words, height);
   const inferred = () => { const headings = inferColumns(all, height, known); return headings && { headings, last: -1 }; };
   const head = findHeading(all, height) ?? inferred();
+  if (head) {
+    [words, other] = [apartAt(words, head.headings, height), apartAt(other, head.headings, height)];
+    all = toLines(words, height);
+  }
   const has = (c: Column) => !!head?.headings.some((h) => h.column === c);
   const hasRoomColumn = has('room') || has('status');
   const starts = startsWith(head?.headings, height);
@@ -472,6 +496,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
   /** What each surgeon was read from, to tell a surname from a first name whose surname was missed. */
   const written = new Map<CaseDraft, string>();
   let lastRoom = '';
+  /** Rows that took the room of the row above. */
+  const copied = new Set<CaseDraft>();
   for (const lines of groups) {
     const y0 = Math.min(...lines.map((l) => l.y0));
     const y1 = Math.max(...lines.map((l) => l.y1));
@@ -551,6 +577,9 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       from.mrn = mrn;
       from.time = cell('time');
       from.room = room;
+      const spot = (ws: ImageWord[]) => (ws.length ? { x0: Math.min(...ws.map((w) => w.x0)), x1: Math.max(...ws.map((w) => w.x1)) } : undefined);
+      const place = cell('room').length ? cell('room') : cell('status');
+      c.at = { room: spot(place), time: spot(cell('time')), surgeon: spot(cell('surgeon')), initials: spot(cell('patient')), mrn: spot(mrn) };
     } else {
       // What is before the time is the room, when there is anything.
       const start = cells[0].slice(0, Math.max(0, cells[0].findIndex((w) => hasTime([w]))));
@@ -606,7 +635,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       if (above) {
         c.room = roomName(textOf(above.words)).value.match(ROOM)?.[1] ?? '';
         c.state.room = secondReading(above.words, other) === letters(textOf(above.words)) ? 'ok' : 'check';
-      } else if (lastRoom) { c.room = lastRoom; c.state.room = 'check'; }
+      } else if (lastRoom) { c.room = lastRoom; c.state.room = 'check'; copied.add(c); }
     }
     if (c.room) lastRoom = c.room;
 
@@ -614,6 +643,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
     if (!c.procedure && !c.mrn && !c.initials) continue;
     out.push(c);
   }
+  // Where most rows print their own OR, one without it was not read: "Which OR?", never the OR of the case above.
+  if (hasRoomColumn && copied.size * 2 <= out.length) for (const c of out) if (copied.has(c)) { c.room = ''; c.state.room = 'unread'; }
   checkSurgeons(out, written, known);
   // "1:45" among "9:40 AM" and "12:30 PM" lost its half of the day, and so did "1:45" anywhere: nobody starts a case then.
   const halves = out.some((c) => /[AP]M$/i.test(c.time));

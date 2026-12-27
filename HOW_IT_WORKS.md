@@ -81,6 +81,11 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *Names sliced off with no "…".* A name that runs right up to the next column is marked "may be cut off", with suggestions, even when Epic shows no dots.
   - *An updated list keeps the full names.* If a new screenshot cuts a name off and that OR and time already has it in full, the full name stays and the app says so. Before, "PORT PLA…" replaced it. The same time written as 07:30 or 7:30 AM is no longer reported as a change.
   - *A radical hysterectomy is staffed before a radical vulvectomy* when there aren't enough seniors for both.
+  - *An OR the app can't read says "Which OR?".* It used to copy the OR of the case above. An OR it is unsure of has to be confirmed before anything is added, with one button for the whole room ("Yes, all 4 are KFK OR 11").
+  - *A case that only moved is one line* in "Changes from the weekly plan": "KFK OR 11: 8:00 AM LEEP (was 7:15 AM)", instead of one case added and one removed. If more than one case could be the one that moved, both lines stay.
+  - *Bigger rooms are staffed first.* A hysterectomy with lymph nodes goes before a port or tandem, and an R2 gets the hysterectomy before an ablation.
+  - *On a phone*, the strip of the screenshot opens at the field to check, such as the OR.
+  - *Copied text:* a case whose time is "TBD" keeps its OR and case name.
   - *"In Room", "In Recovery" and other statuses* beside the OR no longer end up in the OR's name.
   - *A case that goes to another attending* on an updated list stays the same case, and the nightly email says "(now ...)" beside it under the changes.
   - *Pagers.* When a day starts from the last one, a pager held by someone who is now post-call or away goes to someone who is there. A case without an OR yet gets staffed after the real rooms.

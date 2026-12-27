@@ -176,3 +176,21 @@ assert.deepEqual(readCases(clipped, clipped).map((c) => c.state.procedure), ['ch
 const gap1 = [...heading, ...row(30, { ...doe, procedure: 'INTERVAL' }), ...put(X.procedure, 58, 'WITH HIPEC'), ...row(90, roe)];
 const lostWord = readCases(gap1, gap1, [], [], [], [{ x0: X.procedure, x1: 640, y0: 44, y1: 54 }, { x0: 100, x1: 110, y0: 90, y1: 100 }]);
 assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.room]), [['INTERVAL [?] WITH HIPEC', 'check', 'ok'], ['TVH, USLS', 'ok', 'check']]);
+
+// ── Ninth review ──
+// "OR 11" read as "ORM" is OR 11 to check, and an OR nobody could read stays blank: never the one of the row above.
+{
+  const rooms = (third: string) => { const p = [...heading, ...row(30, doe), ...row(74, roe), ...row(118, { ...doe, room: third, mrn: '01234568' })]; return readCases(p, p); };
+  assert.deepEqual([rooms('KFK ORM')[2].room, rooms('KFK ORM')[2].state.room], ['KFK OR 11', 'check']);
+  const blankRoom = [...heading, ...row(30, doe), ...row(74, roe), ...row(118, { ...doe, room: '', mrn: '01234568' })];
+  assert.deepEqual(readCases(blankRoom, blankRoom).map((c) => [c.room, c.state.room]).at(2), ['', 'unread']);
+  // A list that prints each OR once, on its first row, still carries it down, to check.
+  const once = [...heading, ...row(30, doe), ...row(74, { ...roe, room: '' }), ...row(118, { ...doe, room: '', mrn: '01234568' })];
+  assert.deepEqual(readCases(once, once).map((c) => c.room), ['KFK OR 02', 'KFK OR 02', 'KFK OR 02']);
+}
+// A name sliced off against the next column: the attending is cut from it.
+{
+  const glued = [...heading, ...row(30, doe), ...row(74, { ...roe, procedure: '', surgeon: '' }), ...put(X.procedure, 74, 'CYSTECTOMY, OVARIAN,'), { text: 'LAPARCMbeki,', confidence: 90, x0: 930, y0: 74, x1: 1050, y1: 84 }, ...put(1055, 74, 'Thandi, MD')];
+  const [, c] = readCases(glued, glued);
+  assert.deepEqual([c.procedure, c.surgeon, c.state.procedure], ['CYSTECTOMY, OVARIAN, LAPARC', 'Mbeki', 'check']);
+}

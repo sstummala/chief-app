@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { addCases, casesNotIn, initialsOf, readOrPaste, scrubKnown, scrubProcedure, savedName, tagCases, withSavedNames, withPhi } from '../or-paste';
 import { looksMisread, suggestNames } from '../case-names';
-import { basicCase, changedLines, checkDay, formatNightEmail, freePagers, removedLines, suggestDay, restPostCall, spreadResidents } from '../nightly-plan';
+import { basicCase, changedLines, checkDay, formatNightEmail, freePagers, removedLines, suggestDay, restPostCall, spreadResidents, whatChanged } from '../nightly-plan';
 import { emptyDayPlan, type AssignmentBlock, type ScheduleResident } from '../schedule-builder';
 
 // Initials: a dot inside a surname is not the comma.
@@ -226,3 +226,30 @@ assert.deepEqual(suggestDay(rad, { services: ['GynOnc'], pagers: [] } as never, 
 assert.equal(offered('SACROCOLPOPEXY ROBOTIC WITH MIDURETHRAL…')[0], 'SACROCOLPOPEXY, ROBOTIC, WITH MIDURETHRAL SLING');
 assert.ok(offered('LAPAROSCOPY, SUR…').includes('LAPAROSCOPY, SURGICAL'));
 assert.ok(!offered('MYOMECTOMY ABDO…').some((n) => /ABDOMEN/.test(n)));
+
+// ── Ninth review ──
+// A new time or another OR is one change, not a case added and another taken out.
+const one = (room: string, cases: string[], label = 'Quill OR'): AssignmentBlock => ({ id: room, label, room, residentIds: ['r4'], cases });
+const early = mail([one('KFK OR 11', ['7:15 AM LEEP', '9:00 AM D&C'])]);
+assert.deepEqual(whatChanged(early, mail([one('KFK OR 11', ['8:00 AM LEEP', '9:00 AM D&C'])])), ['KFK OR 11: 8:00 AM LEEP (was 7:15 AM)']);
+assert.ok(whatChanged(early, mail([one('KFK OR 11', ['9:00 AM D&C']), one('KFK OR 12', ['7:15 AM LEEP'])])).includes('KFK OR 12: 7:15 AM LEEP (was in KFK OR 11)'));
+// Two could be the one that moved, or it has another attending: say what is gone and what is new.
+assert.deepEqual(whatChanged(mail([one('KFK OR 11', ['7:15 AM LEEP', '8:00 AM LEEP'])]), mail([one('KFK OR 11', ['1:00 PM LEEP'])])), ['KFK OR 11: 1:00 PM LEEP', 'Removed from KFK OR 11: 7:15 AM LEEP', 'Removed from KFK OR 11: 8:00 AM LEEP']);
+assert.ok(whatChanged(early, mail([one('KFK OR 11', ['9:00 AM D&C']), one('KFK OR 12', ['8:00 AM LEEP'], 'Hsu OR')])).includes('Removed from KFK OR 11: 7:15 AM LEEP'));
+// Its patient still joins on that line.
+const late = { room: 'KFK OR 11', time: '8:00 AM', procedure: 'LEEP', initials: 'AB', mrn: '1234567' };
+const lateTags = { ...tagCases({ include: {}, tags: {} } as never, '2027-01-11', [late]) };
+assert.match(withPhi('- KFK OR 11: 8:00 AM LEEP (was 7:15 AM)', '2027-01-11', lateTags), /\(was 7:15 AM\) — .*1234567/);
+// The biggest room gets the senior: a hysterectomy with nodes before a port and a tandem.
+const nodes = { ...emptyDayPlan(), or: [{ ...pair, id: 'p', room: 'HCH OR 8', residentIds: ['r4', 'r1'], cases: ['7:15 AM PORT PLACEMENT, INTRAPERITONEAL', '9:30 AM INSERTION, TANDEM AND OVOIDS'] }, { ...pair, id: 'n', room: 'HCH OR 3', residentIds: [], cases: ['7:30 AM HYSTERECTOMY, TOTAL ABDOMINAL, PELVIC AND PARA-AORTIC LYMPHADENECTOMY'] }] };
+assert.deepEqual(spreadResidents(nodes, { services: ['GynOnc'] }, [person('r4', 4), person('r1', 1)]).or.map((b) => b.residentIds), [[], ['r4', 'r1']]);
+// An R2 takes the hysterectomy, the R1 the ablation.
+const benignDay = { ...emptyDayPlan(), or: [{ ...pair, id: 'a', room: 'KFK OR 1', residentIds: ['r1'], cases: ['7:30 AM TLH, BS'] }, { ...pair, id: 'b', room: 'KFK OR 2', residentIds: ['r2'], cases: ['7:30 AM ENDOMETRIAL ABLATION'] }] };
+assert.deepEqual(spreadResidents(benignDay, { services: ['Benign Gyn'] }, [person('r1', 1), person('r2', 2)]).or.map((b) => b.residentIds), [['r2'], ['r1']]);
+// Sliced through a letter, with no "…": the last letter counts for little. With "…" it still counts.
+const his = [{ name: 'LAPAROSCOPY, EXCISION OF ENDOMETRIOSIS, POSSIBLE URETEROLYSIS', by: { mbeki: 1 }, count: 1 }];
+assert.equal(suggestNames('LAPAROSCOPY, EXCISION OF ENDOMETRIOSIS, PC', 'Mbeki', his, true)[0]?.name, his[0].name);
+assert.ok(suggestNames('MYOMECTOMY, ROBOTIC ASSISTED, LAPAROSCOF', '', [], true).some((s) => /LAPAROSCOPIC$/.test(s.name)));
+// A copied row whose time is still "TBD" keeps its OR and its operation.
+const tbd = readOrPaste(['Time\tStatus\tPatient\tMRN\tProcedure\tProvider', '7:30 AM\tScheduled\nKFK OR 01\tDoe, Ann\n40 y.o. / F\t1234567\tLEEP, CERVIX\tQuill, Ana, MD', 'TBD\tScheduled\nKFK OR 11\tRoe, Bea\n51 y.o. / F\t7654321\tCONE BIOPSY, CERVIX\tHsu, Lee, MD'].join('\n'));
+assert.deepEqual(tbd.cases.map((c) => [c.room, c.procedure, c.time]), [['KFK OR 01', 'LEEP, CERVIX', '7:30 AM'], ['KFK OR 11', 'CONE BIOPSY, CERVIX', undefined]]);

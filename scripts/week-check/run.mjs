@@ -64,6 +64,14 @@ const mustPass = new Set();
 const report = [];
 const browser = await chromium.launch();
 
+/** ORs that were read right but marked: she has to say so before anything is added. */
+async function confirmRooms(page) {
+  const yes = page.getByRole('button', { name: /^Yes, / });
+  let n = 0;
+  while (await yes.count()) { await yes.first().click(); n++; }
+  return n;
+}
+
 async function check(scenario) {
   const week = makeWeek(scenario, fresh);
   const files = await drawWeek(browser, week);
@@ -197,6 +205,7 @@ async function check(scenario) {
   }
   add({ ...n, seenOffered: names.seen[0], seen: names.seen[1], newHandled: n.newHandled, unseen: names.unseen[1] });
 
+  edits += 0.25 * await confirmRooms(page);
   await page.getByRole('button', { name: /^Add \d+ cases? to/ }).click();
   await page.waitForURL(/nightly/);
   const preview = page.getByLabel('Email preview');
@@ -277,6 +286,7 @@ async function check(scenario) {
     }
     const out = page.getByRole('radio', { name: /^Take (it|them) out/ });
     if (await out.count()) await out.check(); else log.push('updated list: it did not say that cases on Monday are gone or moved');
+    await confirmRooms(page);
     await page.getByRole('button', { name: /^Add \d+ cases? to/ }).click();
     await page.waitForURL(/nightly/);
     await preview.waitFor();

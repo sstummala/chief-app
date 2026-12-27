@@ -91,9 +91,9 @@ const NOT_BASIC = /hysterectomy|\br?-?t[lav]h\b|\blavh\b|\blsh\b|robot|\bra-|myo
 export const basicCase = (line: string): boolean => !line.trim() || (BASIC.test(line) && !NOT_BASIC.test(line));
 /** How big a room's biggest case is, to give the seniors there are to the biggest first. */
 const BIGGEST = /debulk|hipec|hypertherm|cytoreduc|exenterat|staging|radical\W+(?:\w+\W+){0,3}hysterectomy|hysterectomy\W+(?:\w+\W+){0,3}radical/i;
-const RADICAL = /radical/i;
-const SMALL = /\bleep\b|loop electro|coni[sz]|\bckc\b|biops|\beua\b|exam under|\bd\s*&\s*[ce]\b|curettage|lesion|\biud\b|brachy|tandem|hysteroscop/i;
-const roomSize = (b: AssignmentBlock): number => Math.max(0, ...(b.cases ?? []).filter((c) => c.trim()).map((c) => (BIGGEST.test(c) ? 3 : RADICAL.test(c) ? 2.5 : basicCase(c) || (SMALL.test(c) && !NOT_BASIC.test(c)) ? 1 : 2)));
+const BIG = /radical|(?:hysterectomy|\bt[lav]h\b|\brta?lh\b).*(?:lymph|\bnodes?\b)|(?:lymphadenectomy|node dissection).*hysterectomy/i;
+const SMALL = /\bleep\b|loop electro|coni[sz]|\bckc\b|biops|\beua\b|exam under|\bd\s*&\s*[ce]\b|curettage|lesion|\biud\b|brachy|tandem|hysteroscop|\bports?\b|catheter|ablation|cerclage/i;
+const roomSize = (b: AssignmentBlock): number => Math.max(0, ...(b.cases ?? []).filter((c) => c.trim()).map((c) => (BIGGEST.test(c) ? 3 : BIG.test(c) ? 2.5 : basicCase(c) || (SMALL.test(c) && !NOT_BASIC.test(c)) ? 1 : 2)));
 const basicRoom = (b: AssignmentBlock): boolean => (b.cases ?? []).every(basicCase);
 
 /** Nobody and nothing is assigned yet. A day can be empty and still hold a line she typed: `hasTypedText`. */
@@ -343,10 +343,10 @@ export function spreadResidents(plan: DayPlan, config: Pick<RotationScheduleConf
     const from = seniorRooms.filter((x) => led(x) && !x.note && roomSize(x) < roomSize(b)).sort((x, y) => roomSize(x) - roomSize(y))[0];
     if (from) [b.residentIds, from.residentIds] = [from.residentIds, b.residentIds];
   }
-  // An R1 alone on a bigger case changes places with an R2 or above alone on a basic one.
+  // An R1 alone on a bigger case changes places with an R2 or above alone on a basic or smaller one.
   const alone = (b: AssignmentBlock) => (inRoom(b).length === 1 ? inRoom(b)[0] : undefined);
   for (const b of benign.filter((x) => !basicRoom(x) && alone(x)?.pgyLevel === 1)) {
-    const other = benign.find((x) => basicRoom(x) && (alone(x)?.pgyLevel ?? 0) >= 2);
+    const other = benign.filter((x) => (basicRoom(x) || roomSize(x) < roomSize(b)) && (alone(x)?.pgyLevel ?? 0) >= 2).sort((x, y) => roomSize(x) - roomSize(y))[0];
     if (!other) break;
     const [r1, older] = [alone(b)!.id, alone(other)!.id];
     b.residentIds = b.residentIds.map((id) => (id === r1 ? older : id));
@@ -912,6 +912,33 @@ export function removedLines(before: string, after: string): string[] {
   const rooms = new Set(now.map((l) => l.room));
   const gone = was.filter((l) => l.room && !rooms.has(l.room) && !l.isCase).map((l) => `Removed: ${l.text.split(': ')[0]}`);
   return [...gone, ...was.filter((l) => l.isCase && !keys.has(l.key)).map((l) => `Removed from ${l.text}`)];
+}
+
+/**
+ * Everything that differs, for the top of tonight's email. A case that only
+ * changed its time or its room is one line ("8:00 AM LEEP (was 7:15 AM)"), not
+ * a case added and another taken out. Only when one case fits: same operation,
+ * same attending, gone from one place and new in one other.
+ */
+export function whatChanged(before: string, after: string): string[] {
+  const [was, now] = [emailLines(before), emailLines(after)];
+  const lacks = (lines: EmailLine[]) => { const keys = new Set(lines.map((l) => l.key)); return (l: EmailLine) => !!l.isCase && !keys.has(l.key); };
+  const [gone, added] = [was.filter(lacks(now)), now.filter(lacks(was))];
+  const what = (l: EmailLine) => `${(l.said ?? l.text).slice(l.room!.length + 2).replace(/^\s*\d{1,2}:?\d{2}\s*(?:[AP]M\b)?[\s:-]*/i, '').trim().toLowerCase()}|${l.by ?? ''}`;
+  const clock = (l: EmailLine) => l.text.slice(l.room!.length + 2).match(/^\s*(\d{1,2}:?\d{2}(?:\s*[AP]M\b)?)/i)?.[1];
+  let lines = changedLines(before, after);
+  let removed = removedLines(before, after);
+  for (const n of added) {
+    const fits = gone.filter((g) => what(g) === what(n));
+    if (fits.length !== 1 || added.filter((a) => what(a) === what(n)).length !== 1) continue;
+    const [g] = fits;
+    const [from, to] = [clock(g), clock(n)];
+    if (!from || !to) continue;
+    const old = [from !== to && from, g.room !== n.room && `in ${g.room}`].filter(Boolean).join(' ');
+    lines = lines.map((l) => (l === n.text ? `${l} (was ${old})` : l));
+    removed = removed.filter((l) => l !== `Removed from ${g.text}`);
+  }
+  return [...lines, ...removed];
 }
 
 interface EmailLine { text: string; key: string; /** The case without its attending, as written. */ said?: string; room?: string; isCase?: boolean; /** The case's attending. */ by?: string; /** More than one attending in its room. */ shared?: boolean }

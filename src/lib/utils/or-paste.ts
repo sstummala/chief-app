@@ -172,7 +172,7 @@ const COLUMN: Record<CopiedColumn, RegExp> = { procedure: /^proc(edures?)?\b.{0,
 
 const HEADING_CELL = /^(time|patient|mrn|room|status|surgeon|provider|attending)/i;
 const isHeading = (cells: string[]) => cells.length > 2 && cells.some((c) => COLUMN.procedure.test(c.trim())) && cells.some((c) => HEADING_CELL.test(c.trim())) && !MRN.test(cells.join(' '));
-const ONLY_TIME = new RegExp(`^(?:${TIME.source.replace(/\\b/g, '')}|TF|to follow)$`, 'i');
+const ONLY_TIME = new RegExp(`^(?:${TIME.source.replace(/\\b/g, '')}|TF|TBD|to follow)$`, 'i');
 
 /**
  * One line per case. A cell on two lines in Epic ("Scheduled" over "KFK OR 04",
@@ -557,7 +557,7 @@ export function withPhi(email: string, dateIso: string, store: OrPhiStore): stri
     const tag = room === null ? undefined : tags[`${room}|${t}`] ?? tags[`${room}|${t.replace(/ \([^()]+\)$/, '')}`];
     if (tag) return `${l} — ${tag}`;
     // "KFK OR 04: 7:30 AM TLH", a line of the changes: it says its own room.
-    const own = t.match(/^([^:]+): (.+)$/);
+    const own = t.replace(/ \(was [^()]+\)$/, '').match(/^([^:]+): (.+)$/);
     const ownTag = own ? tags[`${roomKey(own[1])}|${own[2]}`] ?? tags[`${roomKey(own[1])}|${own[2].replace(/ \([^()]+\)$/, '')}`] : undefined;
     if (ownTag) return `${l} — ${ownTag}`;
     // "HCH OR 07 (Quill): Elm, Birch". Any other heading ends the room, so a patient never lands on another room's case.
