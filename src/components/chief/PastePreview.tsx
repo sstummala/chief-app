@@ -8,9 +8,9 @@ import { mondayOfIso } from '@/lib/utils/chief-emails';
 import { nextWorkday, type ScheduleResident } from '@/lib/utils/schedule-builder';
 import type { MasterSchedule } from '@/lib/utils/master-schedule';
 import { AlreadyThere, PasteLeftOut, PastedCases, OrImagesReview, usePickedNames } from '@/components/chief/OrImageReview';
-import { caseLine, type PastedCase } from '@/lib/utils/or-paste';
+import { caseLine, type PastedCase, savedName } from '@/lib/utils/or-paste';
 import {
-  applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, leftOver, readPaste, type Paste,
+  applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, leftOver, readPaste, savedOr, type Paste,
 } from '@/lib/utils/paste-box';
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import type { ChiefService } from '@/lib/utils/team-sync';
@@ -189,6 +189,7 @@ export function ImagePaste({ files, onFiles, today, master, services, service: u
       <h2 className="text-[16px] font-bold">OR schedule from {files.length === 1 ? 'a screenshot' : `${files.length} screenshots`}</h2>
       <OrImagesReview
         files={files} onFiles={onFiles} today={today} onCancel={onCancel} leftOver={(date, cases) => leftOver(service.name, date, cases)}
+        savedFor={(date, c) => savedName(savedOr(service.name, date), c)}
         controls={
           <label className="flex items-center gap-2">For
             <select className={selectClass} value={service.name} onChange={(e) => setPickedService(e.target.value)}>

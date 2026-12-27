@@ -1,6 +1,6 @@
 // What the second independent review found (2026-12-26). Made-up patients, MRNs and surgeons only.
 import assert from 'node:assert/strict';
-import { addCases, casesNotIn, initialsOf, readOrPaste, scrubKnown, scrubProcedure, tagCases, withPhi } from '../or-paste';
+import { addCases, casesNotIn, initialsOf, readOrPaste, scrubKnown, scrubProcedure, savedName, tagCases, withSavedNames, withPhi } from '../or-paste';
 import { looksMisread, suggestNames } from '../case-names';
 import { basicCase, changedLines, checkDay, formatNightEmail, freePagers, removedLines, suggestDay, restPostCall, spreadResidents } from '../nightly-plan';
 import { emptyDayPlan, type AssignmentBlock, type ScheduleResident } from '../schedule-builder';
@@ -208,3 +208,21 @@ assert.ok(checkDay(oncDay, { services: ['GynOnc'], pagers: ['GynOnc'] } as never
 assert.ok(suggestNames('PORT PLACEMENT, INTRA…', '', [], true).every((s) => !/INTRAUTERINE/.test(s.name)));
 assert.ok(suggestNames('VAGINAL HYSTERECTOMY WITH UTEROS…', '', [], true).every((s) => !s.why.startsWith('word completed') || !s.label));
 assert.ok(offered('VAGINAL HYSTERECTOMY WITH UTEROS…').some((n) => /SUSPENSION$/.test(n)));
+
+// ── Eighth review ──
+// An updated list that cuts a name off keeps the full one already on the day, and never guesses between two.
+const fullDay: AssignmentBlock = { id: 'p', label: 'Quill OR', room: 'KFK OR 04', residentIds: ['r4'], cases: ['7:30 AM PORT PLACEMENT, INTRAPERITONEAL', '9:30 AM D&C'] };
+const cutOne = { room: 'KFK OR 4', time: '07:30', procedure: 'PORT PLA…', surgeon: 'Quill' };
+assert.equal(savedName([fullDay], cutOne), 'PORT PLACEMENT, INTRAPERITONEAL');
+assert.equal(savedName([fullDay], { ...cutOne, surgeon: 'Okafor' }), null);
+assert.equal(savedName([fullDay], { ...cutOne, time: '9:30 AM' }), null);
+assert.equal(savedName([fullDay], { ...cutOne, procedure: 'PORT PLACEMENT' }), null, 'only a name that is cut off');
+assert.deepEqual(addCases([fullDay], withSavedNames([fullDay], [cutOne, { ...cutOne, time: '9:30 AM', procedure: 'D&C' }])).map((b) => b.cases), [['07:30 PORT PLACEMENT, INTRAPERITONEAL', '9:30 AM D&C']]);
+// One case, its time written two ways, has not changed.
+assert.deepEqual([changedLines, removedLines].map((f) => f(mail([fullDay]), mail([{ ...fullDay, cases: ['07:30 PORT PLACEMENT, INTRAPERITONEAL', '0930 D&C'] }]))), [[], []]);
+// The radical hysterectomy before the vulvectomy, when one senior is there.
+const rad = { ...emptyDayPlan(), or: [{ ...pair, id: 'v', room: 'HCH OR 1', residentIds: [], cases: ['7:30 AM VULVECTOMY, RADICAL'] }, { ...pair, id: 'h', room: 'HCH OR 2', residentIds: [], cases: ['7:30 AM HYSTERECTOMY, RADICAL, WITH NODES'] }] };
+assert.deepEqual(suggestDay(rad, { services: ['GynOnc'], pagers: [] } as never, '2027-01-12', [person('r4', 4)], {}, new Map()).plan.or.map((b) => b.residentIds.length), [0, 1]);
+assert.equal(offered('SACROCOLPOPEXY ROBOTIC WITH MIDURETHRAL…')[0], 'SACROCOLPOPEXY, ROBOTIC, WITH MIDURETHRAL SLING');
+assert.ok(offered('LAPAROSCOPY, SUR…').includes('LAPAROSCOPY, SURGICAL'));
+assert.ok(!offered('MYOMECTOMY ABDO…').some((n) => /ABDOMEN/.test(n)));

@@ -28,7 +28,7 @@ import { conferenceNote, lastPlannedDay, notInOn, postCallOn, withWeekChanges } 
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
-import { caseLine, casesNotIn, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
+import { caseLine, casesNotIn, savedName, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
 import { AlreadyThere, PasteLeftOut, PastedCases, ChooseScreenshots, DropHint, OrImagesReview, usePickedNames, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
@@ -203,6 +203,8 @@ export function NightlyPlanner({
     if (found.length > 1) setWhole(true);
     toast.success(`Added ${total} case${total === 1 ? '' : 's'} to ${found.length === 1 ? `${weekdayName(found[0].date)} ${mmdd(found[0].date)}` : `${found.length} days`}.`, { description: 'Check them against Epic.' });
   }
+
+  const orOn = (date: string) => loadDayPlan(date === dateIso ? week : loadWeekSchedule(rotationName, mondayOf(date)), date).or;
 
   function addPastedCases() {
     const cases = pastedCases;
@@ -550,7 +552,7 @@ export function NightlyPlanner({
           >
             {shots.files.length > 0 && (
               <div className="mb-3 rounded-lg border border-primary/30 bg-muted/40 p-3">
-                <OrImagesReview files={shots.files} onFiles={shots.add} today={localToday()} openDay={dateIso} onCancel={shots.clear} onAdd={addScreenshots} leftOver={(date, cases) => casesNotIn(loadDayPlan(date === dateIso ? week : loadWeekSchedule(rotationName, mondayOf(date)), date).or, cases)} />
+                <OrImagesReview files={shots.files} onFiles={shots.add} today={localToday()} openDay={dateIso} onCancel={shots.clear} onAdd={addScreenshots} leftOver={(date, cases) => casesNotIn(orOn(date), cases)} savedFor={(date, c) => savedName(orOn(date), c)} />
               </div>
             )}
             {orPaste !== null && !shots.files.length && (

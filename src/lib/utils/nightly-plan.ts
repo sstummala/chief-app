@@ -21,6 +21,7 @@
  * Case lines are procedures only. Patient names never go in the app.
  */
 
+import { minutesOf } from './or-paste';
 import {
   attendingsOf, loadWeekSchedule, mondayOf, previousWorkdays, unavailableResidentIdsOn, emptyDayPlan, orName, personTag,
   type DayPlan, type AssignmentBlock, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
@@ -89,9 +90,10 @@ const BASIC = /hysterosc|\bd\s*&\s*c\b|curettage|diagnostic|tubal|steriliz|salpi
 const NOT_BASIC = /hysterectomy|\br?-?t[lav]h\b|\blavh\b|\blsh\b|robot|\bra-|myomectomy|pexy|colpo(?!scopy)|sling|fistula|radical|debulk|staging|laparotomy|\bxl\b|\bex lap\b|exenteration|lymph|endometriosis|vulvectomy|cesarean|ooph|\bbso\b|cystectomy|adhesion|\bloa\b/i;
 export const basicCase = (line: string): boolean => !line.trim() || (BASIC.test(line) && !NOT_BASIC.test(line));
 /** How big a room's biggest case is, to give the seniors there are to the biggest first. */
-const BIGGEST = /debulk|hipec|hypertherm|cytoreduc|exenterat|radical|staging/i;
+const BIGGEST = /debulk|hipec|hypertherm|cytoreduc|exenterat|staging|radical\W+(?:\w+\W+){0,3}hysterectomy|hysterectomy\W+(?:\w+\W+){0,3}radical/i;
+const RADICAL = /radical/i;
 const SMALL = /\bleep\b|loop electro|coni[sz]|\bckc\b|biops|\beua\b|exam under|\bd\s*&\s*[ce]\b|curettage|lesion|\biud\b|brachy|tandem|hysteroscop/i;
-const roomSize = (b: AssignmentBlock): number => Math.max(0, ...(b.cases ?? []).filter((c) => c.trim()).map((c) => (BIGGEST.test(c) ? 3 : basicCase(c) || (SMALL.test(c) && !NOT_BASIC.test(c)) ? 1 : 2)));
+const roomSize = (b: AssignmentBlock): number => Math.max(0, ...(b.cases ?? []).filter((c) => c.trim()).map((c) => (BIGGEST.test(c) ? 3 : RADICAL.test(c) ? 2.5 : basicCase(c) || (SMALL.test(c) && !NOT_BASIC.test(c)) ? 1 : 2)));
 const basicRoom = (b: AssignmentBlock): boolean => (b.cases ?? []).every(basicCase);
 
 /** Nobody and nothing is assigned yet. A day can be empty and still hold a line she typed: `hasTypedText`. */
@@ -898,7 +900,7 @@ export function changedLines(before: string, after: string): string[] {
   return emailLines(after).flatMap((l) => {
     const was = old.get(l.key);
     // In a shared room the line above doesn't say which case went to the other attending.
-    if (was) return l.isCase && was.by && l.by && was.by !== l.by && (was.shared || l.shared) ? [`${l.key} (now ${l.by})`] : [];
+    if (was) return l.isCase && was.by && l.by && was.by !== l.by && (was.shared || l.shared) ? [`${l.said ?? l.key} (now ${l.by})`] : [];
     return /^(OR|Clinic|Rounding):?$/.test(l.text) ? [] : [l.text];
   });
 }
@@ -912,7 +914,10 @@ export function removedLines(before: string, after: string): string[] {
   return [...gone, ...was.filter((l) => l.isCase && !keys.has(l.key)).map((l) => `Removed from ${l.text}`)];
 }
 
-interface EmailLine { text: string; key: string; room?: string; isCase?: boolean; /** The case's attending. */ by?: string; /** More than one attending in its room. */ shared?: boolean }
+interface EmailLine { text: string; key: string; /** The case without its attending, as written. */ said?: string; room?: string; isCase?: boolean; /** The case's attending. */ by?: string; /** More than one attending in its room. */ shared?: boolean }
+
+/** "0730 LEEP", "07:30 LEEP" and "7:30 AM LEEP" are one case. */
+const sameTime = (line: string): string => { const at = minutesOf(line); return at === null ? line : `${at} ${line.replace(/^\s*\d{1,2}:?\d{2}\s*([AP]M)?[\s:-]*/i, '')}`; };
 
 /**
  * The lines of a night's email. A case says its own room ("KFK OR 04: 7:30 AM
@@ -930,7 +935,7 @@ function emailLines(email: string): EmailLine[] {
     if (/^\S/.test(raw)) inOr = /^(?:\S.*\s)?OR:/.test(raw);
     if (inOr && /^ {4}\S/.test(raw) && room) {
       const whose = attendings.find((a) => text.endsWith(` (${a})`));
-      out.push({ text: `${room}: ${text}`, key: `${room}: ${whose ? text.slice(0, -whose.length - 3) : text}`, room, isCase: true, by: whose ?? (attendings.length === 1 ? attendings[0] : undefined), shared: attendings.length > 1 });
+      out.push({ text: `${room}: ${text}`, key: `${room}: ${sameTime(whose ? text.slice(0, -whose.length - 3) : text)}`, said: `${room}: ${whose ? text.slice(0, -whose.length - 3) : text}`, room, isCase: true, by: whose ?? (attendings.length === 1 ? attendings[0] : undefined), shared: attendings.length > 1 });
       continue;
     }
     if (inOr && /^ {2}\S/.test(raw)) {

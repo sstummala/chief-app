@@ -88,7 +88,7 @@ export function looksMisread(text: string, used: UsedName[]): boolean {
 }
 
 /** The likeliest ends of a cut word, likeliest first. More than the word list can say: "SALP…" is rarely a salpingotomy. */
-const LIKELY = ['salpingectomy', 'salpingo-oophorectomy', 'hysterectomy', 'hysteroscopy', 'cystoscopy', 'cystectomy', 'myomectomy', 'oophorectomy', 'laparoscopic', 'laparoscopy', 'laparotomy', 'lymphadenectomy', 'sacrocolpopexy', 'colporrhaphy', 'endometrial', 'endometriosis', 'excision', 'dilation', 'curettage', 'ablation', 'biopsy', 'trachelectomy', 'vulvectomy', 'conization', 'exploratory', 'debulking', 'bilateral', 'unilateral', 'uterosacral', 'suspension', 'polypectomy', 'removal', 'insertion', 'sentinel', 'adhesions', 'radical', 'robotic', 'mirena', 'vagina', 'vulva', 'cervix', 'perineum'];
+const LIKELY = ['salpingectomy', 'salpingo-oophorectomy', 'hysterectomy', 'hysteroscopy', 'cystoscopy', 'cystectomy', 'myomectomy', 'oophorectomy', 'laparoscopic', 'laparoscopy', 'laparotomy', 'lymphadenectomy', 'sacrocolpopexy', 'colporrhaphy', 'endometrial', 'endometriosis', 'excision', 'dilation', 'curettage', 'ablation', 'biopsy', 'trachelectomy', 'vulvectomy', 'conization', 'exploratory', 'debulking', 'bilateral', 'unilateral', 'uterosacral', 'suspension', 'polypectomy', 'removal', 'insertion', 'sentinel', 'adhesions', 'radical', 'robotic', 'surgical', 'septum', 'abdominal', 'mirena', 'vagina', 'vulva', 'cervix', 'perineum'];
 function endings(word: string, before: string, vocabulary: Set<string>): string[] {
   // Both tubes or both adnexa is what usually follows, unless the line has said so already.
   if (word.length >= 3 && 'bilateral'.startsWith(word) && !/salping|ooph|\bbso?\b/i.test(before)) return ['bilateral salpingectomy', 'bilateral salpingo-oophorectomy', 'bilateral'];
@@ -97,9 +97,12 @@ function endings(word: string, before: string, vocabulary: Set<string>): string[
   // "DIAGNOSTIC LAPAR…" ends in the noun.
   if (/\b(diagnostic|operative)\W*$/i.test(before)) likely.sort((a, b) => Number(/scopy$/.test(b)) - Number(/scopy$/.test(a)));
   if (/\b(port|catheter|chemo\w*)\b/i.test(before) && 'intraperitoneal'.startsWith(word)) return ['intraperitoneal'];
+  if (/\b(removal|insertion)( of)?\W*$/i.test(before) && 'intrauterine'.startsWith(word)) return ['intrauterine device'];
   if (word.length < 4) return likely.slice(0, 3);
-  return [...new Set([...likely, ...[...vocabulary].filter((v) => v.startsWith(word) && !v.endsWith('ally'))])].slice(0, 3);
+  return [...new Set([...likely, ...[...vocabulary].filter((v) => v.startsWith(word) && !v.endsWith('ally') && !(v === 'abdomen' && !/\bof( the)?\W*$/i.test(before)))])].slice(0, 3);
 }
+
+const FOLLOWS: Record<string, string> = { midurethral: 'sling', lysis: 'of adhesions', sentinel: 'lymph node biopsy', uterosacral: 'ligament suspension', sacrospinous: 'ligament fixation', intrauterine: 'device', tubal: 'ligation' };
 
 /** The line with each misread word put right, and a cut last word completed. */
 function repaired(text: string, cut: boolean, used: UsedName[]): string[] {
@@ -115,6 +118,8 @@ function repaired(text: string, cut: boolean, used: UsedName[]): string[] {
     const upper = part === part.toUpperCase();
     const end = part.match(/[,;]$/)?.[0] ?? '';
     const next = ways.length && ways.length <= 3 ? ways.map((w) => (before ?? '') + (upper ? w.toUpperCase() : w) + end) : [part];
+    // What nearly always comes after a whole last word: "MIDURETHRAL…" is a sling.
+    if (cut && i === parts.length - 1) { const after = FOLLOWS[plain(ways.length === 1 ? ways[0] : word)]; if (after && next.length === 1) next[0] = `${next[0]} ${upper ? after.toUpperCase() : after}`; }
     options = options.flatMap((o) => next.map((n) => [...o, n])).slice(0, 4);
   });
   return options.map((o) => o.join(' ')).filter((o) => o !== parts.join(' '));

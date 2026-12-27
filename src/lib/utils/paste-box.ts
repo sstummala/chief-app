@@ -14,7 +14,7 @@ import { sameName, teamOn, type MasterSchedule } from './master-schedule';
 import { loadConferences, mergeEvents, parseAssignmentEmail, saveConferences, type ConferenceEvent } from './conferences';
 import { hasTypedText, isEmptyPlan, servicesOf } from './nightly-plan';
 import { draftNight } from './nightly-draft';
-import { loadOrPhi, mentionsPatient, readOrPaste, saveOrPhi, tagCases, untagCases, keepTagsFor, casesNotIn, type PastedCase } from './or-paste';
+import { loadOrPhi, mentionsPatient, readOrPaste, saveOrPhi, tagCases, untagCases, keepTagsFor, casesNotIn, withSavedNames, type PastedCase } from './or-paste';
 import { addressesIn, loadAddressBook, saveAddressBook, type AddressBook } from './outlook';
 import type { RotationTeam } from './rotation-team';
 import {
@@ -189,9 +189,10 @@ export function dateIn(text: string, today: string): string | null {
  * that is new to the day is staffed.
  */
 export function applyOrCases(
-  service: ChiefService, dateIso: string, cases: PastedCase[],
+  service: ChiefService, dateIso: string, found: PastedCase[],
   opts: { master: MasterSchedule | null; teams: RotationTeam[]; today: string; withPatients: boolean; /** The list is the whole day: cases that are not on it go. */ replace?: boolean },
 ): void {
+  const cases = withSavedNames(savedOr(service.name, dateIso), found);
   const team = opts.master ? teamOn(opts.master, dateIso, service.masterRotations) : null;
   if (team) for (const p of missingFromRoster(team.team, loadResidents())) addResident(p.name, p.pgy);
   const draft = draftNight(service, dateIso, opts.master, opts.teams, undefined, cases, opts.replace)!;
@@ -207,5 +208,8 @@ export function applyOrCases(
 
 /** Cases already on that day which this list does not have. She decides whether they go. */
 export function leftOver(service: string, dateIso: string, cases: PastedCase[]): { room: string; line: string }[] {
-  return casesNotIn(loadDayPlan(loadWeekSchedule(service, mondayOf(dateIso)), dateIso).or, cases);
+  return casesNotIn(savedOr(service, dateIso), cases);
 }
+
+/** The ORs already on that day. */
+export const savedOr = (service: string, dateIso: string) => loadDayPlan(loadWeekSchedule(service, mondayOf(dateIso)), dateIso).or;

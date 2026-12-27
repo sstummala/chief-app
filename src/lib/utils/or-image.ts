@@ -511,6 +511,9 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       // A word alone on its line that runs up to the next column was too long for this one: its end can be cut off without a "…".
       const next = columns[columns.findIndex((h) => h.column === 'procedure') + 1]?.x0;
       if (next && c.procedureWraps && toLines(words, height).some((l) => l.words.length === 1 && l.words[0].x1 > next - height * 1.2)) c.state.procedure = 'check';
+      // One line that runs right up to the next column: sliced off there when Epic shows no "…". Whole or not, hers to say.
+      const ends = Math.max(0, ...toLines(words, height).slice(-1).flatMap((l) => l.words.map((w) => w.x1)));
+      if (next && !c.procedureWraps && ends > next - height * 2) c.maybeCut = true;
       // "CONIZATION," or "… WITH": more was meant to follow.
       c.cut = CUT.test(c.procedure) || /(,|\b(?:WITH|AND|OF))$/i.test(textOf(words).trim());
       if (c.cut || !PROCEDURE_HINT.test(c.procedure)) {
@@ -520,6 +523,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
           c.procedure = notes; c.cut = false; c.state.procedure = 'check';
         } else if (c.cut) c.state.procedure = 'check';
       }
+      if (c.cut || !c.procedure) c.maybeCut = false; else if (c.maybeCut) c.state.procedure = 'check';
       c.canceled = /\bcancell?ed\b/i.test(textOf(cell('status')));
       const room = cell('room').length ? cell('room') : roomInStatus(cell('status'));
       const mrn = cell('mrn').length ? cell('mrn') : cell('patient').filter(isMrn);
@@ -575,8 +579,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       const value = read[k];
       if (!value) continue;
       const ws = from[k] ?? [];
-      // "l:00 PM" and "1:00 PM" are one reading of a time.
-      const alike = (s: string) => (k === 'time' ? letters(s).replace(/[IL]/g, '1').replace(/O/g, '0') : letters(s));
+      // "l:00 PM" and "1:00 PM" are one reading of a time, "OR O8" and "OR 08" of a room.
+      const alike = (s: string) => (k === 'time' || k === 'room' ? letters(s).replace(/[IL]/g, '1').replace(/O/g, '0') : letters(s));
       const agrees = ws.length > 0 && alike(secondReading(ws, other)) === alike(textOf(ws));
       // "AM" beside the time is short and often read with little confidence.
       const confidence = ws.length ? Math.min(...ws.filter((w) => letters(w.text) && !(k === 'time' && ws.length > 1 && /^[AP]M$/i.test(w.text))).map((w) => w.confidence)) : k === 'initials' ? 0 : SURE;

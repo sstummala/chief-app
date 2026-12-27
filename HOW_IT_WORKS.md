@@ -78,6 +78,9 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *Fewer false "cut off" warnings.* A whole name that ends near the edge of the column is marked "may be cut off", and "Looks right" clears it.
   - *Changes email.* When a whole OR is canceled, each of its cases is named, not only the room.
   - *Copied text can be fixed before adding.* A case with no OR, or a name that is cut off, has a box to type in.
+  - *Names sliced off with no "…".* A name that runs right up to the next column is marked "may be cut off", with suggestions, even when Epic shows no dots.
+  - *An updated list keeps the full names.* If a new screenshot cuts a name off and that OR and time already has it in full, the full name stays and the app says so. Before, "PORT PLA…" replaced it. The same time written as 07:30 or 7:30 AM is no longer reported as a change.
+  - *A radical hysterectomy is staffed before a radical vulvectomy* when there aren't enough seniors for both.
   - *"In Room", "In Recovery" and other statuses* beside the OR no longer end up in the OR's name.
   - *A case that goes to another attending* on an updated list stays the same case, and the nightly email says "(now ...)" beside it under the changes.
   - *Pagers.* When a day starts from the last one, a pager held by someone who is now post-call or away goes to someone who is there. A case without an OR yet gets staffed after the real rooms.

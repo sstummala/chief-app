@@ -302,8 +302,10 @@ function withoutAttending(line: string, attendings: string[]): string {
   return who ? line.slice(0, -who.length - 3) : line;
 }
 
-const minutesOf = (line: string): number | null => {
-  const m = line.match(/^\s*(\d{1,2}):?(\d{2})\b\s*([AP])?/i);
+const withoutTime = (line: string) => line.replace(/^\s*\d{1,2}:?\d{2}\s*([AP]M\b)?[\s:-]*/i, '');
+/** Minutes after midnight, from "7:30 AM", "0730" or "07:30" at the start of a line. */
+export const minutesOf = (line: string): number | null => {
+  const m = line.match(/^\s*(\d{1,2}):?(\d{2})\b\s*(?:([AP])M\b)?/i);
   if (!m) return null;
   const hour = Number(m[1]);
   return (m[3] ? (hour % 12) + (/p/i.test(m[3]) ? 12 : 0) : hour) * 60 + Number(m[2]);
@@ -442,8 +444,34 @@ function sameCase(line: string, attendings: string[], c: PastedCase, room: boole
   if (whose && c.surgeon && whose.toLowerCase() !== c.surgeon.toLowerCase()) return room && plain === caseLine(c);
   if (plain === caseLine(c)) return true;
   const at = minutesOf(plain);
-  return at !== null && at === minutesOf(caseLine(c)) && alike(plain.replace(/^\s*\d{1,2}:?\d{2}\s*([AP]M)?[\s:-]*/i, ''), c.procedure);
+  return at !== null && at === minutesOf(caseLine(c)) && alike(withoutTime(plain), c.procedure);
 }
+
+/**
+ * Epic cut a name off that this day already has in full: the same OR and time,
+ * the same attending, and a name that starts the same way. The full one stays,
+ * so an updated list doesn't undo what she completed.
+ */
+export function savedName(or: AssignmentBlock[], c: PastedCase): string | null {
+  if (!/(\.{2,}|…)\W*$/.test(c.procedure) || !/\d/.test(c.room) || !c.time) return null;
+  const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9&]/g, '');
+  const start = flat(c.procedure);
+  if (start.length < 4) return null;
+  const names = new Set<string>();
+  for (const b of or) {
+    if (!b.room || roomKey(b.room) !== roomKey(c.room)) continue;
+    const whose = attendingsOf(b);
+    for (const l of b.cases ?? []) {
+      const by = whose.find((a) => l.trim().endsWith(` (${a})`)) ?? (whose.length === 1 ? whose[0] : undefined);
+      const line = withoutAttending(l.trim(), whose);
+      if (minutesOf(line) !== minutesOf(caseLine(c)) || (by && c.surgeon && by.toLowerCase() !== c.surgeon.toLowerCase())) continue;
+      const name = withoutTime(line);
+      if (!/(\.{2,}|…)\W*$/.test(name) && flat(name).startsWith(start) && flat(name) !== start) names.add(name);
+    }
+  }
+  return names.size === 1 ? [...names][0] : null;
+}
+export const withSavedNames = (or: AssignmentBlock[], cases: PastedCase[]): PastedCase[] => cases.map((c) => { const name = savedName(or, c); return name ? { ...c, procedure: name } : c; });
 
 /** The day's cases that are not in this list: canceled, moved to another time or room, or never on it. */
 export function casesNotIn(or: AssignmentBlock[], cases: PastedCase[]): { id: string; room: string; line: string }[] {

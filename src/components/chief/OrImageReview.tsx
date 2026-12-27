@@ -203,13 +203,15 @@ const PLAN_FIELDS: CaseField[] = ['room', 'time', 'surgeon', 'procedure'];
  * she checks against the pictures before anything is saved. The pictures, the
  * names on them and the rows live in this component only and go when it closes.
  */
-export function OrImagesReview({ files, today, openDay, leftOver, controls, onFiles, onAdd, onCancel }: {
+export function OrImagesReview({ files, today, openDay, leftOver, savedFor, controls, onFiles, onAdd, onCancel }: {
   files: File[];
   today: string;
   /** Nightly: the day that is open, for a single picture with no date on it. */
   openDay?: string;
   /** Cases already on a day that these don't include. */
   leftOver: (date: string, cases: PastedCase[]) => LeftOver[];
+  /** The full name already on that day for a case Epic cut off (`savedName`). */
+  savedFor: (date: string, c: PastedCase) => string | null;
   /** A service picker, where the page has one. */
   controls?: ReactNode;
   onFiles: (files: File[]) => void;
@@ -331,10 +333,12 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
   const read = shots.filter((s) => s.rows);
   const withCases = read.filter((s) => going(s.rows!).length);
   const undated = withCases.filter((s) => !dayOf(s));
-  const total = withCases.reduce((n, s) => n + going(s.rows!).length, 0);
+  const total = withCases.filter(dayOf).reduce((n, s) => n + going(s.rows!).length, 0);
   const unsure = withCases.reduce((n, s) => n + unsureIn(s.rows!), 0);
   const blocked = withCases.reduce((n, s) => n + s.rows!.filter(problem).length, 0);
-  const cut = withCases.reduce((n, s) => n + going(s.rows!).filter((r) => r.cut).length, 0);
+  /** Epic cut this name off, and the day already has it in full: adding keeps the full one. */
+  const already = (s: Shot, r: Row) => { const d = r.cut && dayOf(s); return d ? savedFor(d, toCases([r], false)[0]) : null; };
+  const cut = withCases.reduce((n, s) => n + going(s.rows!).filter((r) => r.cut && !already(s, r)).length, 0);
   // Names already right in these screenshots can complete the others.
   const settled = JSON.stringify(withCases.flatMap((s) => going(s.rows!)).filter((r) => !r.cut && !r.typing && r.state.procedure === 'ok' && !r.procedure.includes(UNREADABLE)).map((r) => ({ procedure: r.procedure, surgeon: r.surgeon })));
   const weeks = weeksToFill(today);
@@ -408,7 +412,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
                 </select>
               )}
               <span className="order-last basis-full text-[13px] text-muted-foreground sm:order-none sm:min-w-0 sm:flex-1 sm:basis-0">
-                {s.failed ? 'Not read' : !s.rows ? 'Reading, or waiting its turn' : [many(going(rows).length, 'case'), rows.some((r) => r.out) ? `${many(rows.filter((r) => r.out).length, 'canceled case')} left out` : '', rows.some((r) => repeats.has(r.id)) ? `${rows.filter((r) => repeats.has(r.id)).length} already counted` : '', fixes ? `${fixes} to fix` : '', doubts ? `${doubts} to check` : '', going(rows).some((r) => r.cut) ? `${going(rows).filter((r) => r.cut).length} cut off` : ''].filter(Boolean).join(' · ')}
+                {s.failed ? 'Not read' : !s.rows ? 'Reading, or waiting its turn' : [many(going(rows).length, 'case'), rows.some((r) => r.out) ? `${many(rows.filter((r) => r.out).length, 'canceled case')} left out` : '', rows.some((r) => repeats.has(r.id)) ? `${rows.filter((r) => repeats.has(r.id)).length} already counted` : '', fixes ? `${fixes} to fix` : '', doubts ? `${doubts} to check` : '', going(rows).some((r) => r.cut && !already(s, r)) ? `${going(rows).filter((r) => r.cut && !already(s, r)).length} cut off` : ''].filter(Boolean).join(' · ')}
               </span>
               <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label={`Remove ${name}`} title="Remove this screenshot" onClick={() => { gone.current.add(s.key); const left = shots.filter((x) => x.key !== s.key); if (left.length) setShots(left); else onCancel(); }}><X className="h-4 w-4" /></Button>
             </div>
@@ -472,7 +476,8 @@ export function OrImagesReview({ files, today, openDay, leftOver, controls, onFi
                                 {drop}
                               </div>
                               {open.length > 0 && !nameOnly && <div className="flex flex-wrap gap-2">{open.map((k) => <Field key={k} k={k} row={r} onChange={(v) => edit(s.key, r.id, k, v)} />)}</div>}
-                              {(r.cut || r.typing || r.state.procedure !== 'ok' || r.procedure.includes(UNREADABLE)) && <NameIdeas row={r} saved={saved} settled={settled} onPick={(name) => pick(s.key, r.id, name)} />}
+                              {already(s, r) && <p className="text-[13px]"><span className="font-semibold">Already on this day in full, and it stays:</span> {already(s, r)}</p>}
+                              {!already(s, r) && (r.cut || r.typing || r.state.procedure !== 'ok' || r.procedure.includes(UNREADABLE)) && <NameIdeas row={r} saved={saved} settled={settled} onPick={(name) => pick(s.key, r.id, name)} />}
                               {r.canceled && <p className={cn(warn, 'text-[13px]')}>Epic says this case is canceled. Remove it if it isn&apos;t happening.</p>}
                               {r.twoCases && unsureOf(r).length > 0 && <p className={cn(warn, 'text-[13px]')}>This may be two cases: two patients were read in this row. Keep the first one here and add the other with “Add a case it missed”.</p>}
                               {trouble && <p className="text-[13px] font-semibold text-[var(--late)]">{trouble}</p>}
