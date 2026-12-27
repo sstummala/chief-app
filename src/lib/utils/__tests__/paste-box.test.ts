@@ -135,9 +135,9 @@ async function main() {
   const opts = { master, teams: [], today: '2027-01-05', withPatients: false };
   pb.applyOrCases(onc, '2027-01-06', or.cases, opts);
   const day = () => sb.loadDayPlan(sb.loadWeekSchedule(onc.name, '2027-01-04'), '2027-01-06');
-  assert.deepEqual(day().or.map((b) => [b.label, b.room, b.cases?.length]), [['Quill OR', 'KFK OR 02', 2], ['Reed OR', 'HCH OR 7', 1]], "yesterday's room with no case today is gone");
-  assert.deepEqual(day().or[0].residentIds, [id('Birch'), id('Cedar')], 'who was with Quill stays');
-  assert.ok(day().or[1].residentIds.length > 0, 'the new room is staffed');
+  assert.deepEqual(day().or.map((b) => [b.label, b.room, b.cases?.length]), [['Reed OR', 'HCH OR 7', 1], ['Quill OR', 'KFK OR 02', 2]], "yesterday's room with no case today is gone");
+  assert.deepEqual(day().or[1].residentIds, [id('Birch'), id('Cedar')], 'who was with Quill stays');
+  assert.ok(day().or[0].residentIds.length > 0, 'the new room is staffed');
   assert.equal(day().services?.Onc.attending, 'Zinnia', 'the rest of the draft is saved too');
   assert.ok(!/Doe|Roe|Poe|Jane|1234567|7654321/.test(JSON.stringify([...store])), 'no patient anywhere in storage');
   assert.equal(store.get(STORAGE_KEYS.OR_PHI), undefined);

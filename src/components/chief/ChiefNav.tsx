@@ -31,8 +31,10 @@ export function ChiefNav() {
     if (row && here) row.scrollLeft = here.offsetLeft - (row.clientWidth - here.offsetWidth) / 2;
   }, [pathname]);
   return (
-    <nav ref={nav} aria-label="Pages" className="relative mx-auto -mt-2 mb-4 flex max-w-6xl items-center gap-1 overflow-x-auto py-2 text-sm [scrollbar-width:none] sm:mb-5">
-      <span className="mr-2 shrink-0 sm:mr-3 font-[family-name:var(--font-heading-chief)] text-lg font-bold text-primary">Chief</span>
+    <div className="mx-auto -mt-2 mb-4 flex max-w-6xl items-center gap-2 sm:mb-5 sm:gap-3">
+    {/* Outside the row that scrolls, so it is never cut in half. */}
+    <span className="shrink-0 font-[family-name:var(--font-heading-chief)] text-xl font-bold text-[var(--color-primary-hover)] dark:text-primary">Chief</span>
+    <nav ref={nav} aria-label="Pages" className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-2 text-sm [scrollbar-width:none]">
       {LINKS.map((l) => (
         <Link
           key={l.href}
@@ -56,5 +58,6 @@ export function ChiefNav() {
         My learning<ArrowUpRight className="h-3.5 w-3.5" />
       </a>
     </nav>
+    </div>
   );
 }

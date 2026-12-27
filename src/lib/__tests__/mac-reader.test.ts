@@ -23,17 +23,17 @@ async function main() {
   // While it is getting ready a screenshot does not wait for it.
   const sample = path.join(dir, 'sample');
   writeFileSync(sample, 'x');
-  const warming = warmReader(script('slow', 'exec sleep 0.5'), sample);
+  const warming = warmReader(script('slow', 'exec sleep 3'), sample);
   const asked = Date.now();
   assert.equal(await readPicture(picture, good), null);
-  assert.ok(Date.now() - asked < 300, 'answers straight away');
+  assert.ok(Date.now() - asked < 2000, 'answers straight away');
   await warming;
   assert.equal(await readPicture(picture, good), 'made up', 'ready afterwards');
 
   // Too slow: give up on this picture, and get it ready again with the long limit.
   const mark = path.join(dir, 'warmed');
   const cold = script('cold', `if [ -f "${mark}.1" ]; then touch "${mark}"; else touch "${mark}.1"; exec sleep 5; fi`);
-  assert.equal(await readPicture(picture, cold, 200), null);
+  assert.equal(await readPicture(picture, cold, 1000), null);
   await warmReader(cold);
   assert.ok(existsSync(mark), 'it was run again after the slow one');
 

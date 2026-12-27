@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { parseQuickAdd } from '../todos';
 import { attendingsIn, myBlocks } from '../evaluations';
-import { mentionsPatient, parseOrPaste, scrubProcedure, tagCases, withPhi, withPhiWeek } from '../or-paste';
+import { mentionsPatient, parseOrPaste, scrubProcedure, tagCases, untagCases, keepTagsFor, withPhi, withPhiWeek } from '../or-paste';
 import { checkDay, dutiesFor, formatWeekEmail, hasTypedText, isEmptyPlan, keepTyped, standingNotes } from '../nightly-plan';
 import { emptyDayPlan, type DayPlan, type ScheduleResident } from '../schedule-builder';
 import { defaultSettings, startOfRotationEmail, weeklyEmail } from '../chief-emails';
@@ -125,8 +125,17 @@ const line = { room: 'OR 1', time: '0730', procedure: 'TLH, BS' };
 let store = tagCases({ tags: {}, include: {} }, '2027-01-04', [{ ...line, initials: 'AB', mrn: '1111111' }]);
 store = tagCases(store, '2027-01-05', [{ ...line, initials: 'CD', mrn: '2222222' }]);
 assert.equal(
-  withPhiWeek('Monday, 1/4\n      - 0730 TLH, BS\nTuesday, 1/5\n      - 0730 TLH, BS', ['2027-01-04', '2027-01-05'], store),
-  'Monday, 1/4\n      - 0730 TLH, BS — AB 1111111\nTuesday, 1/5\n      - 0730 TLH, BS — CD 2222222',
+  withPhiWeek('Monday, 1/4\n   - OR 1: Elm\n      - 0730 TLH, BS\nTuesday, 1/5\n   - OR 1: Elm\n      - 0730 TLH, BS', ['2027-01-04', '2027-01-05'], store),
+  'Monday, 1/4\n   - OR 1: Elm\n      - 0730 TLH, BS — AB 1111111\nTuesday, 1/5\n   - OR 1: Elm\n      - 0730 TLH, BS — CD 2222222',
 );
 const twoRooms = tagCases({ tags: {}, include: {} }, today, [{ ...line, initials: 'AB', mrn: '1111111' }, { ...line, room: 'OR 2', initials: 'CD', mrn: '2222222' }]);
-assert.equal(withPhi('0730 TLH, BS', today, twoRooms), '0730 TLH, BS — AB 1111111 or CD 2222222, check the room');
+const rooms = 'OR 1 (Quill): Elm\n  0730 TLH, BS\nOR 2 (Marsh): Birch\n  0730 TLH, BS\nOR 3: Cedar\n  0730 TLH, BS';
+const right = 'OR 1 (Quill): Elm\n  0730 TLH, BS — AB 1111111\nOR 2 (Marsh): Birch\n  0730 TLH, BS — CD 2222222\nOR 3: Cedar\n  0730 TLH, BS';
+assert.equal(withPhi(rooms, today, twoRooms), right);
+// The same when the second room comes later, and a case added again without its tag loses the old patient.
+const later = tagCases(tagCases({ tags: {}, include: {} }, today, [{ ...line, initials: 'AB', mrn: '1111111' }]), today, [{ ...line, room: 'OR 02', initials: 'CD', mrn: '2222222' }]);
+assert.equal(withPhi(rooms, today, later), right);
+assert.equal(withPhi(rooms, today, untagCases(later, today, [line])), right.replace(' — AB 1111111', ''));
+assert.equal(withPhi(rooms, today, tagCases(later, today, [line])), right.replace(' — AB 1111111', ''));
+assert.deepEqual(keepTagsFor(later, today, [{ id: 'x', label: 'Quill OR', room: 'OR 1', residentIds: [], cases: ['0730 TLH, BS'] }]).tags[today], { '1|0730 TLH, BS': 'AB 1111111' });
+assert.match(withPhi(rooms, today, tagCases({ tags: {}, include: {} }, today, [{ ...line, mrn: '1111111' }, { ...line, mrn: '2222222' }])), /1111111 or 2222222, check which/);

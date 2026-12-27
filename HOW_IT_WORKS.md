@@ -1,6 +1,6 @@
 # How the chief app works
 
-_Last updated: 2026-12-26_
+_Last updated: 2026-12-27_
 
 Shilpa's plain-language description of the app. No patient information goes in this file.
 
@@ -49,12 +49,84 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Clear ORs, suggested case names, and a check of the whole week (2026-12-26, her ask):**
+  - *The OR comes first everywhere.* When she checks screenshots, the cases sit under a heading for each OR with its attending. In every email the line starts with the room: "HCH OR 07 (Quill): Elm, Cedar". The week at the top of Nightly email lists each room, its attending and who is in it.
+  - *Cut-off case names come with suggestions.* When Epic cuts a name off, or a word was misread, the app offers up to five full names to tap. Names from her own saved plans come first, that attending's before others, then names already completed in the same screenshots, then common procedure names. Each says where it comes from. Nothing is filled in until she picks one, and if no name fits, it says so. The more weeks she saves, the better the suggestions get.
+  - *Less to look at.* Only what is unsure is open. "Looks right" closes a case she has checked. A case Epic lists as canceled is left out, with "Put it back". The box is wider on a computer, so the whole row of the screenshot shows.
+  - *The whole week is checked before she sends it.* Under "Whole week", the app lists what to look at on every planned day (a room with no one, no R3 or R4, someone double-booked or away, a case name still cut off, the same cases on two days). Tap a day to open it.
+  - *Wrong before, fixed now.* A room copied from an earlier day kept that day's attending even when Epic named someone else. A room shared by two attendings named only the first; now each case says whose it is. AM and PM could be lost from a time. Some cut-off names were not marked. "I&D" was read as "1&D".
+  - *An updated list for a day that already has cases.* The app shows the cases that are not on the new list and asks whether to take them out (canceled or moved) or keep them. Two screenshots of one day can overlap: a case on both counts once. If she keeps both and a case has no time, or two share one, the week check says so.
+  - *Initials and MRN stay with their own room.* Two rooms with the same operation at the same time could end up with the same patient's initials and MRN. They are now tied to the room as well, and go when the case goes. If she changes a room by hand afterwards, that case loses its initials and MRN rather than risk the wrong one.
+  - *Afternoon times* such as "1:15 PM" often came back blank and are now read.
+  - *Copied Epic text loses nothing.* Some operations (a D&E, a Bartholin marsupialization) were skipped without a word. Every case with a time or MRN is now read, and a line that can't be read is shown so she can add it by hand. Canceled cases are left out and listed.
+  - *Initials for surnames with a period* ("St. Claire, Mary") were wrong and are now right. If a comma was hard to read, the initials are marked to check.
+  - *Suggested people.* Someone who was up overnight no longer carries over into an OR. Every benign room gets a resident before a second one is added. A GynOnc room with no R3 or R4 free is left open and flagged, not given to a student alone.
+  - *Case names stay whole.* The filter that keeps patient names out also cut some real names ("TUBAL LIGATION, FILSHIE CLIP" became "TUBAL"). It now takes out only that row's patient. Anything else it isn't sure of is marked to check.
+  - *A case with no OR yet* is shown as "Which OR?" and flagged, not given the room above it.
+  - *R1s and bigger cases.* When someone older is free, the app no longer suggests an R1 alone for a bigger case. If only an R1 is left, it warns her. "Basic" is read narrowly from the case name (diagnostic or simple hysteroscopy and laparoscopy, D&C, tubal, IUD, exam under anesthesia). She may want to adjust that list.
+  - *One OR, one place.* An OR shared by two attendings could be listed twice, and adding the same list again could repeat a case. Each OR is now listed once a day, a day saved with the OR split comes back together when a list is added, and the checks say so if an OR is there twice.
+  - *"Changes from the weekly plan" names the OR.* Each changed case says its own room, and cases taken out are listed ("Removed from KFK OR 04: ..."). Before, two rooms with the same case at the same time could show the wrong initials and MRN in that list.
+  - *Copied rows that break over several lines* (the OR under "Scheduled", the department under the attending) are put back together. Before, the attending could be taken for the patient. A copied name that is cut off or misspelled gets suggestions too.
+  - *The pager.* On a day the app fills in, a pager carried over to someone who is operating goes to someone suitable who is not, when there is one. If she sets it that way herself, the checks mention it and leave it.
+  - *GynOnc seniors* go to the biggest cases first: debulking, HIPEC, radical and staging cases before a LEEP.
+  - *The whole-week email* now also has the overnight onc PRN for each day and the vacation coverage line, as the nightly one does.
+  - *Screenshots with each cell centered in its row* often lost the OR, the patient or half of a long case name. The browser's reader now goes column by column when it misses cells, tells the cases apart by the lines drawn between them, and reads a cell that is hard to make out again on its own.
+  - *Nothing on the picture is skipped quietly.* If there is print in a case name that could not be read, the name shows [?] there and is marked to check. An attending is marked when only a first name was read. An OR is marked when its hospital is one letter off another one on the list or in her plans. If two patients ended up in one row, the app says it may be two cases.
+  - *Suggestions use the case conference app's labels (her ask).* That app's operation names and shorthand are now part of the suggestions, and a suggestion shows the label her lists use beside the full name ("= TLH, BS"). Shorthand that is cut off ("RA-TLH, B…") gets suggestions too. If the attending's saved cases are nearly all urogynecology or nearly all oncology, names from that field come first, and the app says that is why. It is still only a suggestion. The labels were copied from that app's rules. Its cases are not read, so nothing about a patient crosses over.
+  - *Room headings and the check match who is operating.* An attending whose cases left a room is taken out of its heading, and the day's check says when a named attending has no case there. IHC rooms no longer get a false warning about needing an R3 or R4. "In Room" in the Status column is no longer taken for the hospital.
+  - *New rooms and pagers.* A room added to a day that is already planned goes to someone without a pager first. A pager holder who has continuity clinic that day hands it to someone free, or the check says so. If the Onc pager holder is operating and an R1 has nothing on, the check tells her.
+  - *Fewer false "cut off" warnings.* A whole name that ends near the edge of the column is marked "may be cut off", and "Looks right" clears it.
+  - *A case half on the picture.* If only a sliver of a case shows at the bottom of a screenshot, or it is scrolled halfway under Epic's heading, it is listed as an empty or marked row to fill in or remove. Before, it could be left out without a word. A row that is selected (blue) in Epic now reads as well as the others.
+  - *Notes stay out of copied cases.* When she copies rows from Epic without the row of column names, a note such as "Robot 2" or "Uro co-surgeon" could be taken for the operation or the attending. The app now takes the operation from the column before the attending, and marks it when it isn't sure.
+  - *Fewer "may be cut off" marks, and none missed.* The app measures the space left after a name, so a name that fits is no longer marked and one that is sliced is. Single-digit ORs ("LDS OR 6") no longer come back blank as often, and "Iud" is no longer read as "lud".
+  - *Names with a line that doesn't show.* Epic can center each case in its row, so a long name can lose a line at the top or bottom of a screenshot and still look whole. The app now compares the height of the name with the time beside it and asks her to check when a line is missing. On a plain list scrolled partway, the half-hidden first case is its own row to fill in, and no longer lends its OR to the next case. ORs such as "LDS OR 5" are read one word at a time when they are unclear. More brachytherapy, vulvar, laser and wound names are suggested.
+  - *One R1 and two ORs.* When there are not enough people, the R1 is suggested for the basic case and the bigger OR is left open to ask about. The check also asks about an attending whose name is cut off.
+  - *Changes email.* When a whole OR is canceled, each of its cases is named, not only the room.
+  - *Copied text can be fixed before adding.* A case with no OR, or a name that is cut off, has a box to type in.
+  - *Names sliced off with no "…".* A name that runs right up to the next column is marked "may be cut off", with suggestions, even when Epic shows no dots.
+  - *An updated list keeps the full names.* If a new screenshot cuts a name off and that OR and time already has it in full, the full name stays and the app says so. Before, "PORT PLA…" replaced it. The same time written as 07:30 or 7:30 AM is no longer reported as a change.
+  - *A radical hysterectomy is staffed before a radical vulvectomy* when there aren't enough seniors for both.
+  - *An OR the app can't read says "Which OR?".* It used to copy the OR of the case above. An OR it is unsure of has to be confirmed before anything is added, with one button for the whole room ("Yes, all 4 are KFK OR 11").
+  - *A case that only moved is one line* in "Changes from the weekly plan": "KFK OR 11: 8:00 AM LEEP (was 7:15 AM)", instead of one case added and one removed. If more than one case could be the one that moved, both lines stay.
+  - *Bigger rooms are staffed first.* A hysterectomy with lymph nodes goes before a port or tandem, and an R2 gets the hysterectomy before an ablation.
+  - *On a phone*, the strip of the screenshot opens at the field to check, such as the OR.
+  - *Copied text:* a case whose time is "TBD" keeps its OR and case name.
+  - *"Phase II" stays out of the OR.* That recovery status was read as part of the OR's name ("II HCH OR 09"). If two ORs on a day look like the same room, the app says so.
+  - *Copied text without tabs* no longer leaves part of a hyphenated or double first name in the case line. Everything between the patient's name and the age or MRN is taken out.
+  - *Next to check.* A button at the bottom jumps to the next case that needs you, so you don't scroll or tab through finished ones.
+  - *Better guesses for short endings*, such as "CONIZATION OF CE" or "SUPRACERVICAL HY", and fewer unlikely ones.
+  - *An R1 alone on a robotic case* is named in the week check: fine only as bedside assist.
+  - *The last case on a list with shaded rows and no lines* could lose the first line of its name with no mark. Fixed, and the strip of the screenshot now shows the whole row, so nothing is hidden from you.
+  - *"OR 08" with no hospital*, when the other ORs have one, is always marked, and filled in only when a single OR fits.
+  - *Fewer false "may be cut off" marks* on lists where Epic wraps long names.
+  - *Start times partly hidden by the next column* ("10:35 A") are read when every digit is clear, instead of being left blank or marked.
+  - *A narrow Status column* that puts "HCH" on one line and "OR 03" on the next now gives "HCH OR 03". An OR with no hospital is always marked when your plans name hospitals.
+  - *A record number that runs into the next column* is marked, because its last digit can be hidden there.
+  - *Text copied from Epic without columns*: "In Room", "Phase II", "Closing" and the department after the attending no longer get into the case name.
+  - *"12:40" with its PM hidden* is filled in as 12:40 PM and marked for you to check.
+  - *An attending cut short* ("Fairban…") is completed when one person in your plans fits, and "Iqbal" is no longer marked on every row.
+  - *Each cell of the list is now read on its own*, using the lines, the shading or the space between rows. Lists with centered cells and wrapped names used to mix up words or lose a case; they now read cleanly, with far fewer fields to check. A row whose time could not be read still shows up as a case to complete.
+  - *A note in front of the operation* in text copied without columns ("latex allergy COLPOCLEISIS") is pointed out so you can delete it.
+  - *A screenshot that ends in the middle of a row*: that last case is now always listed, and its name is marked because it may go on below the picture. Before, half a name could look like the whole one.
+  - *Narrow columns.* When a narrow column slices off the MRN, the OR or the attending, that field is marked for her to check, even if what is left looks whole. An attending written as "Lindgren, …" is whole and is not marked.
+  - *Plain white lists.* A list with no lines or shading between its rows is read in full, also when the time sits on two lines.
+  - *Copied text keeps the whole case name.* "Exam under anesthesia, pediatric" could lose its end, because the app took it for a person's name. If words are taken out of a name now, that case is marked to check.
+  - *A sliced name is asked about again in the plan.* If a name such as "IUD REMC" is added without being fixed, the day's check says it may be cut off.
+  - *Basic cases for an R1* are read more strictly. A septum resection, a cerclage or an appendectomy is no longer basic because it is done through a scope.
+  - *Option+N* goes to the next field to check from anywhere, without the mouse.
+  - *Biggest case first.* A hysterectomy or a robotic case is staffed before a smaller laparoscopy, and the warning about an R1 alone names the biggest case in the room.
+  - *More name suggestions*: when Epic cuts a name after its first operation, the app offers what is often done with it ("HYSTEROSCOPY, DIL…" offers dilation and curettage). They say "often done together, check in Epic", because they are a guess from general use.
+  - *Copied text*: statuses such as "Pre-Op", "In OR" and "Setup" are no longer taken for part of the OR's name, and you can change the OR, time, attending or name of any copied case before adding it.
+  - *"In Room", "In Recovery" and other statuses* beside the OR no longer end up in the OR's name.
+  - *A case that goes to another attending* on an updated list stays the same case, and the nightly email says "(now ...)" beside it under the changes.
+  - *Pagers.* When a day starts from the last one, a pager held by someone who is now post-call or away goes to someone who is there. A case without an OR yet gets staffed after the real rooms.
+  - *A testing agent.* Claude can now run the whole path with made-up screenshots, from dropping them to reading the finished emails, and score it out of 100. It runs before any change to this part is called done, and has to reach 95. It scored the app 52 before these changes. The score covers made-up screenshots and the browser's reader only. Her real Epic list, and the Mac's own reader on it, still need her to try.
 - **Fill the whole week from Epic screenshots (2026-12-26, her ask):** drop several screenshots at once anywhere on This week or Nightly email, one per day. Pasting them and "choose them" work too.
   - *Why her screenshots misread before.* The app looked for a Room column, but in her Epic list the room is written inside Status, so every room was lost. Her Time and Status headings sit so close that they were read as one, so times were lost too. The reader now knows her columns: Time, Status with the OR, Patient with age, MRN, Notes, Procedure, Provider/Dep. It drops the department written under the attending.
   - *Days.* A date on the screenshot decides the day. Without one she picks it, or presses "They are in order: Mon, Tue, Wed..." when they were taken in that order. Nothing is added until every screenshot has a day, and the app never assumes one. Including the date in the screenshot saves that step.
   - *Then the week's email.* Add fills each day (rooms, attendings, cases), puts residents in new rooms fairly as it does for one day, and opens the whole-week email. Days she already planned keep what she set.
   - *What it works out, and marks to check:* an attending one letter off or cut short, when exactly one attending in her saved plans fits; a clipped AM or PM; a procedure the Procedure column cuts off, when Notes has the rest. It also says when Epic lists a case as canceled.
-  - *What it can't do:* read words Epic cuts off with "…". It counts them and says so. Making the Procedure column wider in Epic before the screenshot fixes it.
+  - *What it can't do:* read words Epic cuts off with "…". It counts them, says so and suggests names (see above). Making the Procedure column wider in Epic before the screenshot fixes it.
   - *Sharper reading on her Mac.* The Mac's own text reader now reads the picture first and the earlier reader checks it. Both run on her Mac. If the Mac's reader isn't there, the earlier one works alone. Right after an update that changes the Mac's reader, macOS needs a minute or two to get it ready. The update now does that itself, and until it is ready the earlier reader works alone, so nothing waits.
   - *Easier to check.* The strips of each screenshot are larger and leave out stretches where the picture is blank, so more of the row fits ("Show the whole screenshot" shows everything), and the Add button stays at the bottom of the window with what is left to check.
   - Tested on made-up screenshots built from her real column headings, not on a real patient list.

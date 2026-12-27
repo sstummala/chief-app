@@ -11,15 +11,15 @@
  */
 import {
   loadDayPlan, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule, mondayOf, previousWorkdays,
-  saveWeekSchedule, shiftWeek, unavailableResidentIdsOn,
+  saveWeekSchedule, shiftWeek,
   type DayPlan, type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
 } from './schedule-builder';
 import { callFriday } from './call-calendar';
 import { conferencesOn, loadConferences } from './conferences';
 import { dayRoster, holidayCall, isExact, rotationMatches, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
 import {
-  changedLines, checkDay, DIDACTICS_LINE, formatNightEmail, hasTypedText, isEmptyPlan, keepTyped, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight, unavailableReason,
-  sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
+  checkDay, DIDACTICS_LINE, formatNightEmail, freePagers, hasTypedText, isEmptyPlan, keepTyped, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight, unavailableReason, whatChanged,
+  restPostCall, spreadResidents, sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
 } from './nightly-plan';
 import { addCases, type PastedCase } from './or-paste';
 import { loadServiceDefaults, prefillDay, prefillHeader } from './nightly-prefill';
@@ -113,7 +113,7 @@ export function withWeekChanges(
   const sent = weekSentPlan(rotationName, dateIso);
   if (!sent) return text;
   const before = formatNightEmail(sent, config, dateIso, residents, header, unavailability);
-  const changes = changedLines(before, text).filter((l) => !/^(monday|tuesday|wednesday|thursday|friday)\b/i.test(l));
+  const changes = whatChanged(before, text).filter((l) => !/^(monday|tuesday|wednesday|thursday|friday)\b/i.test(l));
   return changes.length
     ? `Changes from the weekly plan:\n${changes.map((c) => `- ${c}`).join('\n')}\n\n${text}`
     : `No changes from the weekly plan.\n\n${text}`;
@@ -187,6 +187,8 @@ export function draftNight(
   service: ChiefService, dateIso: string, master: MasterSchedule | null, rotationTeams: RotationTeam[], whatIf?: WhatIf,
   /** Epic's cases to put on the day (paste-box.ts). */
   cases?: PastedCase[],
+  /** They are the day's whole list, so cases not among them go. */
+  replace = false,
 ): NightDraft | null {
   const name = service.name;
   const roster = loadResidents();
@@ -221,17 +223,22 @@ export function draftNight(
     if (cases) plan = { ...plan, or: addCases(plan.or, cases).filter((b) => b.cases?.length) };
     if (last) startedFrom = `${weekdayName(last.date)} ${mmdd(last.date)}`;
     const tally = tallyRecent(name, dateIso, people);
-    const s = suggestDay(plan, config, dateIso, people, unavailability, tally, postCall);
-    plan = s.plan;
-    picked.push(...s.filled);
+    const s = suggestDay(restPostCall(plan, config, people, postCall), config, dateIso, people, unavailability, tally, postCall);
+    const pagers = freePagers(spreadResidents(s.plan, config, people), config, dateIso, people, unavailability, tally, postCall);
+    plan = pagers.plan;
+    picked.push(...s.filled, ...pagers.filled);
     if (config.overnight && !plan.overnightId) {
       const r = suggestOvernight(name, dateIso, people, unavailability, tally);
       if (r) { plan = { ...plan, overnightId: r.id }; picked.push(`Overnight onc PRN: ${r.name}`); }
     }
   } else if (cases) {
     const had = new Set(plan.or.map((b) => b.id));
-    plan = { ...plan, or: addCases(plan.or, cases) };
-    const staffed = suggestDay(plan, config, dateIso, people, unavailability, tallyRecent(name, dateIso, people), postCall).plan.or;
+    // A day that only filled itself from the last one: its rooms were a guess, and Epic says which run.
+    const before = plan.or.some((b) => b.cases?.some((c) => c.trim())) ? [] : lastPlannedDay(name, dateIso)?.plan.or ?? [];
+    const guessed = (b: DayPlan['or'][number]) => !b.note && before.some((x) => x.label === b.label && (x.room ?? '') === (b.room ?? ''));
+    const guesses = new Set(plan.or.filter(guessed).map((b) => b.id));
+    plan = { ...plan, or: addCases(plan.or, cases, replace).filter((b) => b.cases?.some((c) => c.trim()) || !guesses.has(b.id)) };
+    const staffed = suggestDay(plan, config, dateIso, people, unavailability, tallyRecent(name, dateIso, people), postCall, true).plan.or;
     plan = { ...plan, or: plan.or.map((b) => (had.has(b.id) ? b : staffed.find((s) => s.id === b.id) ?? b)) };
   }
 

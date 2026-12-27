@@ -14,7 +14,7 @@ import { sameName, teamOn, type MasterSchedule } from './master-schedule';
 import { loadConferences, mergeEvents, parseAssignmentEmail, saveConferences, type ConferenceEvent } from './conferences';
 import { hasTypedText, isEmptyPlan, servicesOf } from './nightly-plan';
 import { draftNight } from './nightly-draft';
-import { loadOrPhi, mentionsPatient, parseOrPaste, saveOrPhi, tagCases, type PastedCase } from './or-paste';
+import { loadOrPhi, mentionsPatient, readOrPaste, saveOrPhi, tagCases, untagCases, keepTagsFor, casesNotIn, withSavedNames, type PastedCase } from './or-paste';
 import { addressesIn, loadAddressBook, saveAddressBook, type AddressBook } from './outlook';
 import type { RotationTeam } from './rotation-team';
 import {
@@ -27,7 +27,7 @@ import { missingFromRoster, type ChiefService } from './team-sync';
 export type Paste =
   | { kind: 'conferences'; events: ConferenceEvent[] }
   | { kind: 'service'; service: ChiefService; week: ServiceEmailWeek }
-  | { kind: 'or'; cases: PastedCase[]; date: string | null }
+  | { kind: 'or'; cases: PastedCase[]; canceled: PastedCase[]; unread: string[]; date: string | null }
   | { kind: 'addresses'; addresses: AddressBook };
 
 export interface PasteContext {
@@ -57,8 +57,8 @@ export function readPaste(text: string, ctx: PasteContext, service?: ChiefServic
     const week = readServiceWeek(text, svc, ctx);
     if (week) out.push({ kind: 'service', service: svc, week });
   }
-  const cases = parseOrPaste(text);
-  if (cases.length) out.push({ kind: 'or', cases, date: dateIn(text, ctx.today) });
+  const { cases, canceled, unread } = readOrPaste(text);
+  if (cases.length) out.push({ kind: 'or', cases, canceled, unread, date: dateIn(text, ctx.today) });
   if (out.length) return out;
 
   const addresses = addressesIn(text);
@@ -154,6 +154,12 @@ export function knownSurgeons(): string[] {
   return [...found];
 }
 
+/** The hospitals of the rooms in her saved plans ("KFK OR 04" → KFK), to tell a misread one in a screenshot. */
+export function knownPlaces(): string[] {
+  const rooms = Object.values(loadAllWeeks()).flatMap((w) => Object.values(w.dayPlans ?? {})).flatMap((p) => p.or.map((b) => b.room ?? ''));
+  return [...new Set(rooms.map((r) => r.match(/^\s*(\S.*?)\s*OR\s*\d+[A-Z]?\s*$/)?.[1] ?? '').filter(Boolean))];
+}
+
 /** The one workday in the next two weeks the text names, if there is exactly one. Birth dates are in the past. */
 export function dateIn(text: string, today: string): string | null {
   const last = new Date(Date.parse(today + 'T12:00:00Z') + 14 * 86_400_000).toISOString().slice(0, 10);
@@ -183,17 +189,28 @@ export function dateIn(text: string, today: string): string | null {
  * that is new to the day is staffed.
  */
 export function applyOrCases(
-  service: ChiefService, dateIso: string, cases: PastedCase[],
-  opts: { master: MasterSchedule | null; teams: RotationTeam[]; today: string; withPatients: boolean },
+  service: ChiefService, dateIso: string, found: PastedCase[],
+  opts: { master: MasterSchedule | null; teams: RotationTeam[]; today: string; withPatients: boolean; /** The list is the whole day: cases that are not on it go. */ replace?: boolean },
 ): void {
+  const cases = withSavedNames(savedOr(service.name, dateIso), found);
   const team = opts.master ? teamOn(opts.master, dateIso, service.masterRotations) : null;
   if (team) for (const p of missingFromRoster(team.team, loadResidents())) addResident(p.name, p.pgy);
-  const draft = draftNight(service, dateIso, opts.master, opts.teams, undefined, cases)!;
+  const draft = draftNight(service, dateIso, opts.master, opts.teams, undefined, cases, opts.replace)!;
   const week = loadWeekSchedule(service.name, mondayOf(dateIso));
   saveWeekSchedule({
     ...week,
     ...(draft.planned ? {} : { header: draft.header }),
     dayPlans: { ...(week.dayPlans ?? {}), [dateIso]: draft.plan },
   });
-  if (opts.withPatients) saveOrPhi(tagCases(loadOrPhi(opts.today), dateIso, cases));
+  const phi = loadOrPhi(opts.today);
+  saveOrPhi(keepTagsFor(opts.withPatients ? tagCases(phi, dateIso, cases) : untagCases(phi, dateIso, cases), dateIso, draft.plan.or));
 }
+
+/** Cases already on that day which this list does not have. She decides whether they go. */
+export function leftOver(service: string, dateIso: string, cases: PastedCase[]): { room: string; line: string }[] {
+  const or = savedOr(service, dateIso);
+  return casesNotIn(or, withSavedNames(or, cases));
+}
+
+/** The ORs already on that day. */
+export const savedOr = (service: string, dateIso: string) => loadDayPlan(loadWeekSchedule(service, mondayOf(dateIso)), dateIso).or;

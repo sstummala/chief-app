@@ -13,12 +13,12 @@ import { cn } from '@/lib/utils';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
   weekDaysFrom, loadDayPlan, setDayPlan, saveWeekSchedule, unavailableResidentIdsOn, personTag,
-  emptyDayPlan, loadWeekSchedule, localToday, shiftWeek, mondayOf,
+  emptyDayPlan, loadWeekSchedule, orName, localToday, shiftWeek, mondayOf,
   type DayPlan, type ScheduleResident, type UnavailabilityStore, type WeekSchedule, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
 import {
-  checkDay, formatNightEmail, formatWeekEmail, suggestDay, rememberWeekSent, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
+  checkDay, checkWeek, formatNightEmail, formatWeekEmail, suggestDay, restPostCall, spreadResidents, freePagers, rememberWeekSent, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
   weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, hasTypedText, keepTyped, dutiesFor, DIDACTICS_LINE,
 } from '@/lib/utils/nightly-plan';
 import {
@@ -28,8 +28,8 @@ import { conferenceNote, lastPlannedDay, notInOn, postCallOn, withWeekChanges } 
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
-import { addCases, caseLine, loadOrPhi, parseOrPaste, saveOrPhi, tagCases, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
-import { ChooseScreenshots, DropHint, OrImagesReview, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
+import { caseLine, casesNotIn, savedName, withSavedNames, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
+import { AlreadyThere, PasteLeftOut, PastedCases, ChooseScreenshots, DropHint, OrImagesReview, usePickedNames, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
@@ -105,7 +105,7 @@ const lineInput = 'h-7 border-0 bg-transparent px-1 text-sm shadow-none focus-vi
  */
 export function NightlyPlanner({
   rotationName, config, dateIso, onDateChange, week, onWeekChange, residents, unavailability, onMarkOut, onClearOut,
-  teamIds, allowedIds, onVacation, weekendCallText, standing, tonight, postCallIds = [], startWhole = false, onAddDays,
+  teamIds, allowedIds, onVacation, weekendCallText, standing, tonight, upBefore, startWhole = false, onAddDays,
 }: {
   rotationName: string;
   config: RotationScheduleConfig;
@@ -129,8 +129,8 @@ export function NightlyPlanner({
   standing?: Record<number, string>;
   /** The day tonight's email is for (holidays skipped). */
   tonight: string;
-  /** Up overnight before this day (yesterday's overnight PRN is added here). */
-  postCallIds?: string[];
+  /** Who was on call the night before a day (yesterday's overnight PRN is added here). */
+  upBefore: (dateIso: string) => string[];
   /** Open on the whole-week email. */
   startWhole?: boolean;
   /** Cases from screenshots, by day: saved by the page, which knows the service's team. */
@@ -143,6 +143,7 @@ export function NightlyPlanner({
   /** Screenshots of the schedule, held only while they are checked. */
   const shots = useScreenshots(() => { setOrPaste(null); setOpen((cur) => new Set(cur).add('or')); });
   const [orPhiOn, setOrPhiOn] = useState(false);
+  const [orReplace, setOrReplace] = useState<boolean | undefined>(undefined);
   const [phi, setPhi] = useState<OrPhiStore>({ tags: {}, include: {} });
   // Initials + MRN live only in this browser and are cleared once the week is over.
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -173,17 +174,25 @@ export function NightlyPlanner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rotationName, dateIso, residents, week],
   );
-  const postCallKey = postCallIds.join('|');
   const postCall = useMemo(
-    () => postCallOn(rotationName, dateIso, postCallIds),
+    () => postCallOn(rotationName, dateIso, upBefore(dateIso)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rotationName, dateIso, postCallKey, week],
+    [rotationName, dateIso, upBefore, week],
   );
   const checks = checkDay({ ...plan, conference: plan.conference || standing?.[weekday] }, config, dateIso, residents, unavailability, postCall);
+  const weekChecks = whole
+    ? checkWeek(days.map((d) => {
+      const p = loadDayPlan(week, d.dateIso);
+      return { dateIso: d.dateIso, plan: isEmptyPlan(p) ? p : { ...p, conference: p.conference || standing?.[weekdayOf(d.dateIso)] }, postCallIds: postCallOn(rotationName, d.dateIso, upBefore(d.dateIso)) };
+    }), config, residents, unavailability).map((d) => ({ ...d, checks: d.checks.filter((c) => c.level === 'warn') })).filter((d) => d.checks.length)
+    : [];
+  const plannedDays = days.filter((d) => !isEmptyPlan(loadDayPlan(week, d.dateIso))).length;
   const email = whole
     ? withPhiWeek(formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader, unavailability), days.map((d) => d.dateIso), phi)
     : withPhi(withWeekChanges(formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability), rotationName, config, dateIso, residents, emailHeader, unavailability), dateIso, phi);
-  const pastedCases = useMemo(() => (orPaste?.trim() ? parseOrPaste(orPaste) : []), [orPaste]);
+  const pastedText = useMemo(() => readOrPaste(orPaste ?? ''), [orPaste]);
+  const [pastedCases, fixCase] = usePickedNames(pastedText.cases);
+  const pastedOver = pastedCases.length ? casesNotIn(plan.or, withSavedNames(plan.or, pastedCases)) : [];
   const phiCount = Object.keys(phi.tags[dateIso] ?? {}).length;
 
   function addScreenshots(found: DayCases[], withPatients: boolean) {
@@ -195,15 +204,14 @@ export function NightlyPlanner({
     toast.success(`Added ${total} case${total === 1 ? '' : 's'} to ${found.length === 1 ? `${weekdayName(found[0].date)} ${mmdd(found[0].date)}` : `${found.length} days`}.`, { description: 'Check them against Epic.' });
   }
 
+  const orOn = (date: string) => loadDayPlan(date === dateIso ? week : loadWeekSchedule(rotationName, mondayOf(date)), date).or;
+
   function addPastedCases() {
     const cases = pastedCases;
-    patch({ or: addCases(plan.or, cases) });
-    if (orPhiOn) {
-      const next = tagCases(phi, dateIso, cases);
-      saveOrPhi(next);
-      setPhi(next);
-    }
+    onAddDays([{ date: dateIso, cases, replace: pastedOver.length > 0 && !!orReplace }], orPhiOn);
+    setPhi(loadOrPhi(localToday()));
     setOrPaste(null);
+    setOrReplace(undefined);
     setOrPhiOn(false);
     setOpen((cur) => new Set(cur).add('or'));
     toast.success(`Added ${cases.length} case${cases.length === 1 ? '' : 's'}.`, { description: 'Check them against Epic.' });
@@ -263,9 +271,10 @@ export function NightlyPlanner({
         const picked: string[] = [];
         // Tonight's plan starts with the same picks as the draft on This week, so the two never differ.
         if (dateIso === tonight) {
-          const s = suggestDay(filled, config, dateIso, residents, unavailability, tally, postCall);
-          filled = s.plan;
-          picked.push(...s.filled);
+          const s = suggestDay(restPostCall(filled, config, residents, postCall), config, dateIso, residents, unavailability, tally, postCall);
+          const pagers = freePagers(spreadResidents(s.plan, config, residents), config, dateIso, residents, unavailability, tally, postCall);
+          filled = pagers.plan;
+          picked.push(...s.filled, ...pagers.filled);
           const night = config.overnight && !filled.overnightId ? suggestOvernight(rotationName, dateIso, residents, unavailability, tally) : null;
           if (night) { filled = { ...filled, overnightId: night.id }; picked.push(`Overnight onc PRN: ${night.name}`); }
         }
@@ -306,7 +315,7 @@ export function NightlyPlanner({
   }
 
   function suggestTeam(blockId: string) {
-    const ids = suggestOrTeam(plan, blockId, config, dateIso, rested, unavailability, tally);
+    const ids = suggestOrTeam(plan, blockId, config, dateIso, rested, unavailability, tally, true);
     if (ids.length === 0) { toast.message('No one free to suggest for this room.'); return; }
     patch({ or: plan.or.map((b) => (b.id === blockId ? { ...b, residentIds: ids } : b)) });
   }
@@ -328,7 +337,7 @@ export function NightlyPlanner({
   }
 
   function suggestWholeDay() {
-    const r = suggestDay(plan, config, dateIso, residents, unavailability, tally, postCall);
+    const r = suggestDay(plan, config, dateIso, residents, unavailability, tally, postCall, true);
     if (!r.filled.length) { toast.message('Nothing empty to fill: every room and pager has someone.'); return; }
     patch(r.plan);
     toast.success('Suggested, fairly by the last two weeks:', { description: r.filled.join(' · ') });
@@ -343,11 +352,11 @@ export function NightlyPlanner({
 
   const subject = whole ? `${rotationName} schedule ${mmdd(days[0].dateIso)}-${mmdd(days[days.length - 1].dateIso)} (tentative)` : `${rotationName} ${mmdd(dateIso)}`;
   const preRoundingPhi = plan.preRounding ? checkForPhi(plan.preRounding).hasPhi : false;
-  const warnCount = checks.filter((c) => c.level === 'warn').length;
+  const warnCount = whole ? weekChecks.reduce((n, d) => n + d.checks.length, 0) : checks.filter((c) => c.level === 'warn').length;
   const onCallRows = header.onCall ?? [];
 
   const blocksSummary = (blocks: DayPlan['or']) => blocks
-    .map((b) => `${b.room ? `${b.room} ` : ''}${b.label}${b.residentIds.length ? ` (${namesOf(b.residentIds, byId)})` : ''}`)
+    .map((b) => `${orName(b)}${b.residentIds.length ? ` (${namesOf(b.residentIds, byId)})` : ''}`)
     .join('; ');
   const idle = residents.filter((r) => !outIds.has(r.id) && dutiesFor(r, { ...plan, personNotes: {} }, services, dateIso, unavailability).length === 0);
   const weekSummary = [
@@ -414,10 +423,10 @@ export function NightlyPlanner({
                     return (
                       <label key={r.id} className={cn(
                         'relative inline-flex min-h-8 cursor-pointer items-center rounded-full border px-2.5 py-1 text-xs focus-within:ring-2 focus-within:ring-primary',
-                        out ? 'border-border text-muted-foreground line-through' : where ? 'border-primary/25 bg-primary/10 text-primary' : 'border-[var(--soon)]/40 bg-[var(--soon)]/10 text-foreground',
+                        out ? 'border-border text-muted-foreground line-through' : where ? 'border-primary/40 bg-primary/10 text-foreground' : 'border-[var(--soon)]/40 bg-[var(--soon)]/10 text-foreground',
                       )}>
-                        {r.name.split(/\s+/).pop()} <span className="ml-1 opacity-70">({personTag(r)})</span>
-                        <span className="ml-1 max-w-[14rem] truncate opacity-80">· {where || 'not placed'}</span>
+                        {r.name.split(/\s+/).pop()} <span className="ml-1">({personTag(r)})</span>
+                        <span className="ml-1 max-w-[14rem] truncate">· {where || 'not placed'}</span>
                         <select
                           aria-label={`Where is ${r.name}`}
                           value=""
@@ -543,7 +552,7 @@ export function NightlyPlanner({
           >
             {shots.files.length > 0 && (
               <div className="mb-3 rounded-lg border border-primary/30 bg-muted/40 p-3">
-                <OrImagesReview files={shots.files} onFiles={shots.add} today={localToday()} openDay={dateIso} onCancel={shots.clear} onAdd={addScreenshots} />
+                <OrImagesReview files={shots.files} onFiles={shots.add} today={localToday()} openDay={dateIso} onCancel={shots.clear} onAdd={addScreenshots} leftOver={(date, cases) => casesNotIn(orOn(date), withSavedNames(orOn(date), cases))} savedFor={(date, c) => savedName(orOn(date), c)} />
               </div>
             )}
             {orPaste !== null && !shots.files.length && (
@@ -555,14 +564,14 @@ export function NightlyPlanner({
                 <Textarea value={orPaste} onChange={(e) => setOrPaste(e.target.value)} rows={5} placeholder="Paste the text or screenshot here" aria-label="Paste the OR schedule: text or a screenshot" />
                 <ChooseScreenshots onFiles={shots.add} className="text-xs">Or choose saved screenshots</ChooseScreenshots>
                 <label className="flex items-start gap-2 text-xs">
-                  <input type="checkbox" checked={orPhiOn} onChange={(e) => setOrPhiOn(e.target.checked)} className="mt-0.5" />
+                  <input type="checkbox" checked={orPhiOn} onChange={(e) => setOrPhiOn(e.target.checked)} className="mt-0.5 size-[18px] shrink-0" />
                   <span>Add patient initials and MRN to this day&apos;s email (for the encrypted team email). Kept in this browser only, never in a backup, and erased after this week.</span>
                 </label>
                 {pastedCases.length > 0 && (
-                  <ul className="max-h-48 list-disc space-y-0.5 overflow-auto rounded-md bg-card py-2 pl-7 pr-2 text-[13px]" aria-label="Cases that will be added">
-                    {pastedCases.map((c, i) => <li key={i}>{[c.room, c.surgeon, caseLine(c)].filter(Boolean).join(' · ')}</li>)}
-                  </ul>
+                  <div className="max-h-72 overflow-auto rounded-md bg-card p-2 text-[13px]" role="group" aria-label="Cases that will be added"><PastedCases cases={pastedCases} withPatients={orPhiOn} onFix={fixCase} /></div>
                 )}
+                <PasteLeftOut paste={pastedText} />
+                {pastedOver.length > 0 && <AlreadyThere date={dateIso} cases={pastedOver} value={orReplace} onChange={setOrReplace} />}
                 {orPaste.trim() && (
                   <div className="flex flex-wrap items-center gap-3 text-xs">
                     <span className="text-muted-foreground">
@@ -570,7 +579,7 @@ export function NightlyPlanner({
                         ? `${pastedCases.length} case${pastedCases.length === 1 ? '' : 's'} in ${new Set(pastedCases.map((c) => c.room)).size} room${new Set(pastedCases.map((c) => c.room)).size === 1 ? '' : 's'}: ${[...new Set(pastedCases.map((c) => c.room))].join(', ')}`
                         : 'No cases found yet. Each case needs a procedure on its line.'}
                     </span>
-                    {pastedCases.length > 0 && <Button size="sm" className="h-7 text-xs" onClick={() => addPastedCases()}>Add to {weekdayName(dateIso)}</Button>}
+                    {pastedCases.length > 0 && <Button size="sm" className="h-7 text-xs" disabled={pastedOver.length > 0 && orReplace === undefined} onClick={() => addPastedCases()}>Add to {weekdayName(dateIso)}</Button>}
                     <button type="button" onClick={() => setOrPaste(null)} className="text-muted-foreground hover:text-foreground">Cancel</button>
                   </div>
                 )}
@@ -578,8 +587,8 @@ export function NightlyPlanner({
             )}
             {phiCount > 0 && (
               <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                <label className="flex items-center gap-1.5">
-                  <input type="checkbox" checked={!!phi.include[dateIso]} onChange={(e) => setPhiIncluded(e.target.checked)} />
+                <label className="flex min-h-6 items-center gap-1.5">
+                  <input type="checkbox" className="size-[18px] shrink-0" checked={!!phi.include[dateIso]} onChange={(e) => setPhiIncluded(e.target.checked)} />
                   Initials and MRN for {phiCount} case{phiCount === 1 ? '' : 's'} in the email (this Mac only, erased after this week)
                 </label>
                 <button type="button" onClick={clearPhi} className="hover:text-foreground">Erase now</button>
@@ -783,7 +792,26 @@ export function NightlyPlanner({
                 <OutlookButton onOpen={rememberIfWeek} sensitive={whole ? days.some((d) => phi.include[d.dateIso] && Object.keys(phi.tags[d.dateIso] ?? {}).length > 0) : !!phi.include[dateIso] && phiCount > 0} draft={{ subject, body: email }} names={residents.filter((r) => !r.role || r.role === 'resident').map((r) => r.name)} label="Outlook" />
               </div>
             </div>
-            {checks.length === 0 ? (
+            {whole ? (
+              <section aria-label="Checks for the week" className="mb-2 text-xs leading-snug">
+                <p className={cn('flex items-center gap-1.5 font-semibold', warnCount ? 'text-[var(--soon)]' : 'text-[var(--ok)]')}>
+                  {warnCount ? <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> : <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
+                  {plannedDays === 0 ? 'No days planned yet' : `Checked ${plannedDays === 1 ? 'the one planned day' : `all ${plannedDays} planned days`}: ${warnCount ? `${warnCount} thing${warnCount === 1 ? '' : 's'} to look at` : 'no conflicts found'}`}
+                </p>
+                {weekChecks.length > 0 && (
+                  <ul className="mt-1 max-h-52 space-y-1.5 overflow-auto" tabIndex={0}>
+                    {weekChecks.map((d) => (
+                      <li key={d.dateIso} className="flex gap-2">
+                        <button type="button" onClick={() => { onDateChange(d.dateIso); setOpen((cur) => new Set(cur).add('or')); }} className="min-h-6 w-16 shrink-0 self-start text-left font-semibold text-primary hover:underline" title="Open this day">
+                          {weekdayName(d.dateIso).slice(0, 3)} {mmdd(d.dateIso)}
+                        </button>
+                        <ul className="min-w-0 flex-1 space-y-1 pt-1">{d.checks.map((c) => <li key={c.text}>{c.text}</li>)}</ul>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : checks.length === 0 ? (
               <p className="mb-2 flex items-center gap-1.5 text-xs text-[var(--ok)]"><CheckCircle2 className="h-3.5 w-3.5" />No conflicts found</p>
             ) : (
               <ul className="mb-2 space-y-1">
@@ -852,8 +880,12 @@ function WeekGrid({
       label: 'OR',
       cell: (p) => p.or.length > 0 && (
         <>
-          <div className="font-medium">{p.or.length} room{p.or.length === 1 ? '' : 's'}</div>
-          <div className="truncate text-muted-foreground">{namesOf([...new Set(p.or.flatMap((b) => b.residentIds))], byId)}</div>
+          {p.or.map((b) => (
+            <div key={b.id} className="mb-1.5 last:mb-0">
+              <div className="break-words font-semibold">{orName(b)}</div>
+              {b.residentIds.length ? <div>{namesOf(b.residentIds, byId)}</div> : <div className="text-[var(--soon)]">No one yet</div>}
+            </div>
+          ))}
         </>
       ),
     },
@@ -896,7 +928,7 @@ function WeekGrid({
                       )}
                     >
                       <span className="font-semibold">{d.label}</span>{' '}
-                      <span className="text-xs opacity-80">{mmdd(d.dateIso)}</span>
+                      <span className="text-xs">{mmdd(d.dateIso)}</span>
                       {d.dateIso === today && !selected && <span className="ml-1 text-[10px] uppercase">today</span>}
                       {planned && !selected && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-[var(--ok)] align-middle" />}
                     </button>
