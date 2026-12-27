@@ -91,6 +91,10 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *Next to check.* A button at the bottom jumps to the next case that needs you, so you don't scroll or tab through finished ones.
   - *Better guesses for short endings*, such as "CONIZATION OF CE" or "SUPRACERVICAL HY", and fewer unlikely ones.
   - *An R1 alone on a robotic case* is named in the week check: fine only as bedside assist.
+  - *The last case on a list with shaded rows and no lines* could lose the first line of its name with no mark. Fixed, and the strip of the screenshot now shows the whole row, so nothing is hidden from you.
+  - *"OR 08" with no hospital*, when the other ORs have one, is always marked, and filled in only when a single OR fits.
+  - *Fewer false "may be cut off" marks* on lists where Epic wraps long names.
+  - *Start times partly hidden by the next column* ("10:35 A") are read when every digit is clear, instead of being left blank or marked.
   - *"In Room", "In Recovery" and other statuses* beside the OR no longer end up in the OR's name.
   - *A case that goes to another attending* on an updated list stays the same case, and the nightly email says "(now ...)" beside it under the changes.
   - *Pagers.* When a day starts from the last one, a pager held by someone who is now post-call or away goes to someone who is there. A case without an OR yet gets staffed after the real rooms.

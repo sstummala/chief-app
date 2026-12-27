@@ -208,7 +208,8 @@ export function applyOrCases(
 
 /** Cases already on that day which this list does not have. She decides whether they go. */
 export function leftOver(service: string, dateIso: string, cases: PastedCase[]): { room: string; line: string }[] {
-  return casesNotIn(savedOr(service, dateIso), cases);
+  const or = savedOr(service, dateIso);
+  return casesNotIn(or, withSavedNames(or, cases));
 }
 
 /** The ORs already on that day. */

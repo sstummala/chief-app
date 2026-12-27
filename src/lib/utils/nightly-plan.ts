@@ -92,7 +92,7 @@ export const basicCase = (line: string): boolean => !line.trim() || (BASIC.test(
 /** How big a room's biggest case is, to give the seniors there are to the biggest first. */
 const BIGGEST = /debulk|hipec|hypertherm|cytoreduc|exenterat|staging|radical\W+(?:\w+\W+){0,3}hysterectomy|hysterectomy\W+(?:\w+\W+){0,3}radical/i;
 const BIG = /radical|(?:hysterectomy|\bt[lav]h\b|\brta?lh\b).*(?:lymph|\bnodes?\b)|(?:lymphadenectomy|node dissection).*hysterectomy/i;
-const SMALL = /\bleep\b|loop electro|coni[sz]|\bckc\b|biops|\beua\b|exam under|\bd\s*&\s*[ce]\b|curettage|lesion|\biud\b|brachy|tandem|hysteroscop|\bports?\b|catheter|ablation|cerclage/i;
+const SMALL = /\bleep\b|loop electro|coni[sz]|\bckc\b|biops|\beua\b|exam under|\bd\s*&\s*[ce]\b|curettage|lesion|\biud\b|brachy|tandem|hysteroscop|\bports?\b|catheter|ablation|cerclage|labi[ao]plasty|bartholin|marsupial|polypectomy/i;
 const roomSize = (b: AssignmentBlock): number => Math.max(0, ...(b.cases ?? []).filter((c) => c.trim()).map((c) => (BIGGEST.test(c) ? 3 : BIG.test(c) ? 2.5 : basicCase(c) || (SMALL.test(c) && !NOT_BASIC.test(c)) ? 1 : 2)));
 const basicRoom = (b: AssignmentBlock): boolean => (b.cases ?? []).every(basicCase);
 

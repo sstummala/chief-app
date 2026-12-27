@@ -28,6 +28,7 @@ export const SCENARIOS = [
   { id: 'patients', what: 'IHC rooms, "In Room" and other statuses, initials and MRN switched on, a selected row, then an updated list for Monday', service: 'ihc', seed: 44, layout: 'wide', cut: true, scale: 2, statuses: true, patients: true, selected: true, canceled: true, update: true },
   { id: 'small', what: 'A low-resolution screenshot, then Monday copied from Epic as text', service: 'beeper', seed: 55, layout: 'wide', cut: false, scale: 1.5, dated: true, text: true },
   { id: 'centered', what: 'Cells centered in their row, long names wrapped, "In Room" and other statuses, and nothing in her plans yet', service: 'onc', seed: 66, layout: 'narrow', cut: false, scale: 2, centered: true, statuses: true, newHere: true },
+  { id: 'shaded', what: 'No lines between the rows, only shading, cells centered, names wrapped over four lines or more, the picture ending at the last row', service: 'ihc', seed: 77, layout: 'narrow', cut: false, scale: 2, centered: true, unruled: true, statuses: true },
 ];
 
 const clock = (min) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, '0')} ${min < 720 ? 'AM' : 'PM'}`;

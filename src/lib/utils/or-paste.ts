@@ -502,7 +502,14 @@ export function savedName(or: AssignmentBlock[], c: PastedCase): string | null {
   }
   return names.size === 1 ? [...names][0] : null;
 }
-export const withSavedNames = (or: AssignmentBlock[], cases: PastedCase[]): PastedCase[] => cases.map((c) => { const name = savedName(or, c); return name ? { ...c, procedure: name } : c; });
+/** The OR she already gave a case that Epic lists without one: same time, operation and attending, in one room only. */
+export function savedRoom(or: AssignmentBlock[], c: PastedCase): string | null {
+  if (/\d/.test(c.room) || !c.time) return null;
+  const rooms = new Set(or.filter((b) => /\d/.test(b.room ?? '') && (b.cases ?? []).some((l) => sameCase(l.trim(), attendingsOf(b), c, false))).map((b) => b.room!));
+  return rooms.size === 1 ? [...rooms][0] : null;
+}
+/** Cases as the day already has them: the full name of one Epic cut off, the OR of one listed without. */
+export const withSavedNames = (or: AssignmentBlock[], found: PastedCase[]): PastedCase[] => found.map((c) => { const room = savedRoom(or, c); return room ? { ...c, room } : c; }).map((c) => { const name = savedName(or, c); return name ? { ...c, procedure: name } : c; });
 
 /** The day's cases that are not in this list: canceled, moved to another time or room, or never on it. */
 export function casesNotIn(or: AssignmentBlock[], cases: PastedCase[]): { id: string; room: string; line: string }[] {

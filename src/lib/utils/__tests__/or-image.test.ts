@@ -205,3 +205,32 @@ assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.ro
     assert.deepEqual(readCases(p, p).map((c) => [c.room, c.state.room]), [['HCH OR 09', 'ok'], ['HCH OR 09', 'ok']], status);
   }
 }
+
+// ── Eleventh review ── Rows told apart by shading, cells centered: the last one keeps its first lines.
+{
+  const tall = (y: number, c: typeof doe, lines: string[]) => [...row(y, { ...c, procedure: '' }).filter((w) => w.text), ...lines.flatMap((t, i) => put(X.procedure, y - 21 + i * 14, t))];
+  const p = [...heading, ...tall(50, doe, ['EXAM UNDER', 'ANESTHESIA,', 'CYSTOSCOPY,', 'PROCTOSCOPY']), ...tall(120, roe, ['HYSTEROSCOPY,', 'D&C']), ...tall(190, { ...doe, mrn: '01234568' }, ['EXCISION,', 'ENDOMETRIOSIS,', 'LAPAROSCOPIC,', 'WITH LYSIS'])];
+  const got = readCases(p, p, [], [], [20, 90, 160]);
+  assert.deepEqual(got.map((c) => c.procedure), ['EXAM UNDER ANESTHESIA, CYSTOSCOPY, PROCTOSCOPY', 'HYSTEROSCOPY, D&C', 'EXCISION, ENDOMETRIOSIS, LAPAROSCOPIC, WITH LYSIS']);
+  assert.ok(got[2].row!.y0 <= 169 && got[2].row!.y0 >= got[1].band!.y1, 'the strip shows the whole row');
+  // The last row's time and record number half a line apart are still one case.
+  const uneven = p.map((w) => (w.text === '01234568' ? { ...w, y0: w.y0 + 7, y1: w.y1 + 7 } : w));
+  assert.deepEqual(readCases(uneven, uneven, [], [], [20, 90, 160]).map((c) => c.procedure), got.map((c) => c.procedure));
+  // With no breaks seen at all, a line that found no case marks the one beside it.
+  const loose = [...heading, ...tall(50, doe, ['EXAM UNDER', 'ANESTHESIA,']), ...tall(190, roe, ['EXCISION,', 'ENDOMETRIOSIS'])];
+  for (const c of readCases(loose, loose)) assert.ok(c.state.procedure === 'check' || /^(EXAM UNDER|EXCISION)/.test(c.procedure));
+  // "OR 02" where the others name the hospital: put back when one room fits, and always to check.
+  const bare = [...heading, ...row(30, doe), ...row(74, roe), ...row(118, { ...doe, room: 'OR 02', mrn: '01234568' })];
+  assert.deepEqual(readCases(bare, bare).map((c) => [c.room, c.state.room]).at(2), ['KFK OR 02', 'check']);
+}
+
+// The colon of "7:15" read as a 1: there is only one time it can be, and it is still marked.
+{
+  const p = [...heading, ...row(30, { ...doe, time: '7115 AM' }), ...row(74, { ...roe, time: '11:15 AM' })];
+  assert.deepEqual(readCases(p, p).map((c) => [c.time, c.state.time]), [['7:15 AM', 'check'], ['11:15 AM', 'ok']]);
+  // Only the M is under the next column: not worth a mark. Another digit is.
+  const cut = (t: string) => [...heading, ...row(30, { ...doe, time: t }), ...row(74, roe)];
+  assert.deepEqual([['10:35 AN', '10:35 Al'], ['10:35 AN', '10:38 Al'], ['12:05 Ph', '12:05 PN']].map(([a, b]) => { const c = readCases(cut(a), cut(b))[0]; return [c.time, c.state.time]; }), [['10:35 AM', 'ok'], ['', 'unread'], ['12:05 PM', 'ok']]);
+  const q = [...heading, ...row(30, { ...doe, time: '7:15 AM' }), ...row(74, { ...roe, time: '11:15 AM' })];
+  assert.deepEqual(readCases(q, p).map((c) => [c.time, c.state.time]), [['7:15 AM', 'check'], ['11:15 AM', 'ok']]);
+}

@@ -1,6 +1,6 @@
 // What the second independent review found (2026-12-26). Made-up patients, MRNs and surgeons only.
 import assert from 'node:assert/strict';
-import { addCases, casesNotIn, initialsOf, readOrPaste, scrubKnown, scrubProcedure, savedName, tagCases, withSavedNames, withPhi } from '../or-paste';
+import { addCases, casesNotIn, savedRoom, initialsOf, readOrPaste, scrubKnown, scrubProcedure, savedName, tagCases, withSavedNames, withPhi } from '../or-paste';
 import { looksMisread, suggestNames } from '../case-names';
 import { basicCase, changedLines, checkDay, formatNightEmail, freePagers, removedLines, suggestDay, restPostCall, spreadResidents, whatChanged } from '../nightly-plan';
 import { emptyDayPlan, type AssignmentBlock, type ScheduleResident } from '../schedule-builder';
@@ -276,3 +276,15 @@ assert.ok(offered('OPERATIVE HYSTEROSCOPY WITH PC').includes('OPERATIVE HYSTEROS
 for (const [text, not] of [['TOTAL LAPARO…', /LAPAROSCOPY|LAPAROTOMY/], ['RADICAL HYSTERECTOMY WITH PELVIC LYM…', /LYMPH$/], ['WIDE LOCAL EXC…', /EXCISIONAL/]] as const) assert.ok(offered(text).length && !offered(text).some((n) => not.test(n)), `${text} ${offered(text).join(' | ')}`);
 // An R1 alone on a robotic case: said plainly.
 assert.ok(checkDay({ ...emptyDayPlan(), or: [{ ...one('KFK OR 1', ['7:30 AM ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY']), residentIds: ['r1'] }] }, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [person('r1', 1)], {}).some((c) => c.level === 'warn' && /only as bedside assist/.test(c.text)));
+
+// ── Eleventh review ──
+assert.equal(suggestNames('EXCISION, ENDOMETFE', 'Hsu', [{ name: 'EXCISION, ENDOMETRIOSIS, LAPAROSCOPIC', by: { hsu: 1 }, count: 1 }], true)[0]?.name, 'EXCISION, ENDOMETRIOSIS, LAPAROSCOPIC');
+// Pasted again without its OR: the case she already placed, not a new one.
+const placed = [one('KFK OR 11', ['5:20 PM CERCLAGE'])];
+const again = { room: 'OR', time: '5:20 PM', procedure: 'CERCLAGE', surgeon: 'Quill' };
+assert.equal(savedRoom(placed, again), 'KFK OR 11');
+assert.equal(savedRoom(placed, { ...again, surgeon: 'Hsu' }), null);
+assert.deepEqual(addCases(placed, withSavedNames(placed, [again])).map((b) => [b.room, b.cases]), [['KFK OR 11', ['5:20 PM CERCLAGE']]]);
+// The R2 takes the prolapse repair, the R1 the Bartholin and IUD room.
+const prolapse = { ...emptyDayPlan(), or: [{ ...pair, id: 'a', room: 'KFK OR 1', residentIds: ['r1'], cases: ['7:30 AM COLPORRHAPHY, ANTERIOR AND POSTERIOR'] }, { ...pair, id: 'b', room: 'KFK OR 2', residentIds: ['r2'], cases: ['7:30 AM LABIAPLASTY', '9:00 AM IUD REMOVAL', '10:00 AM MARSUPIALIZATION, BARTHOLIN CYST'] }] };
+assert.deepEqual(spreadResidents(prolapse, { services: ['Benign Gyn'] }, [person('r1', 1), person('r2', 2)]).or.map((b) => b.residentIds), [['r2'], ['r1']]);

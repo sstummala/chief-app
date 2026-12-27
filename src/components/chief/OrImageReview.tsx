@@ -11,7 +11,7 @@ import {
   UNREADABLE, caseProblem, emptyCase, imageText, inkedStretches, letterHeight, readCases, toCases, type CaseDraft, type CaseField, type Stretch,
 } from '@/lib/utils/or-image';
 import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
-import { CUT, loadUsedNames, looksMisread, suggestNames, withThisWeek, type NameSuggestion, type UsedName } from '@/lib/utils/case-names';
+import { CUT, loadUsedNames, looksMisread, suggestNames, usedBefore, withThisWeek, type NameSuggestion, type UsedName } from '@/lib/utils/case-names';
 import { NO_ROOM, caseLine, type OrPaste, type PastedCase } from '@/lib/utils/or-paste';
 import { dateIn, knownPlaces, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
 
@@ -497,7 +497,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
                               onFocus={() => { last.current = r.id; }}
                               onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) afterPress(() => settle(s.key, r.id)); }}
                             >
-                              {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i} in your screenshot`} from={lookAt(r)?.x0 ?? r.procedureStart} until={lookAt(r)?.x1 ?? r.procedureEnd} onScroll={scrollAll} />}
+                              {r.band && <Strip picture={s.picture!} y0={Math.max(0, Math.min(r.row?.y0 ?? Infinity, r.band.y0 - pad))} y1={Math.min(s.picture!.height, Math.max(r.row?.y1 ?? 0, r.band.y1 + pad))} label={`Case ${i} in your screenshot`} from={lookAt(r)?.x0 ?? r.procedureStart} until={lookAt(r)?.x1 ?? r.procedureEnd} onScroll={scrollAll} />}
                               <div className="flex items-start gap-1">
                                 <div className={cn('min-w-0 flex-1', nameOnly && 'sm:flex sm:items-end sm:gap-3')}>
                                   {open.length < fields.length ? (
@@ -561,7 +561,7 @@ function NameIdeas({ row, saved, settled, onPick }: { row: Row; saved: UsedName[
   const { procedure, surgeon } = row;
   const part = !!(row.cut || row.maybeCut || row.typing);
   const ideas = useMemo(() => suggestNames(procedure, surgeon, withThisWeek(saved, JSON.parse(settled) as { procedure: string; surgeon: string }[]), part), [procedure, surgeon, saved, settled, part]);
-  if (row.maybeCut) return <><p className="text-[13px] text-muted-foreground">This ends where Epic cut other names, so it may go on. If it is whole, it looks right.{!ideas.length && ' No name you have used, and no common one, starts this way.'}</p><NamePicks ideas={ideas} onPick={onPick} /></>;
+  if (row.maybeCut) return <><p className="text-[13px] text-muted-foreground">{usedBefore(procedure, saved) ? 'You have used exactly this name before, but it runs right up to the next column, so Epic may have cut more off.' : `This runs right up to the next column, so Epic may have cut it.${ideas.length ? '' : ' No name you have used, and no common one, goes on from here.'}`} If it is whole, press “Looks right”.</p><NamePicks ideas={ideas} onPick={onPick} /></>;
   if (!ideas.length) {
     return row.cut ? <p className="text-[13px] text-muted-foreground">No name you have used, and no common one, starts this way. Type the rest from Epic.</p> : null;
   }

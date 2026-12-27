@@ -169,9 +169,10 @@ export function PastePreview({ text, today, roster, master, services, service: u
 
       {others.length > 0 && <AlreadyThere key={dayKey} date={date} cases={others} value={replaceOn[dayKey]} onChange={(v) => setReplaceOn((cur) => ({ ...cur, [dayKey]: v }))} />}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={add} disabled={others.length > 0 && replaceOn[dayKey] === undefined}>{replaced.length ? 'Replace and add' : 'Add'}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+        {others.length > 0 && replaceOn[dayKey] === undefined && <span className="text-[13px] text-muted-foreground">Answer the question above first</span>}
       </div>
     </section>
   );
