@@ -264,7 +264,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
       try {
         const reading = await readWords(image, () => wanted(key));
         if (!reading) return;
-        const { first, second, breaks, missed } = reading;
+        const { first, second, breaks, missed, end } = reading;
         const url = URL.createObjectURL(file);
         urls.current.push(url);
         const tall = letterHeight(first);
@@ -274,7 +274,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
         const zoom = !tall ? Math.min(1, fit) : fit * tall >= 7 ? Math.min(fit, 10 / tall) : 9 / tall;
         change(key, {
           picture: { url, width: image.width, height: image.height, zoom, stretches },
-          rows: readCases(first, second, knownSurgeons(), knownPlaces(), breaks, missed).map((c) => newRow(c, saved)),
+          rows: readCases(first, second, knownSurgeons(), knownPlaces(), breaks, missed, end).map((c) => newRow(c, saved)),
           found: dateIn(imageText(first), today),
         });
       } catch {
@@ -561,6 +561,7 @@ function NameIdeas({ row, saved, settled, onPick }: { row: Row; saved: UsedName[
   const { procedure, surgeon } = row;
   const part = !!(row.cut || row.maybeCut || row.typing);
   const ideas = useMemo(() => suggestNames(procedure, surgeon, withThisWeek(saved, JSON.parse(settled) as { procedure: string; surgeon: string }[]), part), [procedure, surgeon, saved, settled, part]);
+  if (row.endsPicture && part) return <><p className="text-[13px] text-muted-foreground">The screenshot ends in this row, so the name may go on.{ideas.length ? '' : ' No name you have used, and no common one, goes on from here.'} If it is whole, press “Looks right”.</p><NamePicks ideas={ideas} onPick={onPick} /></>;
   if (row.maybeCut) return <><p className="text-[13px] text-muted-foreground">{usedBefore(procedure, saved) ? 'You have used exactly this name before, but it runs right up to the next column, so Epic may have cut more off.' : `This runs right up to the next column, so Epic may have cut it.${ideas.length ? '' : ' No name you have used, and no common one, goes on from here.'}`} If it is whole, press “Looks right”.</p><NamePicks ideas={ideas} onPick={onPick} /></>;
   if (!ideas.length) {
     return row.cut ? <p className="text-[13px] text-muted-foreground">No name you have used, and no common one, starts this way. Type the rest from Epic.</p> : null;
@@ -621,7 +622,7 @@ function repeated(shots: { date: string | null; rows: Row[] }[]): Set<string> {
 }
 
 /** What she fixed on a copied case before adding it. */
-type PastedFix = Partial<Pick<PastedCase, 'procedure' | 'room'>>;
+type PastedFix = Partial<Pick<PastedCase, 'procedure' | 'room' | 'time' | 'surgeon'>>;
 
 /** Copied cases with the names she picked for the ones that were cut off or misspelled. */
 export function usePickedNames(cases: PastedCase[]): [PastedCase[], (c: PastedCase, fix: PastedFix) => void] {
@@ -630,7 +631,9 @@ export function usePickedNames(cases: PastedCase[]): [PastedCase[], (c: PastedCa
   const picked = useMemo(() => cases.map((c) => {
     const f = fixed[key(c)];
     if (!f) return c;
-    const unsure = f.room ? c.unsure?.filter((u) => u !== NO_ROOM) : c.unsure;
+    // What she typed over needs no check anymore.
+    const settled = [f.room && /\bOR\b/, f.time && /\btime\b/, f.surgeon && /attending/, f.procedure && /name|procedure/i].filter((x): x is RegExp => !!x);
+    const unsure = c.unsure?.filter((u) => !settled.some((x) => x.test(u)));
     return { ...c, ...f, unsure: unsure?.length ? unsure : undefined };
   }), [cases, fixed]);
   return [picked, (c, fix) => setFixed((cur) => { const k = key(cases[picked.indexOf(c)] ?? c); return { ...cur, [k]: { ...cur[k], ...fix } }; })];
@@ -653,6 +656,8 @@ function FixLine({ label, value, placeholder, onDone }: { label: string; value: 
 /** Copied text: the cases under their ORs, with what to check beside each. */
 export function PastedCases({ cases, withPatients, onFix }: { cases: PastedCase[]; withPatients: boolean; onFix: (c: PastedCase, fix: PastedFix) => void }) {
   const [saved] = useState(loadUsedNames);
+  /** The cases she opened to change, by their place in the list. */
+  const [open, setOpen] = useState<number[]>([]);
   const rooms = [...new Set(cases.map((c) => c.room))];
   return (
     <div className="space-y-2.5">
@@ -666,12 +671,25 @@ export function PastedCases({ cases, withPatients, onFix }: { cases: PastedCase[
               <span className="text-[14px] font-semibold">{[...new Set(here.map((c) => c.surgeon).filter(Boolean))].join(' / ')}</span>
             </h3>
             <ul className="mt-1 list-disc space-y-0.5 pl-5">
-              {here.map((c, i) => (
-                <li key={i}>
+              {here.map((c) => {
+                const at = cases.indexOf(c);
+                const misread = CUT.test(c.procedure) || looksMisread(c.procedure, saved);
+                const editing = open.includes(at) || !!c.unsure?.some((u) => u !== NO_ROOM);
+                return (
+                <li key={at}>
                   {[caseLine(c), rooms.length < cases.length && new Set(here.map((x) => x.surgeon)).size > 1 && c.surgeon, withPatients && ([c.initials, c.mrn].filter(Boolean).join(' ') || 'no initials or MRN found')].filter(Boolean).join(' · ')}
-                  {!!c.unsure?.length && <span className={cn(warn, 'text-[13px]')}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{c.unsure.join('; ')}.{c.unsure.some((u) => u !== NO_ROOM) && ' Fix it on the day after adding.'}</span>}
+                  {!!c.unsure?.length && <span className={cn(warn, 'text-[13px]')}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{c.unsure.join('; ')}.</span>}
+                  {named && !editing && <Button size="sm" variant="ghost" className="ml-1 h-6 px-1.5 text-[12px] text-muted-foreground" aria-label={`Change ${caseLine(c)}`} onClick={() => setOpen((all) => [...all, at])}><Pencil className="h-3 w-3" />Change</Button>}
+                  {editing && (
+                    <div className="mb-1 grid gap-x-3 sm:grid-cols-2">
+                      {named && <FixLine label="OR" value={c.room} onDone={(room) => onFix(c, { room })} />}
+                      <FixLine label="Time" value={c.time ?? ''} placeholder="7:30 AM" onDone={(time) => onFix(c, { time })} />
+                      <FixLine label="Attending" value={c.surgeon ?? ''} onDone={(surgeon) => onFix(c, { surgeon })} />
+                      {!misread && <FixLine label="Case name" value={c.procedure} onDone={(procedure) => onFix(c, { procedure })} />}
+                    </div>
+                  )}
                   {!named && <FixLine label="OR for this case" value="" placeholder="KFK OR 04" onDone={(room) => onFix(c, { room })} />}
-                  {(CUT.test(c.procedure) || looksMisread(c.procedure, saved)) && (
+                  {misread && (
                     <div className="mt-1 space-y-1">
                       <p className={cn(warn, 'text-[13px]')}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />This name looks cut off or misspelled.</p>
                       <NamePicks ideas={suggestNames(c.procedure, c.surgeon ?? '', saved, CUT.test(c.procedure))} onPick={(procedure) => onFix(c, { procedure })} />
@@ -679,7 +697,8 @@ export function PastedCases({ cases, withPatients, onFix }: { cases: PastedCase[
                     </div>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </section>
         );

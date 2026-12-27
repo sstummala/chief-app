@@ -104,6 +104,31 @@ export function looksMisread(text: string, used: UsedName[]): boolean {
 const LIKELY = ['salpingectomy', 'salpingo-oophorectomy', 'hysterectomy', 'hysteroscopy', 'cystoscopy', 'cystectomy', 'myomectomy', 'oophorectomy', 'laparoscopic', 'laparoscopy', 'laparotomy', 'lymphadenectomy', 'sacrocolpopexy', 'colporrhaphy', 'endometrial', 'endometriosis', 'excision', 'dilation', 'curettage', 'ablation', 'biopsy', 'trachelectomy', 'vulvectomy', 'conization', 'exploratory', 'debulking', 'bilateral', 'unilateral', 'uterosacral', 'suspension', 'polypectomy', 'removal', 'insertion', 'sentinel', 'adhesions', 'radical', 'robotic', 'surgical', 'septum', 'abdominal', 'mirena', 'vagina', 'vulva', 'cervix', 'perineum'];
 /** A capital I, a small l and a 1 are one stroke in Epic's font. */
 const fold = (s: string) => s.replace(/[l1]/g, 'i');
+/** What usually comes next in the same case, for a name cut off after its first operation. General use, like COMMON. */
+const NEXT: [RegExp, string[]][] = [
+  [/\bhysteroscopy( (diagnostic|operative))?$/, ['DILATION AND CURETTAGE', 'POLYPECTOMY', 'MYOMECTOMY', 'ENDOMETRIAL ABLATION', 'IUD REMOVAL', 'IUD INSERTION']],
+  [/\blaparoscopy( (diagnostic|operative|surgical))?$/, ['EXCISION OF ENDOMETRIOSIS', 'OVARIAN CYSTECTOMY', 'BILATERAL SALPINGECTOMY', 'LYSIS OF ADHESIONS', 'CHROMOPERTUBATION', 'SALPINGO-OOPHORECTOMY', 'CYSTOSCOPY']],
+  [/\b(hysterectomy( (total|vaginal|abdominal|laparoscopic|robot assisted))*|tlh|tvh|tah)$/, ['BILATERAL SALPINGECTOMY', 'BILATERAL SALPINGO-OOPHORECTOMY', 'CYSTOSCOPY', 'LYSIS OF ADHESIONS', 'UTEROSACRAL LIGAMENT SUSPENSION', 'STAGING', 'SENTINEL LYMPH NODE BIOPSY']],
+  [/\blaparotomy( exploratory)?$/, ['TUMOR DEBULKING', 'BILATERAL SALPINGO-OOPHORECTOMY', 'STAGING', 'MYOMECTOMY', 'LYSIS OF ADHESIONS', 'OMENTECTOMY']],
+  [/\bexam under anesthesia$/, ['IUD REMOVAL', 'IUD INSERTION', 'DILATION AND CURETTAGE', 'BIOPSY', 'CYSTOSCOPY', 'VAGINA']],
+  [/\b(d&c|curettage)$/, ['HYSTEROSCOPY', 'POLYPECTOMY', 'IUD INSERTION', 'IUD REMOVAL', 'SUCTION']],
+  [/\b(colpopexy|colporrhaphy|colpocleisis)$/, ['CYSTOSCOPY', 'MIDURETHRAL SLING', 'PERINEORRHAPHY']],
+];
+/** "HYSTEROSCOPY, DIL…" → "HYSTEROSCOPY, DILATION AND CURETTAGE": the next operation, as far as it shows. */
+function nextOperations(text: string): string[] {
+  const seen = text.replace(CUT, '').replace(/[\s,;]+$/, '');
+  const small = !/[A-Z]{4}/.test(seen);
+  const dressed = (s: string) => (small ? s.toLowerCase().replace(/\biud\b/, 'IUD') : s);
+  // Longest first part first: "D&C, HYSTEROSCOPY, IUD" goes on from the hysteroscopy.
+  for (const at of [...seen.matchAll(/,\s*|\s+(?:with|and)\s+|$/gi)].map((m) => ({ head: seen.slice(0, m.index), join: m[0] || ', ', rest: seen.slice(m.index + m[0].length) })).reverse()) {
+    const ways = NEXT.find(([after]) => after.test(plain(at.head)))?.[1];
+    if (!ways) continue;
+    const rest = fold(plain(at.rest));
+    const left = ways.filter((w) => fold(plain(w)).startsWith(rest) && !plain(at.head).includes(plain(w)));
+    if (left.length) return left.slice(0, 4).map((w) => at.head + at.join + dressed(w));
+  }
+  return [];
+}
 /** What a site or an operation can be after "OF": enough to finish a word of two letters. */
 const SITES = ['cervix', 'vulva', 'vagina', 'uterus', 'ovary', 'perineum', 'polyp', 'adhesions', 'endometriosis'];
 function endings(seen: string, before: string, vocabulary: Set<string>): string[] {
@@ -115,8 +140,9 @@ function endings(seen: string, before: string, vocabulary: Set<string>): string[
   }
   // Both tubes or both adnexa is what usually follows, unless the line has said so already.
   if (word.length >= 3 && 'bilateral'.startsWith(word) && !/salping|ooph|\bbso?\b/i.test(before)) return ['bilateral salpingectomy', 'bilateral salpingo-oophorectomy', 'bilateral'];
+  const only = /\bovar(y|ian)\W*$/i.test(before) ? 'cystectomy' : /\b(total|supracervical|subtotal|vaginal|abdominal|radical|simple|modified)\W*$/i.test(before) ? 'hysterectomy' : '';
+  if (word.length >= 3 && only.startsWith(word)) return [only];
   const likely = LIKELY.filter((w) => fold(w).startsWith(fold(word)) && w !== word && !(/\b(total|assisted|robotic)\W*$/i.test(before) && /^lapar(oscopy|otomy)$/.test(w)));
-  if (/\bovar(y|ian)\W*$/i.test(before)) likely.sort((a, b) => Number(b === 'cystectomy') - Number(a === 'cystectomy'));
   // "DIAGNOSTIC LAPAR…" ends in the noun.
   if (/\b(diagnostic|operative)\W*$/i.test(before)) likely.sort((a, b) => Number(/scopy$/.test(b)) - Number(/scopy$/.test(a)));
   if (/\b(port|catheter|chemo\w*)\b/i.test(before) && 'intraperitoneal'.startsWith(word)) return ['intraperitoneal'];
@@ -241,6 +267,7 @@ export function suggestNames(text: string, surgeon: string, used: UsedName[], cu
   };
   for (const name of COMMON) general(name, 'common name');
   for (const name of [...APP_NAMES, ...LIST_NAMES]) general(name, 'in your case conference app');
+  if (cut && !text.includes('[?]')) nextOperations(text).forEach((name, i) => offer(name, 'often done together, check in Epic', 2.5, -i, 0));
   if (!text.includes('[?]')) repaired(text, cut, used).forEach((name, i) => offer(name, cut ? 'word completed, the rest is not shown' : 'close match, check the picture', cut ? 3 : 1.5, -i, cut && !CUT.test(text) ? 1 : 0));
   const sorted = [...out.values()].sort((a, b) => a.apart - b.apart || a.rank - b.rank || b.count - a.count || a.name.length - b.name.length);
   // "LAPAROSCOP…" can be LAPAROSCOPY or LAPAROSCOPIC: one kind of common name doesn't take every place.

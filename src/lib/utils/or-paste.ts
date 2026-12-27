@@ -36,8 +36,12 @@ export interface PastedCase {
   unsure?: string[];
 }
 
+/** Words of a status or a time that can stand right in front of an OR: never a part of its name. */
+const NOT_A_PLACE = `AM PM OR Sch Sched Scheduled Unscheduled Confirmed Unconfirmed Posted Canceled Cancelled Arrived Not Yet Completed Complete In Out Room Recovery Progress Holding Hold Pre-Op PreOp Pre Op Post Post-Op PostOp PACU Phase Ready
+  Started Start Setup Set Up Case Cases Finish Finished Closing Closed Procedure Incision Anesthesia Waiting Transport Called Sent Checked Wheels Patient Delayed Follow To Done Prep Discharged Elective Urgent Emergent Inpatient Outpatient Surgery`
+  .split(/\s+/).flatMap((w) => [w, w.toUpperCase()]).join('|');
 /** "KFK OR 02", "Area E OR 5", "L&D OR 1", "OR 12B". A status or half of a time in front is not part of the place. */
-export const ROOM = /\b((?:(?!(?:AM|PM|Sch|Sched|Scheduled|Confirmed|Posted|Cancell?ed|Arrived|Completed|Unscheduled|In|Room|Recovery|Progress|Holding|Pre-?[Oo]p|PACU|Phase|Ready|Started)\b)[A-Z][A-Za-z]{0,5}\s+)?(?:(?!(?:AM|PM|Sch|Sched|Scheduled|Confirmed|Posted|Cancell?ed|Arrived|Completed|Unscheduled|In|Room|Recovery|Progress|Holding|Pre-?[Oo]p|PACU|Phase|Ready|Started)\b)(?:L&D|[A-Z][A-Za-z]{0,11})\s+)?OR\s*0?\d{1,2}[A-Z]?)\b/;
+export const ROOM = new RegExp(String.raw`(?<!-)\b((?:(?!(?:${NOT_A_PLACE})\b)[A-Z][A-Za-z]{0,5}\s+)?(?:(?!(?:${NOT_A_PLACE})\b)(?:L&D|[A-Z][A-Za-z]{0,11})\s+)?OR\s*0?\d{1,2}[A-Z]?)\b`);
 const DATES = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}\b/gi;
 export const TIME = /\b((?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AP]M)?|(?:[01]\d|2[0-3])[0-5]\d)\b/i;
 const MRN = /\b(?:MRN[:#\s]*)?(\d{7,10})\b/i;
@@ -183,7 +187,7 @@ export function initialsOf(text: string): { value: string; sure: boolean } {
 
 const STATUS = /^(?:un)?(?:scheduled|confirmed|sched|cancell?ed|arrived|completed|in progress|pre-?op|posted|ready)\b/i;
 /** Every status word in front of the operation in a copied row without tabs: "In Room", "Phase II", "Closing". */
-const STATUSES = /^\W*(?:(?:(?:un)?(?:scheduled|confirmed)|sched|cancell?ed|not\s+(?:yet\s+)?arrived|arrived|completed?|posted|ready|checked in|pre-?op|post-?op|phase(?:\s*(?:i{1,3}|[1-3]))?|closing|pacu|holding|in\s+(?:room|or|recovery|progress|pre-?op|pacu|holding|phase)|recovery|started)(?![A-Za-z-])\W*)+/i;
+const STATUSES = /^\W*(?:(?:(?:un)?(?:scheduled|confirmed)|sched|cancell?ed|not\s+(?:yet\s+)?arrived|arrived|completed?|posted|ready|checked in|pre-?op|post-?op|phase(?:\s*(?:i{1,3}|[1-3]))?|closing|pacu|holding|in\s+(?:room|or|recovery|progress|pre-?op|pacu|holding|phase)|recovery|started|set-?up|case\s+(?:start(?:ed)?|finish(?:ed)?))(?![A-Za-z-])\W*)+/i;
 const CANCELED = /\bcancell?ed\b/i;
 
 export interface OrPaste {
@@ -275,6 +279,10 @@ export function readOrPaste(text: string): OrPaste {
     const unsure: string[] = [];
     // The columns can be off by one: a patient, an attending or a room is never the operation.
     let procCell = caseLike && /[A-Za-z]{2}|[A-Z]&[A-Z]/i.test(inColumn('procedure')) && (PROCEDURE_HINT.test(inColumn('procedure')) || otherCell([inColumn('procedure')])) ? inColumn('procedure') : undefined;
+    // Without the empty cells the columns shift from row to row: a note is there ("Latex allergy") and the operation is beside it.
+    const operation = procCell && caseLike && !PROCEDURE_HINT.test(procCell) && !fieldShare(procCell)
+      ? cells.filter((c) => PROCEDURE_HINT.test(c) && !/\b(MD|DO)\b/.test(c)).sort((a, b) => fieldShare(b) - fieldShare(a))[0] : undefined;
+    if (operation) { procCell = operation; unsure.push('check the name, it is from another column'); }
     if (!procCell) {
       procCell = cells.filter((c) => PROCEDURE_HINT.test(c)).sort((a, b) => b.length - a.length)[0] ?? (caseLike && cells.length > 1 && !hasNames ? otherCell(cells) : undefined);
       if (procCell && caseLike && hasNames) unsure.push('the Procedure column is empty, this is from another one');
@@ -326,7 +334,8 @@ export function readOrPaste(text: string): OrPaste {
   }
   // "Il UUH OR 07" beside "UUH OR 07": something in front was taken for a part of the place.
   const all = [...new Set(out.cases.map((c) => c.room))];
-  for (const c of out.cases) if (all.some((r) => longerPlace(placeOf(c.room), placeOf(r)))) c.unsure = [...(c.unsure ?? []), 'check the OR'];
+  // "Setup UUH OR 07": a status the app doesn't know, unless the place is an area ("Area E").
+  for (const c of out.cases) if (all.some((r) => longerPlace(placeOf(c.room), placeOf(r))) || /^(?!Area\b)[A-Z][a-z]+\s+[A-Z]{2,}$/.test(placeOf(c.room))) c.unsure = [...(c.unsure ?? []), 'check the OR'];
   return out;
 }
 

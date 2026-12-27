@@ -42,6 +42,13 @@ export interface CaseDraft extends Record<CaseField, string> {
   procedureWraps?: boolean;
   /** Ends at the edge where Epic cut other names, with no "…" seen: whole or cut, hers to say. */
   maybeCut?: boolean;
+  /** The picture ends in this row: more of the name can be on the next line. */
+  endsPicture?: boolean;
+  /** Top of the last line of the name, and how far apart its lines are. */
+  lastLine?: number;
+  linePitch?: number;
+  /** Top and bottom of what these fields were read from. */
+  lines?: Partial<Record<CaseField, { y0: number; y1: number }>>;
   /** The edge is the only reason to check it. */
   edgeOnly?: boolean;
   /** Takes this row's own patient out of what she types. A function, so the name itself is never in the row's data. */
@@ -73,7 +80,10 @@ const median = (n: number[]) => [...n].sort((a, b) => a - b)[Math.floor(n.length
 
 /** Grid lines come out as bars and dashes. */
 /** "1&D" and "l&D" are always "I&D": both readers take that I for a 1. */
-const fixLetters = (s: string) => s.replace(/^[1l|](?=&[DE]\b)/i, 'I');
+/** "Dé&C" is "D&C". */
+const fixLetters = (s: string) => s.replace(/^[1l|](?=&[DE]\b)/i, 'I').replace(/^(d)[^\sA-Z0-9&,;]{1,2}(?=&[ce]\b)/i, '$1');
+/** Both readers can agree on letters no case name has: an accent, or an "&" between anything but D&C and the like. */
+const oddLetters = (s: string) => /[^\x00-\x7f…–—‘’“”]/.test(s) || (/[A-Za-z0-9]&[A-Za-z0-9]/.test(s) && !/^\W*(D&C|D&E|I&D|A&P|E&C|L&D|H&P|C&S|S&C|T&A)\W*$/i.test(s));
 
 function tidy(words: ImageWord[]): ImageWord[] {
   // A "…" that stands apart still says the word before it is cut off.
@@ -212,6 +222,8 @@ export function cellsMissing(words: ImageWord[], breaks: number[] = [], missed: 
 
 const DATE = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g;
 const isMrn = (w: ImageWord) => /^\W*\d{6,10}\W*$/.test(w.text);
+/** Where the picture ends (its height) and the print that its top or bottom edge slices. */
+export interface PictureEnd { bottom: number; sliced: CellBox[] }
 export interface Grid { /** Bottom of the heading row. */ top: number; /** Height of the letters. */ height: number; columns: { x0: number; column: string }[]; rows: { y0: number; y1: number }[] }
 
 /**
@@ -228,7 +240,7 @@ export function gridOf(words: ImageWord[], breaks: number[], bottom: number, lea
   if (!head) return null;
   const top = lines[head.last].y1;
   const edges = [top, ...breaks.filter((b) => b > top), bottom];
-  const rows = edges.slice(1).map((y1, i) => ({ y0: edges[i], y1 })).filter((r) => r.y1 - r.y0 > height * 1.3);
+  const rows = edges.slice(1).map((y1, i) => ({ y0: edges[i], y1 })).filter((r) => r.y1 - r.y0 > height * (r.y1 === bottom ? 0.7 : 1.3)); // the picture can end in the middle of the last one
   const filled = rows.filter((r) => isRow(tidied.filter((w) => { const y = (w.y0 + w.y1) / 2; return y > r.y0 && y < r.y1; }), head.headings, height));
   return filled.length >= least ? { top, height, columns: head.headings, rows } : null;
 }
@@ -422,7 +434,7 @@ const blank = (): CaseDraft => ({
 /** An empty row for a case the reader missed. */
 export const emptyCase = (room = ''): CaseDraft => ({ ...blank(), room, state: { ...blank().state, room: room ? 'check' : 'unread' } });
 
-const STATUS_WORD = /^(sch|sched|scheduled|unscheduled|confirmed|unconfirmed|arrived|completed?|posted|pending|active|signed|in|out|pre-?op|post-?op|ready|new|not|yet|of|the|case|surgery|surgical|inpatient|outpatient|cancell?ed|add-?on|progress|started|no|show|checked|recovery|pacu|phase|prep|holding|closing|room|i{1,3})$/i;
+const STATUS_WORD = /^(set-?up|case|start(ed)?|finish(ed)?|wheels|sch|sched|scheduled|unscheduled|confirmed|unconfirmed|arrived|completed?|posted|pending|active|signed|in|out|pre-?op|post-?op|ready|new|not|yet|of|the|case|surgery|surgical|inpatient|outpatient|cancell?ed|add-?on|progress|started|no|show|checked|recovery|pacu|phase|prep|holding|closing|room|i{1,3})$/i;
 
 /** The room inside a status cell ("Scheduled KFK OR 02"): the place without the status words. */
 function roomInStatus(words: ImageWord[], height: number): ImageWord[] {
@@ -463,7 +475,7 @@ function procedureText(words: ImageWord[], second: ImageWord[], patient = ''): {
   const scrubbed = scrubKnown(words.map((w) => {
     const agrees = !letters(w.text) || secondReading([w], second) === letters(w.text);
     if (w.confidence < GUESS && !agrees) { state = 'check'; return UNREADABLE; }
-    if (w.confidence < GUESS || !agrees) state = 'check';
+    if (w.confidence < GUESS || !agrees || oddLetters(w.text)) state = 'check';
     return w.text;
   }).join(' ').replace(/([A-Za-z]-) (?=[A-Za-z])/g, '$1'), patient);
   if (scrubbed.odd) state = 'check';
@@ -519,9 +531,9 @@ function inferColumns(lines: Line[], height: number, known: string[]): Heading[]
  * `second` the one it is checked against. `known` is the surgeons' last names
  * she already has in her plans, `places` the hospitals of her rooms there.
  * `breaks` is where the picture has a line between two rows (`rowBreaks`),
- * `missed` is print on it that `first` has no word for.
+ * `missed` is print on it that `first` has no word for, `end` where it stops.
  */
-export function readCases(first: ImageWord[], second: ImageWord[], known: string[] = [], places: string[] = [], breaks: number[] = [], missed: CellBox[] = []): CaseDraft[] {
+export function readCases(first: ImageWord[], second: ImageWord[], known: string[] = [], places: string[] = [], breaks: number[] = [], missed: CellBox[] = [], end?: PictureEnd): CaseDraft[] {
   let words = tidy(first);
   let other = tidy(second);
   if (!words.length) return [];
@@ -593,6 +605,9 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       if (words.length) c.procedureStart = Math.min(...words.map((w) => w.x0));
       c.procedureEnd = Math.max(0, ...words.map((w) => w.x1));
       c.procedureWraps = words.some((w) => w.y0 > words[0].y1);
+      const tops = toLines(words, height).map((l) => l.y0);
+      if (tops.length) c.lastLine = tops.at(-1);
+      if (tops.length > 1) c.linePitch = Math.min(...tops.slice(1).map((y, i) => y - tops[i]));
       // A word alone on its line that runs up to the next column was too long for this one: its end can be cut off without a "…".
       const next = columns[columns.findIndex((h) => h.column === 'procedure') + 1]?.x0;
       if (next && c.procedureWraps && toLines(words, height).some((l) => l.words.length === 1 && l.words[0].x1 > next - height * 1.2 && !VOCABULARY.has(l.words[0].text.toLowerCase().replace(/[^a-z]/g, '')))) c.state.procedure = 'check';
@@ -640,6 +655,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       from.time = cell('time');
       from.room = room;
       const spot = (ws: ImageWord[]) => (ws.length ? { x0: Math.min(...ws.map((w) => w.x0)), x1: Math.max(...ws.map((w) => w.x1)) } : undefined);
+      const level = (ws: ImageWord[]) => (ws.length ? { y0: Math.min(...ws.map((w) => w.y0)), y1: Math.max(...ws.map((w) => w.y1)) } : undefined);
+      c.lines = { time: level(cell('time')), surgeon: level(from.surgeon), initials: level(from.initials), mrn: level(mrn) };
       const place = cell('room').length ? cell('room') : cell('status');
       c.at = { room: spot(place), time: spot(cell('time')), surgeon: spot(cell('surgeon')), initials: spot(cell('patient')), mrn: spot(mrn) };
     } else {
@@ -744,6 +761,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       y1: Math.min(below, end !== undefined && end - y1 < height * 8 ? end : y1 + height * 1.8),
     };
   });
+  if (end && head) atPictureEnd(out, end, head.headings, breaks, height, underHeading);
   checkSurgeons(out, written, known);
   // "1:45" among "9:40 AM" and "12:30 PM" lost its half of the day, and so did "1:45" anywhere: nobody starts a case then.
   const halves = out.some((c) => /[AP]M$/i.test(c.time));
@@ -760,12 +778,43 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
 }
 
 /**
+ * The screenshot stops in the middle of its last row (or, without a heading
+ * row, starts in the middle of its first): what is left of the name can look
+ * whole. Also when the edge falls right between two lines of a wrapped name.
+ */
+function atPictureEnd(cases: CaseDraft[], { bottom, sliced }: PictureEnd, headings: Heading[], breaks: number[], height: number, underHeading: boolean) {
+  const at = (c: CaseDraft | undefined, boxes: CellBox[]) => {
+    if (!c?.band) return;
+    const cells = intoColumns(boxes.map((b) => ({ ...b, x0: b.x0 + height, x1: b.x1 - height, text: UNREADABLE, confidence: 100 })), headings, height);
+    headings.forEach(({ column }, i) => {
+      if (!cells[i].length) return;
+      if (column === 'procedure') { c.endsPicture = true; c.maybeCut = !c.cut; c.edgeOnly = false; c.state.procedure = c.procedure ? 'check' : 'unread'; }
+      if ((column === 'status' || column === 'room') && c.room) c.state.room = 'check';
+      for (const [k, name] of [['time', 'time'], ['surgeon', 'surgeon'], ['mrn', 'mrn'], ['initials', 'patient']] as const) {
+        // Under the attending is the department, under the patient the age: only their own line counts.
+        if (column === name && c[k] && cells[i].some((b) => Math.min(b.y1, c.lines?.[k]?.y1 ?? 0) > Math.max(b.y0, c.lines?.[k]?.y0 ?? 0))) c.state[k] = 'check';
+      }
+    });
+  };
+  const near = (c: CaseDraft | undefined, y0: number, y1: number) => c?.band && c.band.y0 - height * 2.5 < y1 && c.band.y1 + height * 2.5 > y0 && !breaks.some((b) => b > c.band!.y1 && b < y0) && !breaks.some((b) => b > y1 && b < c.band!.y0);
+  const last = cases.at(-1);
+  const under = sliced.filter((b) => b.y1 >= bottom - 1 && near(last, b.y0, b.y1));
+  at(last, under);
+  if (!underHeading) at(cases[0], sliced.filter((b) => b.y0 <= 1 && near(cases[0], b.y0, b.y1)));
+  const pitch = Math.min(...cases.map((c) => c.linePitch ?? Infinity));
+  if (last?.band && last.procedure && !last.endsPicture && last.lastLine !== undefined && !breaks.some((b) => b > last.lastLine! + height && b <= bottom) && bottom <= last.lastLine + pitch + 1) {
+    Object.assign(last, { endsPicture: true, maybeCut: !last.cut, edgeOnly: false });
+    last.state.procedure = 'check';
+  }
+}
+
+/**
  * Where Epic cut some names, one that also runs to the edge of the column may
  * have been cut without the reader seeing the "…".
  */
 function atTheEdge(cases: CaseDraft[], height: number): CaseDraft[] {
   // Epic wraps the names in this list: one that ends near the next column was not sliced.
-  if (!cases.some((c) => c.cut) && cases.some((c) => c.procedureWraps && c.state.procedure === 'ok')) return cases.map((c) => (c.maybeCut ? { ...c, maybeCut: false, state: { ...c.state, procedure: c.edgeOnly ? 'ok' as const : 'check' as const } } : c));
+  if (!cases.some((c) => c.cut) && cases.some((c) => c.procedureWraps && c.state.procedure === 'ok')) return cases.map((c) => (c.maybeCut && !c.endsPicture ? { ...c, maybeCut: false, state: { ...c.state, procedure: c.edgeOnly ? 'ok' as const : 'check' as const } } : c));
   const edge = Math.max(0, ...cases.filter((c) => c.cut).map((c) => c.procedureEnd ?? 0));
   return cases.map((c) => (edge && !c.cut && !c.procedureWraps && (c.procedureEnd ?? 0) > edge - height * 2.2
     ? { ...c, maybeCut: true, state: { ...c.state, procedure: 'check' as const } } : c));

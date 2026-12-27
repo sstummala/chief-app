@@ -12,7 +12,7 @@
 // Needs Playwright (already there in Claude's cloud sessions; not one of the
 // app's own packages). Exit code 1 below 95, or when a must-pass check fails.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { drawWeek } from './screen.mjs';
 import { copiedMonday, makeWeek, NO_ROOM, savedData, SCENARIOS, updatedMonday } from './weeks.mjs';
@@ -32,6 +32,13 @@ try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch {
     console.error('The week check needs Playwright, which is not installed here. Run it in a Claude cloud session, or install it outside this folder.');
     process.exit(2);
   }
+}
+
+// It runs the built app: a build older than the code would score the code as it was.
+const built = statSync('.next/BUILD_ID', { throwIfNoEntry: false })?.mtimeMs ?? 0;
+if (readdirSync('src', { recursive: true, withFileTypes: true }).some((f) => f.isFile() && !f.parentPath.includes('__tests__') && statSync(`${f.parentPath}/${f.name}`).mtimeMs > built)) {
+  console.error('The code changed after the last build. Run "npm run build" first.');
+  process.exit(2);
 }
 
 const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { stdio: 'ignore', detached: true });

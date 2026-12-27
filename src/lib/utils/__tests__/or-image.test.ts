@@ -277,3 +277,27 @@ assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.ro
   const p = [...heading, ...row(30, { ...doe, procedure: '1&d vulvar abscess' })];
   assert.equal(readCases(p, p)[0].procedure, 'I&d vulvar abscess');
 }
+
+// ── Fourteenth review ── A screenshot that ends in the middle of its last row: what is left of the name is not shown as the whole of it.
+{
+  const p = [...heading, ...row(30, { ...doe, procedure: 'CYSTOSCOPY' }), ...row(74, { ...roe, procedure: 'ROBOTIC EXCISION,' }), ...put(X.procedure, 88, 'LEFT')];
+  const lines = [20, 60];
+  const whole = readCases(p, p, [], [], lines, [], { bottom: 130, sliced: [] }).at(-1)!;
+  assert.deepEqual([whole.procedure, whole.state.procedure, whole.endsPicture], ['ROBOTIC EXCISION, LEFT', 'ok', undefined]);
+  // Half a line of letters at the edge, in the Procedure column and under the attending.
+  const sliced = [X.procedure, X.surgeon].map((x) => ({ x0: x - 10, x1: x + 70, y0: 102, y1: 107 }));
+  const part = readCases(p, p, [], [], lines, [], { bottom: 107, sliced }).at(-1)!;
+  assert.deepEqual([part.state.procedure, part.maybeCut, part.endsPicture, part.state.surgeon], ['check', true, true, 'ok']);
+  // The edge falls right between two lines of the name: nothing is sliced, and it can still go on.
+  const between = readCases(p, p, [], [], lines, [], { bottom: 100, sliced: [] });
+  assert.deepEqual(between.map((c) => c.state.procedure), ['ok', 'check']);
+  // A line closes the row there: it is whole.
+  assert.equal(readCases(p, p, [], [], [...lines, 100], [], { bottom: 101, sliced: [] }).at(-1)!.state.procedure, 'ok');
+}
+{
+  // Both readers saw "dé&c": put right. Letters no case name has are hers to check, also when both agree.
+  const named = (procedure: string) => { const p = [...heading, ...row(30, { ...doe, procedure })]; const c = readCases(p, p)[0]; return [c.procedure, c.state.procedure]; };
+  assert.deepEqual(named('Hysteroscopy, dé&c, polypectomy'), ['Hysteroscopy, d&c, polypectomy', 'ok']);
+  assert.deepEqual(named('HYSTEROSCOPY, O&C'), ['HYSTEROSCOPY, O&C', 'check']);
+  assert.deepEqual(named('BIOPSY, VÚLVA'), ['BIOPSY, VÚLVA', 'check']);
+}

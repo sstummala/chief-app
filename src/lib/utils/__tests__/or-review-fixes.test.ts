@@ -305,3 +305,25 @@ const inFront = readOrPaste('10:05 AM Not Yet Arrived KFK OR 14 Doe, Jane L 67 y
 assert.deepEqual(inFront.map((c) => [c.procedure, !!c.unsure?.length]), [['latex allergy COLPOCLEISIS, LE FORT', true], ['COLPOCLEISIS, LE FORT', false]]);
 assert.equal(looksMisread('REPAIR, FISTULA, VAGINALAPPROACH', []), true);
 assert.ok(suggestNames('LAPAROSCORP…', '', [{ name: 'LAPAROSCOPY, WITH OVARIAN CYSTECTOMY', by: {}, count: 1 }], true).some((n) => n.name === 'LAPAROSCOPY, WITH OVARIAN CYSTECTOMY'));
+
+// ── Fourteenth review ── A status in front of the OR is no part of it, however Epic writes it.
+for (const status of ['Pre-Op', 'PRE-OP', 'In OR', 'Setup', 'Case Finish', 'Post-Op']) {
+  assert.deepEqual(readOrPaste(`7:30 AM\t${status} HCH OR 03\tDoe, Jane\t61234567\tLEEP\tQuill, Anna, MD`).cases.map((c) => [c.room, c.unsure]), [['HCH OR 03', undefined]], status);
+}
+assert.deepEqual(readOrPaste('7:30 AM\tBumped HCH OR 03\tDoe, Jane\t61234567\tLEEP\tQuill, Anna, MD').cases.map((c) => c.unsure), [['check the OR']]);
+assert.deepEqual(readOrPaste('7:30 AM\tScheduled Area E OR 4\tDoe, Jane\t61234567\tLEEP\tQuill, Anna, MD').cases.map((c) => [c.room, c.unsure]), [['Area E OR 4', undefined]]);
+// One cell per line: a note shifts the columns, and it is never the operation.
+{
+  const cells = (note: string[]) => ['7:30 AM', 'Scheduled', 'HCH OR 03', 'Doe, Jane', '40 y.o. / F', '61234567', ...note, 'LEEP', 'Oduya, Ben, MD'].join('\n');
+  const got = readOrPaste([cells([]), cells(['Latex allergy']), cells([])].join('\n')).cases;
+  assert.deepEqual(got.map((c) => [c.procedure, !!c.unsure]), [['LEEP', false], ['LEEP', true], ['LEEP', false]]);
+}
+// What usually comes next, when the name was cut after its first operation.
+{
+  const names = (t: string) => suggestNames(t, '', [], true).map((n) => n.name);
+  assert.ok(names('HYSTEROSCOPY, DIL…').includes('HYSTEROSCOPY, DILATION AND CURETTAGE'));
+  assert.ok(names('EXAM UNDER ANESTHESIA, IUD R…').includes('EXAM UNDER ANESTHESIA, IUD REMOVAL'));
+  assert.ok(names('Diagnostic laparoscopy, …').includes('Diagnostic laparoscopy, ovarian cystectomy'));
+  assert.ok(!names('TOTAL VAGINAL HYS…').some((n) => /HYSTEROSCOPY/.test(n)));
+  assert.ok(!names('RIGHT OVARIAN CYST…').some((n) => /CYSTOSCOPY/.test(n)));
+}
