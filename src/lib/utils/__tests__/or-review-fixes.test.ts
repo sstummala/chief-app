@@ -317,7 +317,7 @@ assert.deepEqual(readOrPaste('7:30 AM\tScheduled Area E OR 4\tDoe, Jane\t6123456
 {
   const cells = (note: string[]) => ['7:30 AM', 'Scheduled', 'HCH OR 03', 'Doe, Jane', '40 y.o. / F', '61234567', ...note, 'LEEP', 'Oduya, Ben, MD'].join('\n');
   const got = readOrPaste([cells([]), cells(['Latex allergy']), cells([])].join('\n')).cases;
-  assert.deepEqual(got.map((c) => [c.procedure, !!c.unsure]), [['LEEP', false], ['LEEP', true], ['LEEP', false]]);
+  assert.deepEqual(got.map((c) => [c.procedure, !!c.unsure]), [['LEEP', false], ['LEEP', false], ['LEEP', false]]);
 }
 // What usually comes next, when the name was cut after its first operation.
 {
@@ -368,3 +368,15 @@ assert.deepEqual(spreadResidents(loneR1, { services: ['Benign Gyn'] }, [person('
 assert.ok(checkDay({ ...emptyDayPlan(), or: [one('KFK OR 1', ['7:30 AM LEEP'], 'Whit… OR')] }, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [], {}).some((c) => /attending's name is cut off/.test(c.text)));
 assert.ok(suggestNames('LAPAROSCOPIC BILATERAL &', '', [], true).some((n) => /^LAPAROSCOPIC BILATERAL SALPINGECTOMY/.test(n.name)));
 assert.ok(suggestNames('DILATION AND E', '', [], true).some((n) => n.name === 'DILATION AND EVACUATION'));
+
+// ── Eighteenth review ── No column names: the operation is the cell before the attending, and a note is never it without a mark.
+for (const note of ['Robot 2', 'Frozen section', 'Latex allergy', 'Block time release', 'Needs interpreter', 'Pt deaf', '+ Uro co-surgeon', 'Possible hysterectomy if bleeding']) {
+  const copied = (proc: string) => readOrPaste(`\t8:05 AM\tScheduled HCH OR 09\t\tDoe, Jane\t40308346\t${note}\t${proc}\tQuill, Anna, MD`).cases[0];
+  assert.deepEqual([copied('PORT PLACEMENT').procedure, copied('PORT PLACEMENT').surgeon, !!copied('PORT PLACEMENT').unsure], ['PORT PLACEMENT', 'Quill', /hyst/.test(note)], note);
+  if (copied('')) assert.ok(copied('').unsure?.length, `${note}: alone it is asked about`);
+}
+for (const note of ['+ Uro co-surgeon', 'Co-surgeon Dr. Wells', 'GU cosurgeon']) {
+  const c = readOrPaste(`7:30 AM Scheduled HCH OR 09 Doe, Jane 40 y.o. / F 40308346 ${note} CERVICAL CERCLAGE, MCDONALD Quill, Anna, MD HCH GYN ONCOLOGY`).cases[0];
+  assert.deepEqual([c.procedure, c.surgeon, !!c.unsure], ['CERVICAL CERCLAGE, MCDONALD', 'Quill', true], note);
+}
+for (const [text, name] of [['ROBOTIC SACROCOLPOPEXY, SUPRA…', 'ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY'], ['LYMPHADENECTOMY, PELVIC ANL', 'LYMPHADENECTOMY, PELVIC AND PARA-AORTIC'], ['VAGINAL HYSTERECTOMY, UTER', 'VAGINAL HYSTERECTOMY, UTEROSACRAL LIGAMENT SUSPENSION'], ['DIAGNOSTIC LAPAROSCOPY, POSS…', 'DIAGNOSTIC LAPAROSCOPY, POSSIBLE LAPAROTOMY']]) assert.equal(suggestNames(text, '', [], true)[0]?.name, name);

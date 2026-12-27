@@ -359,3 +359,26 @@ assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.ro
   const p = [...heading, ...row(30, { ...doe, surgeon: '( Quill, Anna, MD' })];
   assert.equal(readCases(p, p)[0].surgeon, 'Quill');
 }
+
+// ── Eighteenth review ── "Iud" and "lud" look the same in Epic's font, and a gap can be read into a word.
+for (const [seen, name] of [['lud removal, hysteroscopic', 'Iud removal, hysteroscopic'], ['HY STEROSCOPIC MYOMECTOMY', 'HYSTEROSCOPIC MYOMECTOMY'], ['labiaplasty', 'labiaplasty'], ['LYSIS OF ADHESIONS', 'LYSIS OF ADHESIONS']]) {
+  const p = [...heading, ...row(30, { ...doe, procedure: seen })];
+  assert.equal(readCases(p, p)[0].procedure, name);
+}
+{
+  // One size reads a letter too many into the OR, the other reads it well.
+  const seen = (rooms: string[], sure = 95) => [...heading, ...rooms.flatMap((r, i) => row(30 + i * 44, { ...doe, mrn: `0123456${i}`, room: r }).map((w) => (w.x0 < X.time ? { ...w, confidence: sure } : w)))];
+  const got = readCases(seen(['LDSORG6', 'LDS OR 6']), seen(['LDS OR 6', 'LDS OR 6']));
+  assert.deepEqual(got.map((c) => [c.room, c.state.room]), [['LDS OR 6', 'ok'], ['LDS OR 6', 'ok']]);
+  // Another number is another OR: never put right.
+  assert.notEqual(readCases(seen(['LDS OR 16', 'LDS OR 6']), seen(['LDS OR 6', 'LDS OR 6']))[0].state.room, 'ok');
+  // Read alike by both, and well by one of them.
+  assert.equal(readCases(seen(['LDS OR 6', 'KFK OR 1'], 5), seen(['LDS OR 6', 'KFK OR 1']))[0].state.room, 'ok');
+}
+{
+  // The space after the name, measured from the print, says whether the column could have cut it.
+  const p = [...heading, ...row(30, { ...doe, procedure: 'ANTERIOR AND POSTERIOR', surgeon: 'Quill, Anna, MD' }), ...row(74, roe)];
+  const with_ = (left: number) => readCases(p, p, [], [], [15, 59, 103], [], { bottom: 200, sliced: [], nameEnds: [{ x0: 540, x1: 990, y0: 20, y1: 55, left }] })[0];
+  assert.deepEqual([with_(0.1).maybeCut, with_(0.1).state.procedure], [true, 'check'], 'half a letter after it that no reader saw');
+  assert.deepEqual([with_(1.2).maybeCut, with_(1.2).state.procedure], [undefined, 'ok']);
+}

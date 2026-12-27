@@ -210,6 +210,11 @@ function fieldShare(cell: string): number {
   return words.length ? words.filter((w) => VOCABULARY.has(w.toLowerCase()) || PROCEDURE_HINT.test(w) || PLAIN_WORD.test(w)).length / words.length : 0;
 }
 
+/** Another service's surgeon in the Notes ("+ Uro co-surgeon Dr. Wells") is neither the attending nor the operation. */
+const CO_SURGEON = /\+?[ ]*(?:\b(?:uro(?:logy|gyn)?|gu|crs|colorectal|gyn[ ]?onc|onc|gen(?:eral)?(?:[ ]surgery)?|plastics?|vascular)[ ]+)?\bco-?[ ]?surgeon\b:?(?:[ ]+Dr\.?[ ]+[A-Z][A-Za-z'’-]+)?/gi;
+/** What people write in Notes that sounds like a part of an operation. */
+const NOTE = /^\W*(?:(?:da vinci |xi )?robot(?:[ #]*\d+)?|(?:possible |poss |needs? )?frozen(?: sections?)?|block time.*|.*\binterpreter\b.*|.*\ballerg(?:y|ies|ic)\b.*|needs?\b.*|.*\bobs\b.*|.*\bconsent\b.*)\W*$/i;
+
 /** What is left of a copied row once the time, room, patient and people are taken out. */
 function otherCell(cells: string[]): string | undefined {
   return cells.filter((c) => /[A-Za-z]{3}/.test(c) && !ROOM.test(c) && !STATUS.test(c) && !new RegExp(`^${TIME.source}$`, 'i').test(c) && !AGE.test(c)
@@ -257,7 +262,8 @@ export function readOrPaste(text: string): OrPaste {
   let columns: Partial<Record<CopiedColumn, number>> = {};
   const split = (raw: string) => raw.split('\t').map((c) => c.trim());
   const isCase = (line: string, cells: number) => MRN.test(line) || (TIME.test(line) && cells > 2);
-  const rows = wholeRows(text).map((raw) => raw.replace(DATES, ' ').replace(PHASE, 'Phase'));
+  const lines = wholeRows(text).map((raw) => raw.replace(DATES, ' ').replace(PHASE, 'Phase'));
+  const rows = lines.map((raw) => raw.replace(CO_SURGEON, ' '));
   // No column names: the procedure is the column with the most words of the field over all the rows, not a long note in one of them.
   const share = new Map<number, number>();
   for (const all of rows.map(split)) if (all.length > 2 && isCase(all.join(' '), all.filter(Boolean).length)) all.forEach((c, i) => share.set(i, (share.get(i) ?? 0) + (otherCell([c]) ? fieldShare(c) : 0)));
@@ -265,7 +271,7 @@ export function readOrPaste(text: string): OrPaste {
   if (best && best[1] > 0) columns = { procedure: best[0] };
   let hasNames = false;
 
-  for (const raw of rows) {
+  for (const [n, raw] of rows.entries()) {
     const line = raw.trim();
     if (!line) continue;
     const all = split(raw);
@@ -288,7 +294,16 @@ export function readOrPaste(text: string): OrPaste {
     // Without the empty cells the columns shift from row to row: a note is there ("Latex allergy") and the operation is beside it.
     const operation = procCell && caseLike && !PROCEDURE_HINT.test(procCell) && !fieldShare(procCell)
       ? cells.filter((c) => PROCEDURE_HINT.test(c) && !/\b(MD|DO)\b/.test(c)).sort((a, b) => fieldShare(b) - fieldShare(a))[0] : undefined;
-    if (operation) { procCell = operation; unsure.push('check the name, it is from another column'); }
+    // No column names: Epic has the operation right before the attending, and a note before that.
+    const by = hasNames || !caseLike || cells.length < 3 ? -1 : all.findIndex((c) => /^[^,\d]+,[^,\d]+,?\s+(MD|DO)\b/.test(c));
+    const may = by < 0 ? [] : all.filter((c) => c && otherCell([c]));
+    if (may.length) {
+      const worth = (c: string) => (NOTE.test(c) ? -1 : Number(PROCEDURE_HINT.test(c)) + fieldShare(c));
+      const beside = all[by - 1] ?? '';
+      procCell = may.includes(beside) && worth(beside) > 0 ? beside : [...may].sort((a, b) => worth(b) - worth(a) || Number(b === beside) - Number(a === beside))[0];
+      if (worth(procCell) <= 0) unsure.push('check the name, it may be a note');
+      else if (procCell !== beside || may.some((c) => c !== procCell && !NOTE.test(c) && PROCEDURE_HINT.test(c))) unsure.push('check the name, another column could be the operation');
+    } else if (operation) { procCell = operation; unsure.push('check the name, it is from another column'); }
     if (!procCell) {
       procCell = cells.filter((c) => PROCEDURE_HINT.test(c)).sort((a, b) => b.length - a.length)[0] ?? (caseLike && cells.length > 1 && !hasNames ? otherCell(cells) : undefined);
       if (procCell && caseLike && hasNames) unsure.push('the Procedure column is empty, this is from another one');
@@ -332,7 +347,7 @@ export function readOrPaste(text: string): OrPaste {
     procedure = cells.length === 1 ? scrubbed.value.replace(STATUSES, '').trim() : scrubbed.value;
     if (!procedure) { if (caseLike) out.unread.push(line); continue; }
     // "Anesthesia Start LEEP, CERVIX": a word of the row that isn't the operation's ("latex allergy COLPOCLEISIS").
-    if (cells.length === 1 && (!startsAsOperation(procedure) || /^[A-Z][a-z]+\b.*\b[A-Z]{4,}/.test(procedure))) unsure.push('check the start of the name');
+    if (cells.length === 1 && (raw !== lines[n] || !startsAsOperation(procedure) || /^[A-Z][a-z]+\b.*\b[A-Z]{4,}/.test(procedure))) unsure.push('check the start of the name');
     if (scrubbed.odd) unsure.push(cells.length > 1 && patient ? 'check that no person is named in the procedure' : 'check the name, words that looked like a person were taken out');
     else if (maybe) unsure.push('check that no person is named in the procedure');
     if (/^\d{1,2}:\d\d\s*AM$/i.test(time ?? '') && parseInt(time!) % 12 < 6) unsure.push('check the time');

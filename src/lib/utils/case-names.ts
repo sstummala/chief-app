@@ -117,12 +117,13 @@ const fold = (s: string) => s.replace(/[l1]/g, 'i');
 /** What usually comes next in the same case, for a name cut off after its first operation. General use, like COMMON. */
 const NEXT: [RegExp, string[]][] = [
   [/\bhysteroscopy( (diagnostic|operative))?$/, ['DILATION AND CURETTAGE', 'POLYPECTOMY', 'MYOMECTOMY', 'ENDOMETRIAL ABLATION', 'IUD REMOVAL', 'IUD INSERTION']],
+  [/\bdiagnostic laparoscopy$/, ['EXCISION OF ENDOMETRIOSIS', 'OVARIAN CYSTECTOMY', 'LYSIS OF ADHESIONS', 'CHROMOPERTUBATION', 'BILATERAL SALPINGECTOMY', 'HYSTEROSCOPY', 'CYSTOSCOPY', 'POSSIBLE LAPAROTOMY', 'POSSIBLE EXCISION OF ENDOMETRIOSIS']],
   [/\blaparoscopy( (diagnostic|operative|surgical))?$/, ['EXCISION OF ENDOMETRIOSIS', 'OVARIAN CYSTECTOMY', 'BILATERAL SALPINGECTOMY', 'LYSIS OF ADHESIONS', 'CHROMOPERTUBATION', 'SALPINGO-OOPHORECTOMY', 'CYSTOSCOPY']],
   [/\b(hysterectomy( (total|vaginal|abdominal|laparoscopic|robot assisted))*|tlh|tvh|tah)$/, ['BILATERAL SALPINGECTOMY', 'BILATERAL SALPINGO-OOPHORECTOMY', 'CYSTOSCOPY', 'LYSIS OF ADHESIONS', 'UTEROSACRAL LIGAMENT SUSPENSION', 'STAGING', 'SENTINEL LYMPH NODE BIOPSY']],
   [/\blaparotomy( exploratory)?$/, ['TUMOR DEBULKING', 'BILATERAL SALPINGO-OOPHORECTOMY', 'STAGING', 'MYOMECTOMY', 'LYSIS OF ADHESIONS', 'OMENTECTOMY']],
   [/\bexam under anesthesia$/, ['IUD REMOVAL', 'IUD INSERTION', 'DILATION AND CURETTAGE', 'BIOPSY', 'CYSTOSCOPY', 'VAGINA']],
   [/\b(d&c|curettage)$/, ['HYSTEROSCOPY', 'POLYPECTOMY', 'IUD INSERTION', 'IUD REMOVAL', 'SUCTION']],
-  [/(colpopexy|\bcolporrhaphy|\bcolpocleisis|ligament suspension|ligament fixation)$/, ['CYSTOSCOPY', 'MIDURETHRAL SLING', 'PERINEORRHAPHY']],
+  [/(colpopexy|\bcolporrhaphy|\bcolpocleisis|ligament suspension|ligament fixation)$/, ['CYSTOSCOPY', 'MIDURETHRAL SLING', 'PERINEORRHAPHY', 'SUPRACERVICAL HYSTERECTOMY']],
   [/\bsling$/, ['CYSTOSCOPY', 'ANTERIOR AND POSTERIOR COLPORRHAPHY', 'PERINEORRHAPHY']],
   [/\bendometriosis$/, ['LYSIS OF ADHESIONS', 'OVARIAN CYSTECTOMY', 'CYSTOSCOPY', 'HYSTEROSCOPY']],
   [/(salpingectomy|oophorectomy|\bbso?)$/, ['CYSTOSCOPY', 'LYSIS OF ADHESIONS', 'STAGING', 'OMENTECTOMY']],
@@ -173,7 +174,7 @@ function endings(seen: string, before: string, vocabulary: Set<string>): string[
   return [...new Set([...likely, ...[...vocabulary].filter((v) => v.startsWith(word) && !v.endsWith('ally') && !/ional$/.test(v) && !(likely.length && (/^lapar(oscopy|otomy)$/.test(v) || likely.some((l) => l.startsWith(v)))) && !(v === 'abdomen' && !/\bof( the)?\W*$/i.test(before)))])].slice(0, 3);
 }
 
-const FOLLOWS: Record<string, string> = { midurethral: 'sling', lysis: 'of adhesions', sentinel: 'lymph node biopsy', uterosacral: 'ligament suspension', sacrospinous: 'ligament fixation', intrauterine: 'device', tubal: 'ligation' };
+const FOLLOWS: Record<string, string> = { supracervical: 'hysterectomy', midurethral: 'sling', lysis: 'of adhesions', sentinel: 'lymph node biopsy', uterosacral: 'ligament suspension', sacrospinous: 'ligament fixation', intrauterine: 'device', tubal: 'ligation' };
 
 /** The line with each misread word put right, and a cut last word completed. */
 function repaired(text: string, cut: boolean, used: UsedName[]): string[] {
@@ -293,6 +294,9 @@ export function suggestNames(text: string, surgeon: string, used: UsedName[], cu
   for (const name of [...APP_NAMES, ...LIST_NAMES]) general(name, 'in your case conference app');
   if (cut && !text.includes('[?]')) nextOperations(text).forEach((name, i) => offer(name, 'often done together, check in Epic', 2.5, -i, 0));
   if (!text.includes('[?]')) repaired(text, cut, used).forEach((name, i) => offer(name, cut ? 'word completed, the rest is not shown' : 'close match, check the picture', cut ? 3 : 1.5, -i, cut && !CUT.test(text) ? 1 : 0));
+  // Half a name ("…, UTEROSACRAL") beside the whole one, or a site that is no operation ("HYSTERECTOMY, UTERUS"), helps nobody.
+  const names = [...out.keys()];
+  for (const [key, o] of out) if (o.rank === 3 && (names.some((n) => n.startsWith(`${key} `)) || /hysterectomy,\s*uter(us|ine)$/i.test(o.name))) out.delete(key);
   const sorted = [...out.values()].sort((a, b) => a.apart - b.apart || a.rank - b.rank || b.count - a.count || a.name.length - b.name.length);
   // "LAPAROSCOP…" can be LAPAROSCOPY or LAPAROSCOPIC: one kind of common name doesn't take every place.
   const kinds = new Map<string, number>();

@@ -5,7 +5,7 @@
  * scripts/copy-reader.mjs). Nothing is written to storage and nothing leaves the
  * Mac. Layout is or-image.ts.
  */
-import { cellsMissing, gridOf, rowBreaks, within, type CellBox, type Grid, type ImageWord, type PictureEnd } from './or-image';
+import { cellsMissing, gridOf, rowBreaks, within, type CellBox, type NameEnd, type Grid, type ImageWord, type PictureEnd } from './or-image';
 
 /** Letters are read best at about this height. */
 const LETTER_HEIGHT = 28;
@@ -179,11 +179,12 @@ function slicedPrint(canvas: HTMLCanvasElement, scale: number, tall: number): Ce
  * Two columns are parted where there is no print, near where the heading of the
  * second one begins: a time ends under its heading and begins well left of it.
  */
-function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, rows, height }: Grid, letter: number): { cells: CellBox[]; atEdge: CellBox[] } {
+function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, rows, height }: Grid, letter: number): { cells: CellBox[]; atEdge: CellBox[]; nameEnds: NameEnd[] } {
   const ctx = canvas.getContext('2d')!;
   const out: CellBox[] = [];
   const atEdge: CellBox[] = [];
   const wholeNumbers = new Map<CellBox, number>();
+  const names: { box: CellBox; space: number }[] = [];
   /** How close to the next column the times come: they are right-aligned, so that is where a cell ends. */
   let end = Infinity;
   const tall = height * scale;
@@ -193,6 +194,9 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
     if (y1 - y0 < tall * (r === rows.at(-1) ? 0.4 : 1)) continue;
     const { data } = ctx.getImageData(0, y0, canvas.width, y1 - y0);
     const ink = new Uint16Array(canvas.width);
+    /** Also the faint edge of a letter that the column sliced off. */
+    const trace = new Uint16Array(canvas.width);
+    for (let i = 0; i < data.length; i += 4) if (data[i] < 215) trace[(i / 4) % canvas.width]++;
     for (let i = 0; i < data.length; i += 4) if (data[i] < 140) ink[(i / 4) % canvas.width]++;
     // A line down the side of a cell is there from top to bottom.
     for (let x = 0; x < ink.length; x++) if (ink[x] > (y1 - y0) * 0.92) ink[x] = 0;
@@ -220,6 +224,11 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
       let right = x1 - 1;
       while (right > x0 && !ink[right]) right--;
       if (c.column === 'time') end = Math.min(end, next * scale - right);
+      if (c.column === 'procedure') {
+        let last = Math.min(x1, Math.round(next * scale)) - 1;
+        while (last > right && (trace[last] < 2 || trace[last] > (y1 - y0) * 0.88)) last--;
+        names.push({ box: out.at(-1)!, space: next * scale - Math.max(right, last) });
+      }
       /** The last digit is as wide as the others, so the column didn't cut into it. */
       const wholeDigit = () => {
         const runs: number[] = [];
@@ -247,7 +256,9 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
     }
   }
   // A whole last digit with space left before the end of the cell: nothing was cut off.
-  return { cells: out, atEdge: atEdge.filter((b) => !((wholeNumbers.get(b) ?? 0) > end + letter * 0.18)) };
+  return { cells: out, atEdge: atEdge.filter((b) => !((wholeNumbers.get(b) ?? 0) > end + letter * 0.18)),
+    // Where the times end is where a cell ends: what is left after the name, in letters.
+    nameEnds: Number.isFinite(end) ? names.map((n) => ({ ...n.box, left: (n.space - Math.max(0, end)) / letter })) : [] };
 }
 
 /**
@@ -394,6 +405,7 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
       const letter = inkHeight(canvas, scale, words);
       const sliced = slicedPrint(canvas, scale, letter);
       let atEdge: CellBox[] = [];
+      let nameEnds: NameEnd[] = [];
       words = whole(words, sliced);
       let grid = known ?? gridOf(words, breaks, image.height);
       if (!grid) {
@@ -404,7 +416,7 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
       if (grid) {
         const print = cellsWithPrint(canvas, scale, grid, letter);
         const { cells } = print;
-        ({ atEdge } = print);
+        ({ atEdge, nameEnds } = print);
         // A heading can have a box that reaches into the first row: it stays.
         const under = grid.top;
         words = words.filter((w) => (w.y0 + w.y1) / 2 < under || !cells.some((c) => Math.min(w.x1, c.x1) - Math.max(w.x0, c.x0) > 0 && Math.min(w.y1, c.y1) - Math.max(w.y0, c.y0) > 0));
@@ -438,13 +450,13 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
       }
       const missed = missedIn(onMac ? whole(onMac, sliced) : words);
       canvas.width = canvas.height = 0;
-      return { words, scale, missed, grid, sliced, atEdge };
+      return { words, scale, missed, grid, sliced, atEdge, nameEnds };
     };
     const probe = await read(2);
     const heights = probe.words.filter((w) => /[A-Z0-9]{2}/.test(w.text)).map((w) => w.y1 - w.y0).sort((a, b) => a - b);
     if (!heights.length) return { first: onMac ?? [], second: [], breaks, missed: [], end: { bottom: image.height, sliced: [], atEdge: [] } };
     const best = Math.min(4, Math.max(1, LETTER_HEIGHT / heights[Math.floor(heights.length / 2)]));
-    const end = { bottom: image.height, sliced: probe.sliced, atEdge: probe.atEdge };
+    const end = { bottom: image.height, sliced: probe.sliced, atEdge: probe.atEdge, nameEnds: probe.nameEnds };
     if (onMac) return { first: whole(onMac, probe.sliced), second: Math.abs(best / probe.scale - 1) > 0.15 ? (await read(best, probe.grid, probe.words)).words : probe.words, breaks, missed: probe.missed, end };
     const first = await read(best, probe.grid, probe.words);
     // Two readings at the same size would always agree.

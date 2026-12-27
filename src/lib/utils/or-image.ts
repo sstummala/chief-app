@@ -42,6 +42,8 @@ export interface CaseDraft extends Record<CaseField, string> {
   procedureWraps?: boolean;
   /** Ends at the edge where Epic cut other names, with no "…" seen: whole or cut, hers to say. */
   maybeCut?: boolean;
+  /** The space after the name before its cell ends, in letters, when the print told. */
+  spaceLeft?: number;
   /** The picture ends in this row: more of the name can be on the next line. */
   endsPicture?: boolean;
   /** Scrolled half under the heading: the name can begin on a line that is hidden. */
@@ -225,7 +227,9 @@ export function cellsMissing(words: ImageWord[], breaks: number[] = [], missed: 
 const DATE = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g;
 const isMrn = (w: ImageWord) => /^\W*\d{6,10}\W*$/.test(w.text);
 /** Where the picture ends (its height) and the print that its top or bottom edge slices. */
-export interface PictureEnd { bottom: number; sliced: CellBox[]; /** Print that runs right up to the next column. */ atEdge?: CellBox[] }
+export interface PictureEnd { bottom: number; sliced: CellBox[]; /** Print that runs right up to the next column. */ atEdge?: CellBox[]; nameEnds?: NameEnd[] }
+/** A Procedure cell, and the space `left` between its last print and the end of the cell, in letters. */
+export interface NameEnd extends CellBox { left: number }
 export interface Grid { /** Bottom of the heading row. */ top: number; /** Height of the letters. */ height: number; columns: { x0: number; column: string }[]; rows: { y0: number; y1: number }[] }
 
 /**
@@ -475,6 +479,17 @@ function knownSurgeon(name: string, known: string[]): { value: string; exact: bo
   return near.length === 1 ? { value: near[0], exact: false } : null;
 }
 
+const inField = (w: string) => VOCABULARY.has(w.toLowerCase());
+/** "lud removal" is "Iud": the two letters look the same in Epic's font. "HY STEROSCOPIC" is one word with a gap read into it. */
+function mended(out: string[], word: string): string[] {
+  const capital = word.replace(/^l(?=[a-z]{2})/, 'I');
+  if (capital !== word && !inField(word.replace(/[^A-Za-z]/g, '')) && inField(capital.replace(/[^A-Za-z]/g, ''))) word = capital;
+  const last = out.at(-1);
+  const [, whole, end] = word.match(/^([A-Za-z]{2,})([,;.…)]*)$/) ?? [];
+  if (last && whole && /^[A-Za-z]{1,8}$/.test(last) && !inField(last) && !inField(whole) && inField(last + whole)) return [...out.slice(0, -1), last + whole + end];
+  return [...out, word];
+}
+
 /** The words of a procedure, with the ones that can't be made out as "[?]". */
 function procedureText(words: ImageWord[], second: ImageWord[], patient = ''): { value: string; state: FieldState; } {
   let state: FieldState = 'ok';
@@ -483,7 +498,7 @@ function procedureText(words: ImageWord[], second: ImageWord[], patient = ''): {
     if (w.confidence < GUESS && !agrees) { state = 'check'; return UNREADABLE; }
     if (w.confidence < GUESS || !agrees || oddLetters(w.text)) state = 'check';
     return w.text;
-  }).join(' ').replace(/([A-Za-z]-) (?=[A-Za-z])/g, '$1'), patient);
+  }).join(' ').replace(/([A-Za-z]-) (?=[A-Za-z])/g, '$1').split(' ').reduce<string[]>(mended, []).join(' '), patient);
   if (scrubbed.odd) state = 'check';
   return { value: scrubbed.value, state: scrubbed.value ? state : 'unread' };
 }
@@ -599,6 +614,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
     const from: Partial<Record<CaseField, ImageWord[]>> = {};
     let read: Partial<PastedCase> = {};
     let mrnAtEdge = false;
+    /** Both sizes have this OR and one read it well. / Only one size has it, the other with a letter too many. */
+    let roomSure = false, roomOnce = false;
     if (head) {
       // "lvy" is "Ivy": a name doesn't start with a small L.
       const patient = textOf(cell('patient').filter((w) => /[A-Za-z]/.test(w.text))).replace(/(^|[\s,])[l1|](?=[a-z])(?!(?:a|as|os|e)\b)/g, '$1I').replace(/\s*\d.*$/, '');
@@ -621,7 +638,9 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       if (next && c.procedureWraps && toLines(words, height).some((l) => l.words.length === 1 && l.words[0].x1 > next - height * 1.2 && !VOCABULARY.has(l.words[0].text.toLowerCase().replace(/[^a-z]/g, '')))) c.state.procedure = 'check';
       // One line that runs right up to the next column: sliced off there when Epic shows no "…". Whole or not, hers to say.
       const ends = Math.max(0, ...toLines(words, height).slice(-1).flatMap((l) => l.words.map((w) => w.x1)));
-      if (next && !c.procedureWraps && ends > next - height * 2) c.maybeCut = true;
+      c.spaceLeft = words.length ? (end?.nameEnds ?? []).find((b) => (b.y0 + b.y1) / 2 > bandTop && (b.y0 + b.y1) / 2 < bandEnd)?.left : undefined;
+      // Told from the print where it could be: half a letter there is often not read at all. More space than between two words, and nothing was sliced off.
+      if (next && !c.procedureWraps && (c.spaceLeft !== undefined ? c.spaceLeft <= 0.9 : ends > next - height * 2)) c.maybeCut = true;
       // "CONIZATION," or "… WITH": more was meant to follow.
       c.cut = CUT.test(c.procedure) || /(,|\b(?:WITH|AND|OF))$/i.test(textOf(words).trim());
       if (c.cut || !PROCEDURE_HINT.test(c.procedure)) {
@@ -633,7 +652,17 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       }
       if (c.cut || !c.procedure) c.maybeCut = false; else if (c.maybeCut) { c.edgeOnly = c.state.procedure === 'ok'; c.state.procedure = 'check'; }
       c.canceled = /\bcancell?ed\b/i.test(textOf(cell('status')));
-      const room = cell('room').length ? cell('room') : roomInStatus(cell('status'), height);
+      let room = cell('room').length ? cell('room') : roomInStatus(cell('status'), height);
+      const where = cell('room').length ? 'room' : 'status';
+      const [placeAt, placeEnd] = [columns.findIndex((h) => h.column === where), columns[columns.findIndex((h) => h.column === where) + 1]?.x0 ?? Infinity];
+      const again = other.filter((w) => (w.y0 + w.y1) / 2 > bandTop && (w.y0 + w.y1) / 2 < bandEnd && w.x0 >= (columns[placeAt]?.x0 ?? 0) - height && w.x1 < placeEnd + height * 0.5);
+      const second = where === 'room' ? again : roomInStatus(again, height);
+      // One size read "LDSORG6", the other "LDS OR 6" and well: the same number, one letter too many.
+      if (second.length && ROOM.test(roomName(textOf(second)).value) && second.every((w) => w.confidence >= SURE) && (cell('status').length || cell('room').length)) {
+        const [seen, clear] = [secondReading(second, cell(where)), letters(textOf(second))];
+        if (seen && seen !== clear && seen.replace(/\D/g, '') === clear.replace(/\D/g, '') && editDistance(seen, clear) === 1) { room = second; roomOnce = true; }
+        else if (seen === clear) roomSure = true;
+      }
       const mrn = cell('mrn').length ? cell('mrn') : cell('patient').filter(isMrn);
       read = {
         room: roomName(textOf(room)).value,
@@ -712,7 +741,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       c[k] = value;
       c.state[k] = agrees && confidence >= (k === 'time' || (k === 'room' && ROOM.test(value)) ? SURE_SHORT : SURE) && !(k === 'initials' && c.state.initials === 'check') ? 'ok' : 'check';
       // "LDS" can come back with no confidence at all and still be read alike twice: right when that OR is on the list elsewhere, read well.
-      if (k === 'room' && c.state.room === 'check' && agrees && ROOM.test(value) && ws.at(-1)!.confidence >= 50) { faint.add(c); c.state.room = 'ok'; }
+      if (k === 'room' && c.state.room === 'check' && agrees && ROOM.test(value) && (ws.at(-1)!.confidence >= 50 || roomSure)) { if (!roomSure) faint.add(c); c.state.room = 'ok'; }
+      if (k === 'room' && roomOnce) { faint.add(c); c.state.room = 'ok'; }
     }
     // No comma was read, so where the surname ends is a guess.
     if (c.initials && head && !textOf(from.initials ?? []).includes(',')) c.state.initials = 'check';
@@ -901,7 +931,7 @@ function atTheEdge(cases: CaseDraft[], height: number): CaseDraft[] {
   // Epic wraps the names in this list: one that ends near the next column was not sliced.
   if (!cases.some((c) => c.cut) && cases.some((c) => c.procedureWraps && c.state.procedure === 'ok')) return cases.map((c) => (c.maybeCut && !c.endsPicture ? { ...c, maybeCut: false, state: { ...c.state, procedure: c.edgeOnly ? 'ok' as const : 'check' as const } } : c));
   const edge = Math.max(0, ...cases.filter((c) => c.cut).map((c) => c.procedureEnd ?? 0));
-  return cases.map((c) => (edge && !c.cut && !c.procedureWraps && (c.procedureEnd ?? 0) > edge - height * 2.2
+  return cases.map((c) => (edge && !c.cut && !c.procedureWraps && (c.procedureEnd ?? 0) > edge - height * 2.2 && !(c.spaceLeft !== undefined && c.spaceLeft > 1.7)
     ? { ...c, maybeCut: true, state: { ...c.state, procedure: 'check' as const } } : c));
 }
 
