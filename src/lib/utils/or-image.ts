@@ -567,6 +567,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
   const out: CaseDraft[] = [];
   /** What each surgeon was read from, to tell a surname from a first name whose surname was missed. */
   const written = new Map<CaseDraft, string>();
+  const faint = new Set<CaseDraft>();
   let lastRoom = '';
   const bands = new Map<CaseDraft, Line[]>();
   /** Rows that took the room of the row above. */
@@ -707,6 +708,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       if (ws.length && confidence < GUESS && !agrees) continue;
       c[k] = value;
       c.state[k] = agrees && confidence >= (k === 'time' || (k === 'room' && ROOM.test(value)) ? SURE_SHORT : SURE) && !(k === 'initials' && c.state.initials === 'check') ? 'ok' : 'check';
+      // "LDS" can come back with no confidence at all and still be read alike twice: right when that OR is on the list elsewhere, read well.
+      if (k === 'room' && c.state.room === 'check' && agrees && ROOM.test(value) && ws.at(-1)!.confidence >= 50) { faint.add(c); c.state.room = 'ok'; }
     }
     // No comma was read, so where the surname ends is a guess.
     if (c.initials && head && !textOf(from.initials ?? []).includes(',')) c.state.initials = 'check';
@@ -791,6 +794,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
   for (const c of out) if (/^\d+:\d+\s*AM$/i.test(c.time) && parseInt(c.time) % 12 < 6) c.state.time = 'check';
   const usualLength = median(out.filter((c) => c.mrn).map((c) => c.mrn.length));
   if (out.filter((c) => c.mrn.length === usualLength).length > 1) for (const c of out) if (c.mrn && c.mrn.length !== usualLength) c.state.mrn = 'check';
+  const clear = new Set([...places.flatMap((p) => out.filter((c) => faint.has(c) && placeOf(c.room) === p).map((c) => c.room)), ...out.filter((c) => !faint.has(c) && c.state.room === 'ok').map((c) => c.room)]);
+  for (const c of faint) if (c.state.room === 'ok' && !clear.has(c.room)) c.state.room = 'check';
   return withGaps(oddSurgeons(oddRooms(atTheEdge(out, height), places)), roomLines, height);
 }
 

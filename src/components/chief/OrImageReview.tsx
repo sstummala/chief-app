@@ -340,6 +340,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
   const lookAt = (r: Row) => { const k = fields.find((f) => r.shown.includes(f) && r.at?.[f]); return k && r.at![k]; };
   /** ORs read with doubt: nothing is added until she has looked at them, because the email sends people there. */
   const roomsToCheck = (rows: Row[]) => rows.filter((r) => !r.out && !repeats.has(r.id) && r.room.trim() && r.state.room !== 'ok');
+  const going = (rows: Row[]) => rows.filter((r) => !r.out && !repeats.has(r.id));
   /** From where she is, the next case with something to check, whichever screenshot it is on; then round again from the top. */
   const nextToCheck = () => {
     setShots((cur) => cur.map((x) => (!x.open && going(x.rows ?? []).some((r) => unsureOf(r).length || r.cut) ? { ...x, open: true } : x)));
@@ -353,12 +354,19 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
       (next.querySelector<HTMLElement>('[data-check]') ?? next).focus({ preventScroll: true });
     });
   };
+  // The button comes after every case, so from the keyboard it is one press from anywhere.
+  const jump = useRef(nextToCheck);
+  useEffect(() => { jump.current = nextToCheck; });
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => { if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyN') { e.preventDefault(); jump.current(); } };
+    window.addEventListener('keydown', press);
+    return () => window.removeEventListener('keydown', press);
+  }, []);
   const roomRight = (key: string, ids: string[]) => {
     setRows(key, (rows) => rows.map((r) => (ids.includes(r.id) ? { ...r, state: { ...r.state, room: 'ok' }, shown: r.shown.filter((k) => k !== 'room') } : r)));
     focusRow(ids[0]);
   };
   const unsureIn = (rows: Row[]) => rows.reduce((n, r) => n + (r.out || repeats.has(r.id) ? 0 : unsureOf(r).length), 0);
-  const going = (rows: Row[]) => rows.filter((r) => !r.out && !repeats.has(r.id));
   const reading = shots.filter((s) => !s.rows && !s.failed).length;
   const read = shots.filter((s) => s.rows);
   const withCases = read.filter((s) => going(s.rows!).length);
@@ -552,7 +560,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
       {/* Always in reach: a full week is several screens long. */}
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-border bg-card px-1 py-2.5">
         <Button size="sm" disabled={!total || blocked > 0 || roomsLeft > 0 || unanswered > 0 || undated.length > 0 || reading > 0} onClick={add}>Add {total && days.length ? `${many(total, 'case')} to ${addTo}` : 'cases'}</Button>
-        {unsure + cut > 0 && <Button size="sm" variant="outline" onClick={nextToCheck}><ArrowDown className="h-3.5 w-3.5" />Next to check</Button>}
+        {unsure + cut > 0 && <Button size="sm" variant="outline" onClick={nextToCheck} aria-keyshortcuts="Alt+N" title="Option+N"><ArrowDown className="h-3.5 w-3.5" />Next to check<kbd aria-hidden className="ml-1 hidden font-sans text-[11px] text-muted-foreground sm:inline">⌥N</kbd></Button>}
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
         <span className="text-[13px] text-muted-foreground">{[blocked && `${many(blocked, 'case')} to fix first`, roomsLeft && `${many(roomsLeft, 'OR')} to check first`, unanswered && 'answer the question above first', reading === 0 && undated.length && `${many(undated.length, 'day')} to pick first`, unsure && `${many(unsure, 'field')} to check`, cut && `${many(cut, 'name')} cut off`].filter(Boolean).join(' · ')}</span>
       </div>

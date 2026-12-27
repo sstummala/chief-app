@@ -199,6 +199,8 @@ morcellation myomectomy node nodes occlusion omental omentectomy oophoropexy ope
 posterior pregnancy primary procedure prolapse radical removal repair resection retained retropubic revision robotic sacrohysteropexy sacrospinous salpingectomy salpingostomy salpingotomy section sentinel septum simple
 skinning sling specimen staging sterilization supracervical surgical suspension synechiae total transection trachelectomy transobturator transvaginal treatment tubal tumor ultrasound unilateral ureteral ureterolysis urethral
 urethropexy reduction injection colpotomy bulking botox botulinum augmentation myolysis ectopic tubo clitoral clitoris hood inner minora majora hysterotomy agent urethra filshie clip clips lesions abdomen vaporization cervix tube tubes tubal postpartum vulva perineum intraoperative
+degree stimulator stimulators battery washout exchange pediatric rectal suture sutures foreign body smear fiducial marker sleeve complex delayed hymen imperforate
+thickness isthmocele hydrosalpinx ascites guided nexplanon stage
 destruction ovary ovaries ovoid ovoids tandem hysteropexy gland glands cyst cysts polyp polyps fibroids myoma cesarean delivery cerclage bartholin skin graft flap urethrolysis colostomy ileostomy colotomy enterotomy neurectomy dilatation cystostomy nephrostomy gastrostomy vaginotomy trachelorrhaphy vulvoscopy vaginoscopy proctoscopy sigmoidoscopy metroplasty salpingoplasty fimbrioplasty tuboplasty neovagina uterine uterosacral uterus vagina vaginal vesicovaginal vulvar washings wound
 `.trim().split(/\s+/);
 

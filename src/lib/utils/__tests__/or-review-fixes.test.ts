@@ -1,7 +1,8 @@
 // What the second independent review found (2026-12-26). Made-up patients, MRNs and surgeons only.
 import assert from 'node:assert/strict';
 import { addCases, casesNotIn, savedRoom, initialsOf, readOrPaste, scrubKnown, scrubProcedure, savedName, tagCases, withSavedNames, withPhi } from '../or-paste';
-import { looksMisread, suggestNames } from '../case-names';
+import { endsMidWord, looksMisread, suggestNames } from '../case-names';
+import { COMMON } from '../gyn-words';
 import { basicCase, changedLines, checkDay, formatNightEmail, freePagers, removedLines, suggestDay, restPostCall, spreadResidents, whatChanged } from '../nightly-plan';
 import { emptyDayPlan, type AssignmentBlock, type ScheduleResident } from '../schedule-builder';
 
@@ -339,3 +340,23 @@ for (const status of ['Delayed', 'On Hold', 'In Transport']) {
   const got = readOrPaste(`10:05 AM ${status} KFK OR 14 Doe, Jane L 67 y.o. / F 33445566 COLD KNIFE CONIZATION Quill, Anna, MD KFK MAIN OR`).cases[0];
   assert.deepEqual([got.room, got.procedure, got.surgeon], ['KFK OR 14', 'COLD KNIFE CONIZATION', 'Quill'], status);
 }
+
+// ── Sixteenth review ── A copied row without tabs keeps the whole operation, or says that something was taken out.
+for (const name of ['EXAM UNDER ANESTHESIA, PEDIATRIC', 'EXAM UNDER ANESTHESIA, SUTURE REMOVAL', 'REPAIR, 4TH DEGREE LACERATION, DELAYED', 'SACRAL NERVE STIMULATOR, BATTERY CHANGE', 'EXAM UNDER ANESTHESIA, ZEBRAFISH']) {
+  const c = readOrPaste(`7:45 AM Scheduled KFK OR 04 Doe, Jane 35 y.o. / F 10443455 ${name} Quill, Anna, MD KFK MAIN OR`).cases[0];
+  assert.equal(c.procedure, name);
+  assert.equal(!!c.unsure?.length, /ZEBRA/.test(name), name);
+}
+{
+  const c = readOrPaste('7:45 AM Scheduled KFK OR 04 Doe, Jane 35 y.o. / F 10443455 GARMENT, TROUSER LEEP Quill, Anna, MD KFK MAIN OR').cases[0];
+  assert.ok(c.unsure?.length, 'something was taken out of the name: she is told');
+}
+// A sliced name with no "…" is still asked about once it is in the plan; whole names are not.
+for (const n of ['BARTHOLIN GLAND MARSUPIALIZATIC', 'IUD REMC', 'COLPOCLEISIS, PERINEORRHAPHY, C']) assert.equal(endsMidWord(n), true, n);
+for (const n of [...COMMON, 'TLH, BS', 'EUA, VAC CHANGE', 'LAPAROSCOPY, OPEN', 'PESSARY FITTING']) assert.equal(endsMidWord(n), false, n);
+assert.ok(checkDay({ ...emptyDayPlan(), or: [one('KFK OR 1', ['7:30 AM IUD REMC (Quill)'])] }, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [], {}).some((c) => /may be cut off/.test(c.text)));
+// Basic for an R1 alone: only when every word of the name is.
+for (const n of ['HYSTEROSCOPY, RESECTION OF UTERINE SEPTUM', 'TUBAL REANASTOMOSIS, LAPAROSCOPIC', 'CERCLAGE, ABDOMINAL, LAPAROSCOPIC', 'LAPAROSCOPIC APPENDECTOMY', 'LAPAROSCOPIC EXCISION OF RECTOVAGINAL NODULE']) assert.equal(basicCase(n), false, n);
+for (const n of ['7:30 AM HYSTEROSCOPY, D&C, POLYPECTOMY (Quill)', '0730 LAPAROSCOPIC BILATERAL SALPINGECTOMY', 'EXAM UNDER ANESTHESIA, IUD REMOVAL', 'HYSTEROSCOPY, DIL…', 'TF D&C']) assert.equal(basicCase(n), true, n);
+// Cut right after a comma.
+assert.ok(suggestNames('ROBOTIC SACROCOLPOPEXY, MIDURETHRAL SLING,…', '', [], true).some((n) => n.name.endsWith('CYSTOSCOPY')));

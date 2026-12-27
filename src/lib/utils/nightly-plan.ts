@@ -21,6 +21,7 @@
  * Case lines are procedures only. Patient names never go in the app.
  */
 
+import { endsMidWord } from './case-names';
 import { minutesOf } from './or-paste';
 import {
   attendingsOf, loadWeekSchedule, mondayOf, previousWorkdays, unavailableResidentIdsOn, emptyDayPlan, orName, personTag,
@@ -86,16 +87,28 @@ function needsSenior(block: AssignmentBlock, config: Pick<RotationScheduleConfig
  * laparoscopy or robot bedside assist. Read narrowly from the case names; no
  * cases yet counts as basic, because nothing says otherwise.
  */
-const BASIC = /hysterosc|\bd\s*&\s*c\b|curettage|diagnostic|tubal|steriliz|salpingectomy|\blsc\b|laparoscop|\biud\b|intrauterine device|\beua\b|exam under/i;
-const NOT_BASIC = /hysterectomy|\br?-?t[lav]h\b|\blavh\b|\blsh\b|robot|\bra-|myomectomy|pexy|colpo(?!scopy)|sling|fistula|radical|debulk|staging|laparotomy|\bxl\b|\bex lap\b|exenteration|lymph|endometriosis|vulvectomy|cesarean|ooph|\bbso\b|cystectomy|adhesion|\bloa\b/i;
-export const basicCase = (line: string): boolean => !line.trim() || (BASIC.test(line) && !NOT_BASIC.test(line));
+const BASIC = /hysterosc|\bd\s*&\s*c\b|curettage|diagnostic|tubal|steriliz|salpingectomy|\bbs\b|\blsc\b|laparoscop|\biud\b|intrauterine device|\beua\b|exam under/i;
+/** Everything a basic case can say. A name with any other word in it (a septum, a cerclage, an appendix) is not one. */
+const BASIC_WORDS = new Set(`hysteroscopy hysteroscopic laparoscopy laparoscopic lsc diagnostic operative surgical dilation dilatation dilatations dilation curettage curettages suction d&c d c d&e evacuation
+  endometrial endometrium endocervical biopsy biopsies sampling ablation novasure minerva myosure truclear polypectomy polypectomies polyp polyps removal insertion placement replacement exchange iud iuds intrauterine device mirena
+  nexplanon implant salpingectomy salpingectomies bs tubal tubals ligation sterilization sterilisation occlusion clips clip filshie bilateral left right unilateral partial complete exam examination under anesthesia eua cystoscopy
+  chromopertubation chromotubation peritoneal washings pap smear vaginal vagina vulvar vulva cervical cervix uterus uterine perineum ectopic pregnancy retained products ultrasound guidance guided pediatric rectal pelvic
+  and with w of the for via to under in or possible poss a on n foreign body`.split(/\s+/));
+export const basicCase = (line: string): boolean => {
+  if (!line.trim()) return true;
+  const name = line.replace(/^\s*(?:\d{1,2}[:.]?\d{0,2}\s*(?:[AP]M\b)?|TF\b)[\s:-]*/i, '').replace(/\([^()]*\)/g, ' ')
+    // A cut last word says nothing.
+    .replace(/[A-Za-z]*\s*(\.{2,}|…)\s*$/, ' ');
+  return BASIC.test(line) && name.toLowerCase().split(/[^a-z&]+/).filter(Boolean).every((w) => BASIC_WORDS.has(w));
+};
 /** How big a room's biggest case is, to give the seniors there are to the biggest first. */
 const BIGGEST = /debulk|hipec|hypertherm|cytoreduc|exenterat|staging|radical\W+(?:\w+\W+){0,3}hysterectomy|hysterectomy\W+(?:\w+\W+){0,3}radical/i;
 const BIG = /radical|(?:hysterectomy|\bt[lav]h\b|\brta?lh\b).*(?:lymph|\bnodes?\b)|(?:lymphadenectomy|node dissection).*hysterectomy/i;
 /** A hysterectomy, a pelvic floor repair from above or a robotic case is bigger than a cystectomy or a myomectomy through the scope. */
 const MAJOR = /hysterectomy|\br?-?t[lav]h\b|\blavh\b|\blsh\b|sacrocolpo|sacrohyst|robot|\bra-|laparotomy|\bex lap\b|\bxl\b|abdominal myomectomy|myomectomy, abdominal|debulk/i;
+const NOT_SMALL = /hysterectomy|\br?-?t[lav]h\b|\blavh\b|\blsh\b|robot|\bra-|myomectomy|pexy|colpo(?!scopy)|sling|fistula|radical|debulk|staging|laparotomy|\bxl\b|\bex lap\b|exenteration|lymph|endometriosis|vulvectomy|cesarean|ooph|\bbso\b|cystectomy|adhesion|\bloa\b|laparoscop|\blsc\b|septum|isthmocele|abdominal cerclage|cerclage, abdominal/i;
 const SMALL = /\bleep\b|loop electro|coni[sz]|\bckc\b|biops|\beua\b|exam under|\bd\s*&\s*[ce]\b|curettage|lesion|\biud\b|brachy|tandem|hysteroscop|\bports?\b|catheter|ablation|cerclage|labi[ao]plasty|bartholin|marsupial|polypectomy/i;
-const caseSize = (c: string): number => (BIGGEST.test(c) ? 3 : BIG.test(c) ? 2.5 : basicCase(c) || (SMALL.test(c) && !NOT_BASIC.test(c)) ? 1 : MAJOR.test(c) ? 2.2 : 2);
+const caseSize = (c: string): number => (BIGGEST.test(c) ? 3 : BIG.test(c) ? 2.5 : basicCase(c) || (SMALL.test(c) && !NOT_SMALL.test(c)) ? 1 : MAJOR.test(c) ? 2.2 : 2);
 const roomSize = (b: AssignmentBlock): number => Math.max(0, ...(b.cases ?? []).filter((c) => c.trim()).map(caseSize));
 const basicRoom = (b: AssignmentBlock): boolean => (b.cases ?? []).every(basicCase);
 
@@ -401,6 +414,7 @@ export function checkDay(
     if (/^\s*OR\s*$/i.test(block.room ?? '') && (block.cases ?? []).some((c) => c.trim())) checks.push({ level: 'warn', text: `${name}: no room yet for "${block.cases!.find((c) => c.trim())!.trim()}".` });
     for (const c of block.cases ?? []) {
       if (/(\.{2,}|…)(\s*\([^()]*\))?\s*$/.test(c)) checks.push({ level: 'warn', text: `${name}: "${c.trim()}" is cut off. Fill in the rest of the name.` });
+      else if (endsMidWord(c.replace(/\s*\([^()]*\)\s*$/, ''))) checks.push({ level: 'warn', text: `${name}: "${c.trim()}" may be cut off or misspelled at the end. Check it in Epic.` });
     }
     const timed = (block.cases ?? []).filter((c) => c.trim()).map((c) => ({ c: c.trim(), at: c.match(/^\s*(\d{1,2}:?\d{2})\b\s*([AP]M)?/i)?.[0].trim().toUpperCase() }));
     if (timed.some((t) => t.at)) {

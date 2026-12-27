@@ -100,6 +100,16 @@ export function looksMisread(text: string, used: UsedName[]): boolean {
   return wordsIn(text.replace(CUT, '')).some((w) => meant(w, vocabulary, OPERATION.test(w) ? 1 : 2).length > 0);
 }
 
+/** "IUD REMC", "PERINEORRHAPHY, C": a name on its way into an email that stops in the middle of a word, with no "…" to say so. */
+export function endsMidWord(text: string): boolean {
+  const t = text.trim();
+  if (/,\s*[A-Z]$/.test(t)) return true;
+  const word = t.match(/(?:^|[\s,-])([A-Za-z]{4,})$/)?.[1].toLowerCase();
+  if (!word || VOCABULARY.has(word) || VOCABULARY.has(word.replace(/s$/, '')) || /^(with|right|left|both|side|deep|tube|tubes|laparoscopy)$/.test(word)) return false;
+  // Sliced through a letter, the last one can be read as another.
+  return [...VOCABULARY].some((v) => v.length > word.length && (v.startsWith(word) || v.startsWith(word.slice(0, -1))));
+}
+
 /** The likeliest ends of a cut word, likeliest first. More than the word list can say: "SALP…" is rarely a salpingotomy. */
 const LIKELY = ['salpingectomy', 'salpingo-oophorectomy', 'hysterectomy', 'hysteroscopy', 'cystoscopy', 'cystectomy', 'myomectomy', 'oophorectomy', 'laparoscopic', 'laparoscopy', 'laparotomy', 'lymphadenectomy', 'sacrocolpopexy', 'colporrhaphy', 'endometrial', 'endometriosis', 'excision', 'dilation', 'curettage', 'ablation', 'biopsy', 'trachelectomy', 'vulvectomy', 'conization', 'exploratory', 'debulking', 'bilateral', 'unilateral', 'uterosacral', 'suspension', 'polypectomy', 'removal', 'insertion', 'sentinel', 'adhesions', 'radical', 'robotic', 'surgical', 'septum', 'abdominal', 'mirena', 'vagina', 'vulva', 'cervix', 'perineum'];
 /** A capital I, a small l and a 1 are one stroke in Epic's font. */
@@ -112,7 +122,14 @@ const NEXT: [RegExp, string[]][] = [
   [/\blaparotomy( exploratory)?$/, ['TUMOR DEBULKING', 'BILATERAL SALPINGO-OOPHORECTOMY', 'STAGING', 'MYOMECTOMY', 'LYSIS OF ADHESIONS', 'OMENTECTOMY']],
   [/\bexam under anesthesia$/, ['IUD REMOVAL', 'IUD INSERTION', 'DILATION AND CURETTAGE', 'BIOPSY', 'CYSTOSCOPY', 'VAGINA']],
   [/\b(d&c|curettage)$/, ['HYSTEROSCOPY', 'POLYPECTOMY', 'IUD INSERTION', 'IUD REMOVAL', 'SUCTION']],
-  [/\b(colpopexy|colporrhaphy|colpocleisis)$/, ['CYSTOSCOPY', 'MIDURETHRAL SLING', 'PERINEORRHAPHY']],
+  [/(colpopexy|\bcolporrhaphy|\bcolpocleisis|ligament suspension|ligament fixation)$/, ['CYSTOSCOPY', 'MIDURETHRAL SLING', 'PERINEORRHAPHY']],
+  [/\bsling$/, ['CYSTOSCOPY', 'ANTERIOR AND POSTERIOR COLPORRHAPHY', 'PERINEORRHAPHY']],
+  [/\bendometriosis$/, ['LYSIS OF ADHESIONS', 'OVARIAN CYSTECTOMY', 'CYSTOSCOPY', 'HYSTEROSCOPY']],
+  [/(salpingectomy|oophorectomy|\bbso?)$/, ['CYSTOSCOPY', 'LYSIS OF ADHESIONS', 'STAGING', 'OMENTECTOMY']],
+  [/\b(lymphadenectomy|lymph node (biopsy|dissection)|debulking|staging)$/, ['OMENTECTOMY', 'CYSTOSCOPY', 'LYSIS OF ADHESIONS']],
+  [/\b(myomectomy|ovarian cystectomy|adhesions)$/, ['CHROMOPERTUBATION', 'CYSTOSCOPY', 'HYSTEROSCOPY']],
+  [/\bpolypectomy$/, ['DILATION AND CURETTAGE', 'IUD INSERTION', 'ENDOMETRIAL ABLATION']],
+  [/\bendometrial ablation$/, ['BILATERAL SALPINGECTOMY', 'DILATION AND CURETTAGE', 'IUD INSERTION']],
 ];
 /** "HYSTEROSCOPY, DIL…" → "HYSTEROSCOPY, DILATION AND CURETTAGE": the next operation, as far as it shows. */
 function nextOperations(text: string): string[] {

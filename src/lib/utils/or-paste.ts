@@ -49,7 +49,7 @@ const MRN = /\b(?:MRN[:#\s]*)?(\d{7,10})\b/i;
 const PATIENT = /\b([A-Z][a-z'’-]+(?:[A-Z][a-z'’-]+)*),\s*([A-Z][a-z'’-]+(?:[A-Z][a-z'’-]+)*)(?:\s+[A-Z]\.?(?![A-Za-z]))?/;
 const SURNAME = String.raw`((?:(?:Van|Von|De|Del|La|Le|Da|Di|Dos|Du|El|Al|St\.?|Mac|San|Santa|Der|Den)\s+)*[A-Z][A-Za-z'’-]+)`;
 const SURGEON = new RegExp(String.raw`(?:\bDr\.?\s+${SURNAME})|(?:\b${SURNAME},\s*[A-Z][A-Za-z'’-]+(?:\s+[A-Z]\.?(?![A-Za-z]))?,?\s+(?:MD|DO)\b)|(?:surgeon:?\s*${SURNAME})`);
-export const PROCEDURE_HINT = /\b(?:lsc|laparoscop|hyst|tlh|tah|tvh|bso|uso|bs\b|d&c|d&e|ablation|biopsy|debulk|staging|repair|tvt|sling|iud|leep|cone|excision|resection|cyst|myom|exam under|eua|robotic|ra-|xl\b|ex lap|cerclage|cesarean|c-section|removal|placement|insertion|coniz|dilat|curettage|evacuation|marsupial|exenterat|reduction|injection|mesh|fistula|septum|lymph node|transection|trachel|brachy|tandem)|\b[a-z-]*(?:ectomy|otomy|ostomy|plasty|scopy|rrhaphy|pexy|cleisis|centesis|suspension)\b/i;
+export const PROCEDURE_HINT = /\b(?:lsc|laparoscop|hyst|tlh|tah|tvh|bso|uso|bs\b|d&c|d&e|ablation|biopsy|debulk|staging|repair|tvt|sling|iud|leep|cone|excision|resection|cyst|myom|exam under|eua|robotic|ra-|xl\b|ex lap|cerclage|cesarean|c-section|removal|placement|insertion|coniz|dilat|curettage|evacuation|marsupial|exenterat|reduction|injection|mesh|fistula|septum|lymph node|transection|trachel|brachy|tandem|stimulator|washout|debridement|drainage|incision|laceration)|\b[a-z-]*(?:ectomy|otomy|ostomy|plasty|scopy|rrhaphy|pexy|cleisis|centesis|suspension)\b/i;
 
 // Epic often prints names in capitals: "DOE,JANE A".
 const PATIENT_CAPS = /\b([A-Z][A-Z'’-]+),\s*([A-Z][A-Z'’-]+)(?:\s+[A-Z]\.?(?![A-Za-z]))?(?![A-Za-z])/;
@@ -65,12 +65,18 @@ const capsName = (w: string) => mixedName(w) && !NOT_A_NAME.test(w) && /[AEIOUY]
 /** A word of the field. Nobody's first name is one ("DEHISCENCE, ABDOMEN"), but a surname can be ("Hood, Jane"). */
 const known = (w: string) => w.toLowerCase().split(/[^a-z]+/).every((p) => VOCABULARY.has(p) || VOCABULARY.has(p.replace(/s$/, '')));
 
-/** "Doe, Jane" matches that are really procedure words ("Cystoscopy, Hysteroscopy") are not patients. */
-function patientMatches(text: string): RegExpMatchArray[] {
+/** "ANESTHESIA, PEDIATRIC": a long word of the field is nobody's surname, whatever comes after the comma. */
+const fieldWord = (w: string) => w.length >= 6 && known(w);
+
+/**
+ * "Doe, Jane" matches that are really procedure words ("Cystoscopy, Hysteroscopy")
+ * are not patients. `loose` also has "LIGATION, HULKA": never taken out, only worth a look.
+ */
+function patientMatches(text: string, loose = false): RegExpMatchArray[] {
   return [
     ...[...text.matchAll(new RegExp(PATIENT, 'g'))].filter((m) => mixedName(m[1]) && mixedName(m[2])),
     ...[...text.matchAll(new RegExp(PATIENT_CAPS, 'g'))].filter((m) => capsName(m[1]) && capsName(m[2])),
-  ].filter((m) => !known(m[2])).sort((x, y) => (x.index ?? 0) - (y.index ?? 0));
+  ].filter((m) => !known(m[2]) && (loose || !fieldWord(m[1]))).sort((x, y) => (x.index ?? 0) - (y.index ?? 0));
 }
 
 /**
@@ -164,7 +170,7 @@ export function scrubKnown(text: string, patient: string): { value: string; odd:
   const given = esc(first.split(/\s+/)[0]);
   const left = text
     .replace(new RegExp(`\\b${esc(last)}\\s*[,.;]?\\s*${esc(first)}(?![A-Za-z])|\\b${esc(last)}\\s*[,.;]?\\s*${given}(?![A-Za-z])|\\b${given}\\s+${esc(last)}(?![A-Za-z])`, 'gi'), '');
-  return { value: withoutNumbers(left), odd: patientMatches(left).length > 0 };
+  return { value: withoutNumbers(left), odd: patientMatches(left, true).length > 0 };
 }
 
 function withoutNumbers(text: string): string {
@@ -318,12 +324,17 @@ export function readOrPaste(text: string): OrPaste {
     procedure = cells.length === 1 ? withoutDepartment(procedure.replace(TIME, '')).replace(STATUSES, '')
       // A cell can hold more than the procedure: "KFK OR 02 0730 Doe, Jane TLH".
       : procedure.replace(new RegExp(`^\\W*${TIME.source}`, 'i'), '').replace(SURGEON, '');
-    const scrubbed = cells.length > 1 && patient ? scrubKnown(procedure, patient) : { value: scrubProcedure(procedure), odd: false };
+    // Without tabs the patient's columns are out already, or their name is the one thing to take out here: anything more may be the operation.
+    const names = patientMatches(procedure).length;
+    const maybe = patientMatches(procedure, true).length > names;
+    const taken = cells.length === 1 && procCell !== withoutPatientColumns(procCell);
+    const scrubbed = cells.length > 1 && patient ? scrubKnown(procedure, patient) : { value: scrubProcedure(procedure), odd: names > (cells.length > 1 || taken ? 0 : 1) };
     procedure = cells.length === 1 ? scrubbed.value.replace(STATUSES, '').trim() : scrubbed.value;
     if (!procedure) { if (caseLike) out.unread.push(line); continue; }
     // "Anesthesia Start LEEP, CERVIX": a word of the row that isn't the operation's ("latex allergy COLPOCLEISIS").
     if (cells.length === 1 && (!startsAsOperation(procedure) || /^[A-Z][a-z]+\b.*\b[A-Z]{4,}/.test(procedure))) unsure.push('check the start of the name');
-    if (scrubbed.odd) unsure.push('check that no person is named in the procedure');
+    if (scrubbed.odd) unsure.push(cells.length > 1 && patient ? 'check that no person is named in the procedure' : 'check the name, words that looked like a person were taken out');
+    else if (maybe) unsure.push('check that no person is named in the procedure');
     if (/^\d{1,2}:\d\d\s*AM$/i.test(time ?? '') && parseInt(time!) % 12 < 6) unsure.push('check the time');
     if (caseLike && !time) unsure.push('no time');
     if (caseLike && !surgeon) unsure.push('no attending');

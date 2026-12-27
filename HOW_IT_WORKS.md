@@ -105,6 +105,10 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *A screenshot that ends in the middle of a row*: that last case is now always listed, and its name is marked because it may go on below the picture. Before, half a name could look like the whole one.
   - *Narrow columns.* When a narrow column slices off the MRN, the OR or the attending, that field is marked for her to check, even if what is left looks whole. An attending written as "Lindgren, …" is whole and is not marked.
   - *Plain white lists.* A list with no lines or shading between its rows is read in full, also when the time sits on two lines.
+  - *Copied text keeps the whole case name.* "Exam under anesthesia, pediatric" could lose its end, because the app took it for a person's name. If words are taken out of a name now, that case is marked to check.
+  - *A sliced name is asked about again in the plan.* If a name such as "IUD REMC" is added without being fixed, the day's check says it may be cut off.
+  - *Basic cases for an R1* are read more strictly. A septum resection, a cerclage or an appendectomy is no longer basic because it is done through a scope.
+  - *Option+N* goes to the next field to check from anywhere, without the mouse.
   - *Biggest case first.* A hysterectomy or a robotic case is staffed before a smaller laparoscopy, and the warning about an R1 alone names the biggest case in the room.
   - *More name suggestions*: when Epic cuts a name after its first operation, the app offers what is often done with it ("HYSTEROSCOPY, DIL…" offers dilation and curettage). They say "often done together, check in Epic", because they are a guess from general use.
   - *Copied text*: statuses such as "Pre-Op", "In OR" and "Setup" are no longer taken for part of the OR's name, and you can change the OR, time, attending or name of any copied case before adding it.

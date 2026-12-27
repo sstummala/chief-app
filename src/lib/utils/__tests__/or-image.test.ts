@@ -319,3 +319,11 @@ assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.ro
   const sliced = by(['Strombe', 'HCH OP'], ['Fenwick', 'HCH OR']);
   assert.ok(sliced.every(([name, state]) => state === 'check' && !/^o[pfr]\b/i.test(name)), JSON.stringify(sliced));
 }
+
+// ── Sixteenth review ── An OR read alike twice with no confidence is right when the list has it elsewhere, read well.
+{
+  const faintly = (p: ImageWord[], y: number) => p.map((w) => (w.y0 === y && w.x0 < X.time && !/\d/.test(w.text) ? { ...w, confidence: 0 } : w));
+  const p = [...heading, ...row(30, doe), ...row(74, { ...roe, room: 'KFK OR 02' }), ...row(118, { ...roe, time: '1300', room: 'LDS OR 5' })];
+  const f = faintly(faintly(p, 74), 118);
+  assert.deepEqual(readCases(f, f).map((c) => c.state.room), ['ok', 'ok', 'check']);
+}
