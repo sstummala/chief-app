@@ -470,7 +470,7 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
               }
               await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
               // Only when it took nothing away but a letter read into the join ("LDSORS5"): alone, a thin "I" can be lost.
-              const [was, now] = [had, apart].map((ws) => ws.map((w) => w.text).join('').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/[IL|]/g, '1').replace(/O/g, '0'));
+              const [was, now] = [had, apart].map((ws) => ws.map((w) => w.text).join('').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/S/g, '5').replace(/[IL]/g, '1').replace(/O/g, '0'));
               if (apart.length === tokens.length && was[0] === now[0] && was.at(-1) === now.at(-1) && editDistance(was, now) <= 1 && Math.min(...apart.map((w) => w.confidence)) > Math.min(...had.map((w) => w.confidence))) found = [...found.filter((w) => !had.includes(w)), ...apart];
             }
           }
