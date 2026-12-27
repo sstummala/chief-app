@@ -419,7 +419,8 @@ export function checkDay(
       const residentsHere = team.filter(isResident);
       if (residentsHere.length > 0 && residentsHere.every((r) => r.pgyLevel === 1)) {
         const big = (block.cases ?? []).find((c) => !basicCase(c) && !/robot|\bra-/i.test(c));
-        checks.push(big ? { level: 'warn', text: `${name} has only an R1, and "${big.trim()}" is not a basic case.` } : { level: 'info', text: `${name} has only an R1. Fine for basic hysteroscopy, basic laparoscopy or robot bedside assist — check the case list.` });
+        const robot = (block.cases ?? []).find((c) => /robot|\bra-/i.test(c));
+        checks.push(!big && robot ? { level: 'warn', text: `${name} has only an R1, and "${robot.trim()}" is robotic. An R1 alone is fine there only as bedside assist.` } : big ? { level: 'warn', text: `${name} has only an R1, and "${big.trim()}" is not a basic case.` } : { level: 'info', text: `${name} has only an R1. Fine for basic hysteroscopy, basic laparoscopy or robot bedside assist — check the case list.` });
       }
     }
   }
@@ -437,6 +438,11 @@ export function checkDay(
   const same = (x: AssignmentBlock) => x.room!.toLowerCase().replace(/\s+/g, ' ').replace(/\b0+(?=\d)/g, '').trim();
   for (const [i, b] of numbered.entries()) {
     if (numbered.findIndex((x) => same(x) === same(b)) < i) checks.push({ level: 'warn', text: `${b.room} is listed twice. Keep one, with everyone's cases under it.` });
+  }
+
+  for (const b of numbered) {
+    const other = numbered.find((x) => same(b).endsWith(` ${same(x)}`));
+    if (other) checks.push({ level: 'warn', text: `${b.room} and ${other.room} may be the same OR. If so, put the cases under one of them.` });
   }
 
   // Double-booked or unavailable people.
@@ -901,7 +907,7 @@ export function changedLines(before: string, after: string): string[] {
     const was = old.get(l.key);
     // In a shared room the line above doesn't say which case went to the other attending.
     if (was) return l.isCase && was.by && l.by && was.by !== l.by && (was.shared || l.shared) ? [`${l.said ?? l.key} (now ${l.by})`] : [];
-    return /^(OR|Clinic|Rounding):?$/.test(l.text) ? [] : [l.text];
+    return /^(OR|Clinic|Rounding):?$|^\S.*\bOR:$/.test(l.text) ? [] : [l.text];
   });
 }
 

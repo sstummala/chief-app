@@ -19,7 +19,7 @@
  * (or-paste.ts) tells the parts apart.
  */
 import { editDistance } from './master-schedule';
-import { initialsOf, patientIn, parseOrPaste, PROCEDURE_HINT, ROOM, scrubKnown, scrubProcedure, TIME, type PastedCase } from './or-paste';
+import { initialsOf, longerPlace, patientIn, parseOrPaste, placeOf, PROCEDURE_HINT, ROOM, scrubKnown, scrubProcedure, TIME, type PastedCase } from './or-paste';
 
 /** One word on the picture, in the picture's own pixels. */
 export interface ImageWord { text: string; confidence: number; x0: number; y0: number; x1: number; y1: number }
@@ -380,10 +380,13 @@ export const emptyCase = (room = ''): CaseDraft => ({ ...blank(), room, state: {
 const STATUS_WORD = /^(sch|sched|scheduled|unscheduled|confirmed|unconfirmed|arrived|completed?|posted|pending|active|signed|in|out|pre-?op|post-?op|ready|new|not|yet|of|the|case|surgery|surgical|inpatient|outpatient|cancell?ed|add-?on|progress|started|no|show|checked|recovery|pacu|phase|prep|holding)$/i;
 
 /** The room inside a status cell ("Scheduled KFK OR 02"): the place without the status words. */
-function roomInStatus(words: ImageWord[]): ImageWord[] {
+function roomInStatus(words: ImageWord[], height: number): ImageWord[] {
+  // The OR is usually on a line of its own under the status: then nothing of the status can get into it.
+  const alone = toLines(words, height).filter((l) => new RegExp(`^${ROOM.source}$`).test(roomName(textOf(l.words)).value) && l.words.every((w) => !STATUS_WORD.test(w.text)));
+  if (alone.length === 1) return alone[0].words;
   const bare = words.map((w) => w.text.replace(/^\W+|\W+$/g, ''));
   // "In Room KFK OR 1", "In OR KFK OR 1": a ROOM or OR without its number is the status, not the place.
-  const left = words.filter((w, i) => !STATUS_WORD.test(bare[i]) && !TIME.test(w.text) && !/^[AP]M$/i.test(w.text)
+  const left = words.filter((w, i) => !STATUS_WORD.test(bare[i]) && !(/^phase$/i.test(bare[i - 1] ?? '') && /^[Il1|]{1,3}$|^[23]$/.test(bare[i])) && !TIME.test(w.text) && !/^[AP]M$/i.test(w.text)
     && !(/^(room|or)$/i.test(bare[i]) && !/^#?(?=.*\d|[OlI]{1,2}$)[\dOlI]{1,3}[A-Z]?$/.test(bare[i + 1] ?? '') && bare.slice(i + 1).some((b) => /OR/.test(b))));
   return ROOM.test(roomName(textOf(left)).value) || left.some((w) => /\d/.test(w.text)) ? left : [];
 }
@@ -551,7 +554,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       }
       if (c.cut || !c.procedure) c.maybeCut = false; else if (c.maybeCut) c.state.procedure = 'check';
       c.canceled = /\bcancell?ed\b/i.test(textOf(cell('status')));
-      const room = cell('room').length ? cell('room') : roomInStatus(cell('status'));
+      const room = cell('room').length ? cell('room') : roomInStatus(cell('status'), height);
       const mrn = cell('mrn').length ? cell('mrn') : cell('patient').filter(isMrn);
       read = {
         room: roomName(textOf(room)).value,
@@ -699,13 +702,13 @@ const LOOKALIKE = ['EF', 'OQ', 'OD', 'CG', 'HN', 'MN', 'UV', 'IL', 'PR', 'KX', '
 
 /** "KEK OR 05" among several "KFK" rooms, or one letter off a hospital in her plans, is more likely misread than a real room. */
 export function oddRooms(cases: CaseDraft[], places: string[] = []): CaseDraft[] {
-  const place = (c: CaseDraft) => c.room.replace(/\s*OR\s*\d+[A-Z]?$/, '');
+  const place = (c: CaseDraft) => placeOf(c.room);
   const differ = (p: string, q: string) => (p.length === q.length ? [...p].flatMap((ch, i) => (ch === q[i] ? [] : [[ch, q[i]].sort().join('')])) : []);
   const count = (p: string) => cases.filter((c) => place(c) === p).length;
   return cases.map((c) => {
     const p = place(c);
     if (!p || places.includes(p)) return c;
-    const near = places.some((q) => differ(p, q).length === 1)
+    const near = [...places, ...cases.map(place)].some((q) => longerPlace(p, q)) || places.some((q) => differ(p, q).length === 1)
       || cases.some((x) => { const off = differ(p, place(x)); return off.length === 1 && (count(place(x)) >= count(p) || LOOKALIKE.includes(off[0])); });
     return near ? { ...c, state: { ...c.state, room: 'check' } } : c;
   });

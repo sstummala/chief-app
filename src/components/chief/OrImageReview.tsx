@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, Check, ChevronDown, ChevronRight, ImagePlus, LoaderCircle, Pencil, Plus, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Check, ChevronDown, ChevronRight, ImagePlus, LoaderCircle, Pencil, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -232,6 +232,8 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
   const urls = useRef<string[]>([]);
   const [shots, setShots] = useState<Shot[]>([]);
   const [withPatients, setWithPatients] = useState(false);
+  /** The case "Next to check" went to last, or the one she was in. */
+  const last = useRef<string | null>(null);
   const [week, setWeek] = useState<string | null>(null);
   /** For a day that already has other cases: do they go? */
   const [replace, setReplace] = useState<Record<string, boolean>>({});
@@ -338,6 +340,19 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
   const lookAt = (r: Row) => { const k = fields.find((f) => r.shown.includes(f) && r.at?.[f]); return k && r.at![k]; };
   /** ORs read with doubt: nothing is added until she has looked at them, because the email sends people there. */
   const roomsToCheck = (rows: Row[]) => rows.filter((r) => !r.out && !repeats.has(r.id) && r.room.trim() && r.state.room !== 'ok');
+  /** From where she is, the next case with something to check, whichever screenshot it is on; then round again from the top. */
+  const nextToCheck = () => {
+    setShots((cur) => cur.map((x) => (!x.open && going(x.rows ?? []).some((r) => unsureOf(r).length || r.cut) ? { ...x, open: true } : x)));
+    requestAnimationFrame(() => {
+      const todo = [...(box.current?.querySelectorAll<HTMLElement>('[data-todo]') ?? [])];
+      const from = last.current && box.current?.querySelector(`[data-row="${last.current}"]`);
+      const next = todo.find((el) => from && from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) ?? todo[0];
+      if (!next) return;
+      last.current = next.dataset.row!;
+      next.scrollIntoView({ block: 'center' });
+      (next.querySelector<HTMLElement>('[data-check]') ?? next).focus({ preventScroll: true });
+    });
+  };
   const roomRight = (key: string, ids: string[]) => {
     setRows(key, (rows) => rows.map((r) => (ids.includes(r.id) ? { ...r, state: { ...r.state, room: 'ok' }, shown: r.shown.filter((k) => k !== 'room') } : r)));
     focusRow(ids[0]);
@@ -478,6 +493,8 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
                           return (
                             <li
                               key={r.id} data-row={r.id} tabIndex={-1} aria-label={`Case ${i}`} className="space-y-1.5 rounded-lg border border-border bg-card p-2"
+                              {...(unsureOf(r).length || (r.cut && !already(s, r)) ? { 'data-todo': '' } : {})}
+                              onFocus={() => { last.current = r.id; }}
                               onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) afterPress(() => settle(s.key, r.id)); }}
                             >
                               {r.band && <Strip picture={s.picture!} y0={Math.max(0, r.band.y0 - pad)} y1={Math.min(s.picture!.height, r.band.y1 + pad)} label={`Case ${i} in your screenshot`} from={lookAt(r)?.x0 ?? r.procedureStart} until={lookAt(r)?.x1 ?? r.procedureEnd} onScroll={scrollAll} />}
@@ -531,6 +548,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
       {/* Always in reach: a full week is several screens long. */}
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-border bg-card px-1 py-2.5">
         <Button size="sm" disabled={!total || blocked > 0 || roomsLeft > 0 || unanswered > 0 || undated.length > 0 || reading > 0} onClick={add}>Add {total && days.length ? `${many(total, 'case')} to ${addTo}` : 'cases'}</Button>
+        {unsure + cut > 0 && <Button size="sm" variant="outline" onClick={nextToCheck}><ArrowDown className="h-3.5 w-3.5" />Next to check</Button>}
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
         <span className="text-[13px] text-muted-foreground">{[blocked && `${many(blocked, 'case')} to fix first`, roomsLeft && `${many(roomsLeft, 'OR')} to check first`, unanswered && 'answer the question above first', reading === 0 && undated.length && `${many(undated.length, 'day')} to pick first`, unsure && `${many(unsure, 'field')} to check`, cut && `${many(cut, 'name')} cut off`].filter(Boolean).join(' · ')}</span>
       </div>
@@ -543,7 +561,7 @@ function NameIdeas({ row, saved, settled, onPick }: { row: Row; saved: UsedName[
   const { procedure, surgeon } = row;
   const part = !!(row.cut || row.maybeCut || row.typing);
   const ideas = useMemo(() => suggestNames(procedure, surgeon, withThisWeek(saved, JSON.parse(settled) as { procedure: string; surgeon: string }[]), part), [procedure, surgeon, saved, settled, part]);
-  if (row.maybeCut) return <><p className="text-[13px] text-muted-foreground">This ends where Epic cut other names, so it may go on. If it is whole, it looks right.</p>{ideas.length > 0 && <NamePicks ideas={ideas} onPick={onPick} />}</>;
+  if (row.maybeCut) return <><p className="text-[13px] text-muted-foreground">This ends where Epic cut other names, so it may go on. If it is whole, it looks right.{!ideas.length && ' No name you have used, and no common one, starts this way.'}</p><NamePicks ideas={ideas} onPick={onPick} /></>;
   if (!ideas.length) {
     return row.cut ? <p className="text-[13px] text-muted-foreground">No name you have used, and no common one, starts this way. Type the rest from Epic.</p> : null;
   }
@@ -719,12 +737,12 @@ function Field({ k, row, onChange }: { k: CaseField; row: Row; onChange: (value:
       </span>
       {k === 'procedure' ? (
         <Textarea
-          value={row[k]} onChange={(e) => onChange(e.target.value.replace(/\n/g, ' '))} rows={1} spellCheck={false}
+          value={row[k]} onChange={(e) => onChange(e.target.value.replace(/\n/g, ' '))} rows={1} spellCheck={false} {...(state !== 'ok' || row.cut ? { 'data-check': '' } : {})}
           className={cn('field-sizing-content min-h-8 resize-none bg-card py-1 text-[14px]', state !== 'ok' && OUTLINED)}
         />
       ) : (
         <Input
-          value={row[k]} onChange={(e) => onChange(e.target.value)} autoComplete="off" spellCheck={false}
+          value={row[k]} onChange={(e) => onChange(e.target.value)} autoComplete="off" spellCheck={false} {...(state !== 'ok' ? { 'data-check': '' } : {})}
           className={cn('h-8 bg-card text-[14px]', state !== 'ok' && OUTLINED)}
         />
       )}

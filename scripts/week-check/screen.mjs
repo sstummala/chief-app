@@ -11,7 +11,7 @@ const HEADINGS = [['c1', 'C…'], ['time', 'Time'], ['status', 'Status'], ['c2',
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const givenName = { Quill: 'Anna M', Sage: 'Priya', Marsh: 'Colin R', 'Van Houten': 'Eve', Larkspur: 'Dana', Finch: 'Omar', Dunmore: 'Tess K', Yarrow: 'Ines', Bramble: 'Hugh', Heron: 'Lucia', Osgood: 'Neil B', 'De Winter': 'Rosa' };
 
-const STATUSES = ['In Room', 'Confirmed', 'Pre-op', 'Scheduled', 'In Recovery'];
+const STATUSES = ['In Room', 'Confirmed', 'Phase II', 'Pre-op', 'Scheduled', 'In Recovery', 'Phase I', 'Closing'];
 
 function html(day, week) {
   const L = LAYOUT[week.layout];

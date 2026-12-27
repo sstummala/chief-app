@@ -253,3 +253,26 @@ assert.ok(suggestNames('MYOMECTOMY, ROBOTIC ASSISTED, LAPAROSCOF', '', [], true)
 // A copied row whose time is still "TBD" keeps its OR and its operation.
 const tbd = readOrPaste(['Time\tStatus\tPatient\tMRN\tProcedure\tProvider', '7:30 AM\tScheduled\nKFK OR 01\tDoe, Ann\n40 y.o. / F\t1234567\tLEEP, CERVIX\tQuill, Ana, MD', 'TBD\tScheduled\nKFK OR 11\tRoe, Bea\n51 y.o. / F\t7654321\tCONE BIOPSY, CERVIX\tHsu, Lee, MD'].join('\n'));
 assert.deepEqual(tbd.cases.map((c) => [c.room, c.procedure, c.time]), [['KFK OR 01', 'LEEP, CERVIX', '7:30 AM'], ['KFK OR 11', 'CONE BIOPSY, CERVIX', undefined]]);
+
+// ── Tenth review ──
+// "Phase II" is recovery, not a part of the OR's name, and a longer name for a listed OR is asked about.
+const phase = (status: string) => readOrPaste(['Time\tStatus\tPatient\tMRN\tProcedure\tProvider', `7:30 AM\t${status} HCH OR 09\tDoe, Ann\t1234567\tLEEP, CERVIX\tQuill, Ana, MD`, '9:30 AM\tScheduled HCH OR 09\tRoe, Bea\t7654321\tD&C\tQuill, Ana, MD'].join('\n')).cases;
+for (const status of ['Phase II', 'Phase I', 'Phase Il', 'Phase 2', 'PACU', 'Room Ready']) assert.deepEqual(phase(status).map((c) => [c.room, c.unsure]), [['HCH OR 09', undefined], ['HCH OR 09', undefined]], status);
+assert.deepEqual(phase('Zz').map((c) => [c.room, c.unsure]), [['Zz HCH OR 09', ['check the OR']], ['HCH OR 09', undefined]]);
+assert.ok(checkDay({ ...emptyDayPlan(), or: [one('II HCH OR 09', ['7:30 AM LEEP']), one('HCH OR 09', ['9:30 AM D&C'])] }, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', people, {}).some((c) => /may be the same OR/.test(c.text)));
+// No part of a first name stays in the case, however it is written, and nothing of the case goes.
+for (const who of ['Garza-Lopez, Sun-Hee', 'Doe, Anne-Marie', 'Doe, Jean-Luc', 'Doe, Mary Kate L', 'Doe, Mary Ann Beth Lou', 'De La Cruz, Ana-Sofia R.', 'DOE-ROE, SUN-HEE', 'Van Buren, Zora']) {
+  for (const about of ['40 y.o. F  44001100', '44001100', '44001100  40 yo F', '51 y.o. / F  44001100']) {
+    const c = readOrPaste(`7:30 AM  KFK OR 01  ${who}  ${about}  LABIAPLASTY  Quill, Ana, MD`).cases[0];
+    assert.deepEqual([c?.procedure, c?.surgeon, c?.room], ['LABIAPLASTY', 'Quill', 'KFK OR 01'], `${who} ${about}`);
+  }
+}
+assert.equal(scrubProcedure('Garza-Lopez, Sun-Hee LEEP'), 'LEEP');
+// Names: I and l look alike, two letters after "OF", and no filler.
+assert.equal(suggestNames('LAPAROSCOPIC Bl…', 'Hsu', [{ name: 'LAPAROSCOPIC BILATERAL SALPINGECTOMY', by: {}, count: 1 }], true)[0]?.name, 'LAPAROSCOPIC BILATERAL SALPINGECTOMY');
+assert.ok(offered('COLD KNIFE CONIZATION OF CE').includes('COLD KNIFE CONIZATION OF CERVIX'));
+assert.ok(offered('ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HY').includes('ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY'));
+assert.ok(offered('OPERATIVE HYSTEROSCOPY WITH PC').includes('OPERATIVE HYSTEROSCOPY WITH POLYPECTOMY'));
+for (const [text, not] of [['TOTAL LAPARO…', /LAPAROSCOPY|LAPAROTOMY/], ['RADICAL HYSTERECTOMY WITH PELVIC LYM…', /LYMPH$/], ['WIDE LOCAL EXC…', /EXCISIONAL/]] as const) assert.ok(offered(text).length && !offered(text).some((n) => not.test(n)), `${text} ${offered(text).join(' | ')}`);
+// An R1 alone on a robotic case: said plainly.
+assert.ok(checkDay({ ...emptyDayPlan(), or: [{ ...one('KFK OR 1', ['7:30 AM ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY']), residentIds: ['r1'] }] }, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [person('r1', 1)], {}).some((c) => c.level === 'warn' && /only as bedside assist/.test(c.text)));

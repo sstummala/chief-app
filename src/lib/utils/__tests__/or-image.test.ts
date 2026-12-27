@@ -194,3 +194,14 @@ assert.deepEqual(lostWord.map((c) => [c.procedure, c.state.procedure, c.state.ro
   const [, c] = readCases(glued, glued);
   assert.deepEqual([c.procedure, c.surgeon, c.state.procedure], ['CYSTECTOMY, OVARIAN, LAPARC', 'Mbeki', 'check']);
 }
+
+// ── Tenth review ── "Phase II" above or beside the OR stays out of it.
+{
+  const Y = { ...X, status: 0 };
+  const h = [...put(0, 0, 'Status'), ...row(0, { time: 'Time', patient: 'Patient', mrn: 'MRN', procedure: 'Procedure', surgeon: 'Provider' })];
+  const under = (y: number, status: string) => [...put(Y.status, y, status), ...put(Y.status, y + 13, 'HCH OR 09'), ...row(y, { ...roe, room: '' })];
+  for (const status of ['Phase II', 'Phase Il', 'Phase l', 'Phasell', 'Closing', 'In Room']) {
+    const p = [...h, ...under(30, status), ...under(80, 'Scheduled')];
+    assert.deepEqual(readCases(p, p).map((c) => [c.room, c.state.room]), [['HCH OR 09', 'ok'], ['HCH OR 09', 'ok']], status);
+  }
+}

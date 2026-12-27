@@ -86,6 +86,11 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
   - *Bigger rooms are staffed first.* A hysterectomy with lymph nodes goes before a port or tandem, and an R2 gets the hysterectomy before an ablation.
   - *On a phone*, the strip of the screenshot opens at the field to check, such as the OR.
   - *Copied text:* a case whose time is "TBD" keeps its OR and case name.
+  - *"Phase II" stays out of the OR.* That recovery status was read as part of the OR's name ("II HCH OR 09"). If two ORs on a day look like the same room, the app says so.
+  - *Copied text without tabs* no longer leaves part of a hyphenated or double first name in the case line. Everything between the patient's name and the age or MRN is taken out.
+  - *Next to check.* A button at the bottom jumps to the next case that needs you, so you don't scroll or tab through finished ones.
+  - *Better guesses for short endings*, such as "CONIZATION OF CE" or "SUPRACERVICAL HY", and fewer unlikely ones.
+  - *An R1 alone on a robotic case* is named in the week check: fine only as bedside assist.
   - *"In Room", "In Recovery" and other statuses* beside the OR no longer end up in the OR's name.
   - *A case that goes to another attending* on an updated list stays the same case, and the nightly email says "(now ...)" beside it under the changes.
   - *Pagers.* When a day starts from the last one, a pager held by someone who is now post-call or away goes to someone who is there. A case without an OR yet gets staffed after the real rooms.

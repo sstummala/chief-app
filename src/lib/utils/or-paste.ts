@@ -42,7 +42,7 @@ const DATES = /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b(?:jan|feb|mar|apr|may|jun|ju
 export const TIME = /\b((?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AP]M)?|(?:[01]\d|2[0-3])[0-5]\d)\b/i;
 const MRN = /\b(?:MRN[:#\s]*)?(\d{7,10})\b/i;
 // "Doe, Jane" / "Doe, Jane A": both parts in mixed case (procedure shorthand like "TLH, BS" is capitals).
-const PATIENT = /\b([A-Z][a-z'’-]+(?:[A-Z][a-z'’-]+)?),\s*([A-Z][a-z'’-]+)(?:\s+[A-Z]\.?(?![A-Za-z]))?/;
+const PATIENT = /\b([A-Z][a-z'’-]+(?:[A-Z][a-z'’-]+)*),\s*([A-Z][a-z'’-]+(?:[A-Z][a-z'’-]+)*)(?:\s+[A-Z]\.?(?![A-Za-z]))?/;
 const SURNAME = String.raw`((?:(?:Van|Von|De|Del|La|Le|Da|Di|Dos|Du|El|Al|St\.?|Mac|San|Santa|Der|Den)\s+)*[A-Z][A-Za-z'’-]+)`;
 const SURGEON = new RegExp(String.raw`(?:\bDr\.?\s+${SURNAME})|(?:\b${SURNAME},\s*[A-Z][A-Za-z'’-]+(?:\s+[A-Z]\.?(?![A-Za-z]))?,?\s+(?:MD|DO)\b)|(?:surgeon:?\s*${SURNAME})`);
 export const PROCEDURE_HINT = /\b(?:lsc|laparoscop|hyst|tlh|tah|tvh|bso|uso|bs\b|d&c|d&e|ablation|biopsy|debulk|staging|repair|tvt|sling|iud|leep|cone|excision|resection|cyst|myom|exam under|eua|robotic|ra-|xl\b|ex lap|cerclage|cesarean|c-section|removal|placement|insertion|coniz|dilat|curettage|evacuation|marsupial|exenterat|reduction|injection|mesh|fistula|septum|lymph node|transection|trachel|brachy|tandem)|\b[a-z-]*(?:ectomy|otomy|ostomy|plasty|scopy|rrhaphy|pexy|cleisis|centesis|suspension)\b/i;
@@ -76,12 +76,15 @@ function patientMatches(text: string): RegExpMatchArray[] {
  */
 function wholeName(text: string, m: RegExpMatchArray): string {
   const caps = m[1] === m[1].toUpperCase();
-  const isName = (w: string) => PARTICLE.test(w) || !known(w) && (caps ? /^[A-Z][A-Z'’-]+$/.test(w) && capsName(w) : /^[A-Z][a-z'’-]+$/.test(w) && mixedName(w));
+  const isName = (w: string) => PARTICLE.test(w) || !known(w) && (caps ? /^[A-Z][A-Z'’-]+$/.test(w) && capsName(w) : /^(?:[A-Z][a-z'’-]+)+$/.test(w) && mixedName(w));
   let start = m.index ?? 0;
   let end = start + m[0].length;
   for (let before; (before = text.slice(0, start).match(/([A-Za-z.'’-]+)[ ]+$/)) && isName(before[1]);) start -= before[0].length;
   const after = text.slice(end).match(/^[ ]+([A-Za-z'’-]+)(?![A-Za-z])/);
-  if (after && !PARTICLE.test(after[1]) && isName(after[1])) end += after[0].length;
+  if (after && !PARTICLE.test(after[1]) && isName(after[1])) {
+    end += after[0].length;
+    end += text.slice(end).match(/^[ ]+[A-Z]\.?(?![A-Za-z])(?!&)/)?.[0].length ?? 0; // "Doe, Mary Kate L"
+  }
   return text.slice(start, end);
 }
 
@@ -104,6 +107,26 @@ function clean(s: string): string {
 
 /** The first thing in the text that reads like a person's name. */
 export const patientIn = (text: string): string | undefined => patientMatches(text)[0]?.[0];
+
+/**
+ * A copied row without tabs: "Doe, Mary Kate L  40 y.o. F  1234567  LEEP". From
+ * the name to the age and record number after it is all the patient's.
+ */
+function withoutPatientColumns(line: string): string {
+  for (const m of patientMatches(line)) {
+    const from = m.index ?? 0;
+    const rest = line.slice(from + m[0].length);
+    const until = [...rest.matchAll(new RegExp(`${AGE.source}(?:\\s*\\/?\\s*(?:male|female|[MF])\\b)?|${MRN.source}`, 'gi'))].filter((x) => x.index < 60 && !PROCEDURE_HINT.test(rest.slice(0, x.index))).at(-1);
+    if (until && !/\b(MD|DO)\b/.test(rest.slice(0, until.index))) {
+      const name = wholeName(line, m);
+      return `${line.slice(0, Math.min(from, line.indexOf(name)))} ${rest.slice(until.index + until[0].length)}`;
+    }
+  }
+  return line;
+}
+
+/** "Phase II" of recovery is a status: its number is no part of the OR after it. */
+export const PHASE = /\bPhase\s*(?:[Il1|]{1,3}|[23])(?![A-Za-z0-9])/gi;
 
 /** Strip anything that could identify a patient from a procedure line. */
 export function scrubProcedure(text: string): string {
@@ -208,7 +231,7 @@ export function readOrPaste(text: string): OrPaste {
   let columns: Partial<Record<CopiedColumn, number>> = {};
   const split = (raw: string) => raw.split('\t').map((c) => c.trim());
   const isCase = (line: string, cells: number) => MRN.test(line) || (TIME.test(line) && cells > 2);
-  const rows = wholeRows(text).map((raw) => raw.replace(DATES, ' '));
+  const rows = wholeRows(text).map((raw) => raw.replace(DATES, ' ').replace(PHASE, 'Phase'));
   // No column names: the procedure is the column with the most words of the field over all the rows, not a long note in one of them.
   const share = new Map<number, number>();
   for (const all of rows.map(split)) if (all.length > 2 && isCase(all.join(' '), all.filter(Boolean).length)) all.forEach((c, i) => share.set(i, (share.get(i) ?? 0) + (otherCell([c]) ? fieldShare(c) : 0)));
@@ -235,7 +258,7 @@ export function readOrPaste(text: string): OrPaste {
     const inColumn = (k: CopiedColumn) => (all.length > 2 && columns[k] !== undefined ? all[columns[k]!] ?? '' : '');
     const unsure: string[] = [];
     // The columns can be off by one: a patient, an attending or a room is never the operation.
-    let procCell = caseLike && /[A-Za-z]{2}/.test(inColumn('procedure')) && (PROCEDURE_HINT.test(inColumn('procedure')) || otherCell([inColumn('procedure')])) ? inColumn('procedure') : undefined;
+    let procCell = caseLike && /[A-Za-z]{2}|[A-Z]&[A-Z]/i.test(inColumn('procedure')) && (PROCEDURE_HINT.test(inColumn('procedure')) || otherCell([inColumn('procedure')])) ? inColumn('procedure') : undefined;
     if (!procCell) {
       procCell = cells.filter((c) => PROCEDURE_HINT.test(c)).sort((a, b) => b.length - a.length)[0] ?? (caseLike && cells.length > 1 && !hasNames ? otherCell(cells) : undefined);
       if (procCell && caseLike && hasNames) unsure.push('the Procedure column is empty, this is from another one');
@@ -267,7 +290,7 @@ export function readOrPaste(text: string): OrPaste {
       break;
     }
     if (!initials && inColumn('patient').includes(',')) { patient = inColumn('patient').replace(/\d.*$/, ''); initials = initialsOf(patient).value || undefined; }
-    let procedure = procCell.replace(ROOM, '');
+    let procedure = (cells.length === 1 ? withoutPatientColumns(procCell) : procCell).replace(ROOM, '');
     procedure = cells.length === 1 ? procedure.replace(TIME, '').replace(SURGEON, '').replace(STATUS, '')
       // A cell can hold more than the procedure: "KFK OR 02 0730 Doe, Jane TLH".
       : procedure.replace(new RegExp(`^\\W*${TIME.source}`, 'i'), '').replace(SURGEON, '');
@@ -283,8 +306,16 @@ export function readOrPaste(text: string): OrPaste {
     const found: PastedCase = { room: where || 'OR', surgeon, time, procedure, ...(initials ? { initials } : {}), ...(mrn ? { mrn } : {}), ...(unsure.length ? { unsure } : {}) };
     (CANCELED.test(line) ? out.canceled : out.cases).push(found);
   }
+  // "Il UUH OR 07" beside "UUH OR 07": something in front was taken for a part of the place.
+  const all = [...new Set(out.cases.map((c) => c.room))];
+  for (const c of out.cases) if (all.some((r) => longerPlace(placeOf(c.room), placeOf(r)))) c.unsure = [...(c.unsure ?? []), 'check the OR'];
   return out;
 }
+
+/** "KFK OR 02" → "KFK". */
+export const placeOf = (room: string): string => room.replace(/\s*\bOR\s*\d+[A-Z]?$/, '').trim();
+/** "Il UUH" is "UUH" with something in front. */
+export const longerPlace = (p: string, q: string): boolean => !!q && p.endsWith(` ${q}`);
 
 export const parseOrPaste = (text: string): PastedCase[] => readOrPaste(text).cases;
 

@@ -89,17 +89,27 @@ export function looksMisread(text: string, used: UsedName[]): boolean {
 
 /** The likeliest ends of a cut word, likeliest first. More than the word list can say: "SALP…" is rarely a salpingotomy. */
 const LIKELY = ['salpingectomy', 'salpingo-oophorectomy', 'hysterectomy', 'hysteroscopy', 'cystoscopy', 'cystectomy', 'myomectomy', 'oophorectomy', 'laparoscopic', 'laparoscopy', 'laparotomy', 'lymphadenectomy', 'sacrocolpopexy', 'colporrhaphy', 'endometrial', 'endometriosis', 'excision', 'dilation', 'curettage', 'ablation', 'biopsy', 'trachelectomy', 'vulvectomy', 'conization', 'exploratory', 'debulking', 'bilateral', 'unilateral', 'uterosacral', 'suspension', 'polypectomy', 'removal', 'insertion', 'sentinel', 'adhesions', 'radical', 'robotic', 'surgical', 'septum', 'abdominal', 'mirena', 'vagina', 'vulva', 'cervix', 'perineum'];
-function endings(word: string, before: string, vocabulary: Set<string>): string[] {
+/** A capital I, a small l and a 1 are one stroke in Epic's font. */
+const fold = (s: string) => s.replace(/[l1]/g, 'i');
+/** What a site or an operation can be after "OF": enough to finish a word of two letters. */
+const SITES = ['cervix', 'vulva', 'vagina', 'uterus', 'ovary', 'perineum', 'polyp', 'adhesions', 'endometriosis'];
+function endings(seen: string, before: string, vocabulary: Set<string>): string[] {
+  const word = seen;
+  if (word.length === 2) {
+    if (/\bof( the)?\W*$/i.test(before)) { const at = SITES.filter((s) => s.startsWith(word)); return at.length === 1 ? at : []; }
+    if (word === 'hy' && /\b(total|supracervical|subtotal|vaginal|abdominal|radical|simple|laparoscopic)\W*$/i.test(before)) return ['hysterectomy'];
+    return word === 'po' && /,\s*$/.test(before) ? ['possible'] : [];
+  }
   // Both tubes or both adnexa is what usually follows, unless the line has said so already.
   if (word.length >= 3 && 'bilateral'.startsWith(word) && !/salping|ooph|\bbso?\b/i.test(before)) return ['bilateral salpingectomy', 'bilateral salpingo-oophorectomy', 'bilateral'];
-  const likely = LIKELY.filter((w) => w.startsWith(word) && w !== word);
+  const likely = LIKELY.filter((w) => fold(w).startsWith(fold(word)) && w !== word && !(/\b(total|assisted|robotic)\W*$/i.test(before) && /^lapar(oscopy|otomy)$/.test(w)));
   if (/\bovar(y|ian)\W*$/i.test(before)) likely.sort((a, b) => Number(b === 'cystectomy') - Number(a === 'cystectomy'));
   // "DIAGNOSTIC LAPAR…" ends in the noun.
   if (/\b(diagnostic|operative)\W*$/i.test(before)) likely.sort((a, b) => Number(/scopy$/.test(b)) - Number(/scopy$/.test(a)));
   if (/\b(port|catheter|chemo\w*)\b/i.test(before) && 'intraperitoneal'.startsWith(word)) return ['intraperitoneal'];
   if (/\b(removal|insertion)( of)?\W*$/i.test(before) && 'intrauterine'.startsWith(word)) return ['intrauterine device'];
   if (word.length < 4) return likely.slice(0, 3);
-  return [...new Set([...likely, ...[...vocabulary].filter((v) => v.startsWith(word) && !v.endsWith('ally') && !(v === 'abdomen' && !/\bof( the)?\W*$/i.test(before)))])].slice(0, 3);
+  return [...new Set([...likely, ...[...vocabulary].filter((v) => v.startsWith(word) && !v.endsWith('ally') && !/ional$/.test(v) && !(likely.length && (/^lapar(oscopy|otomy)$/.test(v) || likely.some((l) => l.startsWith(v)))) && !(v === 'abdomen' && !/\bof( the)?\W*$/i.test(before)))])].slice(0, 3);
 }
 
 const FOLLOWS: Record<string, string> = { midurethral: 'sling', lysis: 'of adhesions', sentinel: 'lymph node biopsy', uterosacral: 'ligament suspension', sacrospinous: 'ligament fixation', intrauterine: 'device', tubal: 'ligation' };
@@ -114,7 +124,7 @@ function repaired(text: string, cut: boolean, used: UsedName[]): string[] {
     const [, before, tail] = part.match(/^(.*[A-Za-z]-)?(.*)$/)!;
     const word = plain(tail);
     let ways = word.includes(' ') ? [] : meant(word, vocabulary);
-    if (cut && i === parts.length - 1 && word.length >= 3 && !word.includes(' ') && (!vocabulary.has(word) || LIKELY.some((w) => w !== word && w.startsWith(word)))) {
+    if (cut && i === parts.length - 1 && word.length >= 2 && !word.includes(' ') && (!vocabulary.has(word) || LIKELY.some((w) => w !== word && w.startsWith(word)))) {
       const said = parts.slice(0, i).join(' ') + (before ?? '');
       ways = endings(word, said, vocabulary);
       // Sliced through a letter, the last one can be read as another: "LAPAROSCOF".
@@ -158,10 +168,10 @@ function byWord(name: string, text: string, cut: boolean): number | null {
 
 /** Does this full name fit what is on the picture? 0 = exactly, 1+ = letters apart, null = no. */
 function fits(name: string, text: string, cut: boolean, least = 4): number | null {
-  const full = plain(name).replace(/ /g, '');
+  const full = fold(plain(name).replace(/ /g, ''));
   if (text.includes('[?]')) {
     // Each unread word can be anything; the rest must be there in order.
-    const parts = text.replace(CUT, '').split('[?]').map((p) => plain(p).replace(/ /g, ''));
+    const parts = text.replace(CUT, '').split('[?]').map((p) => fold(plain(p).replace(/ /g, '')));
     let at = 0;
     for (const [i, p] of parts.entries()) {
       const found = full.indexOf(p, at);
@@ -170,15 +180,15 @@ function fits(name: string, text: string, cut: boolean, least = 4): number | nul
     }
     return parts.join('').length >= least && (cut || !parts.at(-1) || full.endsWith(parts.at(-1)!)) ? 0 : byWord(name, text, cut);
   }
-  const seen = plain(text).replace(/ /g, '');
+  const seen = fold(plain(text).replace(/ /g, ''));
   const loose = byWord(name, text, cut);
-  if (seen.length < 3 || full === seen) return null;
+  if (seen.length < 3 || plain(name) === plain(text)) return null;
   if (cut) {
     if (full.startsWith(seen)) return 0;
     // No "…": the name was sliced, maybe through its last letter ("PC" is the start of "POSSIBLE").
     if (!CUT.test(text) && seen.length >= 8 && full.startsWith(seen.slice(0, -1))) return 1;
     // A letter off, but not in what is left of the cut word: "WITH D…" is no myomectomy.
-    const last = wordsIn(text.replace(CUT, '')).at(-1) ?? '';
+    const last = fold(wordsIn(text.replace(CUT, '')).at(-1) ?? '');
     const end = last.length <= 3 ? last : last.slice(-2);
     return seen.length >= 7 && [-1, 0, 1].some((n) => { const part = full.slice(0, seen.length + n); return part.endsWith(end) && editDistance(part, seen) === 1; }) ? 1 : null;
   }
