@@ -6,6 +6,7 @@
  * Mac. Layout is or-image.ts.
  */
 import { cellsMissing, gridOf, rowBreaks, within, type CellBox, type NameEnd, type Grid, type ImageWord, type PictureEnd } from './or-image';
+import { editDistance } from './master-schedule';
 
 /** Letters are read best at about this height. */
 const LETTER_HEIGHT = 28;
@@ -67,6 +68,23 @@ function wipeUprights(canvas: HTMLCanvasElement, box: { left: number; top: numbe
     for (let y = 0; y < box.height; y++) { const i = (y * box.width + x) * 4; px.data[i] = px.data[i + 1] = px.data[i + 2] = 255; }
   }
   if (wiped) ctx.putImageData(px, box.left, box.top);
+}
+
+/** The words of a cell by the ink alone: its lines, and in each line the stretches with a word's space between them. In the canvas's own pixels. */
+function tokensIn(canvas: HTMLCanvasElement, box: { left: number; top: number; width: number; height: number }, letter: number): { left: number; top: number; width: number; height: number }[][] {
+  if (box.width < 4 || box.height < 4) return [];
+  const { data } = canvas.getContext('2d')!.getImageData(box.left, box.top, box.width, box.height);
+  const dark = (x: number, y: number) => data[(y * box.width + x) * 4] < 150;
+  const runs = (n: number, any: (i: number) => boolean, gap: number) => {
+    const out: [number, number][] = [];
+    for (let i = 0; i < n; i++) { if (!any(i)) continue; const last = out.at(-1); if (last && i - last[1] <= gap) last[1] = i; else out.push([i, i]); }
+    return out;
+  };
+  const across = (y: number) => { for (let x = 0; x < box.width; x++) if (dark(x, y)) return true; return false; };
+  return runs(box.height, across, 1).filter(([a, b]) => b - a > letter * 0.6).map(([y0, y1]) => {
+    const down = (x: number) => { for (let y = y0; y <= y1; y++) if (dark(x, y)) return true; return false; };
+    return runs(box.width, down, letter * 0.25).map(([x0, x1]) => ({ left: box.left + x0, top: box.top + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }));
+  });
 }
 
 /** The columns of the list below `top`: stretches of ink with a clear gap between them. In the canvas's own pixels. */
@@ -179,9 +197,9 @@ function slicedPrint(canvas: HTMLCanvasElement, scale: number, tall: number): Ce
  * Two columns are parted where there is no print, near where the heading of the
  * second one begins: a time ends under its heading and begins well left of it.
  */
-function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, rows, height }: Grid, letter: number): { cells: CellBox[]; atEdge: CellBox[]; nameEnds: NameEnd[] } {
+function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, rows, height }: Grid, letter: number): { cells: (CellBox & { column: string })[]; atEdge: CellBox[]; nameEnds: NameEnd[] } {
   const ctx = canvas.getContext('2d')!;
-  const out: CellBox[] = [];
+  const out: (CellBox & { column: string })[] = [];
   const atEdge: CellBox[] = [];
   const wholeNumbers = new Map<CellBox, number>();
   const names: { box: CellBox; space: number }[] = [];
@@ -217,7 +235,7 @@ function cellsWithPrint(canvas: HTMLCanvasElement, scale: number, { columns, row
       let count = 0;
       for (let x = x0; x < x1; x++) count += ink[x];
       if (count <= tall) continue;
-      out.push({ x0: x0 / scale, x1: x1 / scale, y0: y0 / scale, y1: y1 / scale });
+      out.push({ x0: x0 / scale, x1: x1 / scale, y0: y0 / scale, y1: y1 / scale, column: c.column });
       // Judged from the ink: a digit sliced in half is often not read at all, and then the words end well before the edge.
       const next = columns[i + 1]?.x0;
       if (next === undefined || !letter) continue;
@@ -297,7 +315,18 @@ function rowsByTime(canvas: HTMLCanvasElement, scale: number, words: ImageWord[]
     spaces.push(runs[0][1]);
     out.push((top + runs[0][0] + runs[0][1] / 2) / scale);
   }
-  return spaces.length && Math.min(...spaces) >= tall * 0.35 ? out : [];
+  const least = Math.min(...spaces);
+  if (!spaces.length || least < tall * 0.35) return [];
+  // Scrolled under the heading, the rest of a case can stand above the first time: a space as wide as between two rows parts it from the next.
+  const heading = (y: number) => { let n = 0; for (let x = 0; x < width; x++) if (data[(y * width + x) * 4] < 200) n++; return n > width * 0.6; };
+  let print = 0;
+  for (let y = 0, blank = 0; y < times[0][0]; y++) {
+    if (!any[y]) { blank++; continue; }
+    if (print > tall * 0.2 && blank >= least * 0.85) { out.unshift((top + y - blank / 2) / scale); break; }
+    blank = 0;
+    if (!heading(y)) print++;
+  }
+  return out;
 }
 
 export interface Reading { first: ImageWord[]; second: ImageWord[]; /** Where the picture has a line between two rows. */ breaks: number[]; /** Print that `first` has no word for. */ missed: CellBox[]; /** Where the picture ends, and the print that its edges slice. */ end: PictureEnd }
@@ -427,6 +456,24 @@ async function readNow(image: ImageBitmap): Promise<Reading> {
           const inset = letter / scale * 0.15;
           const sure = (ws: ImageWord[]) => Math.max(-1, ...ws.filter((w) => /[A-Za-z0-9]/.test(w.text)).map((w) => w.confidence));
           if (sure(found) < 60) { const again = await recognize(boxOf({ x0: c.x0 + inset, x1: c.x1 - inset, y0: c.y0 + inset, y1: c.y1 - inset })); if (sure(again) > sure(found)) found = again; }
+          // "LDS OR 5" comes back as "LDSORS5": short words that make no sentence run into each other, so one word at a time.
+          if ((c.column === 'status' || c.column === 'room' || c.column === 'surgeon') && found.some((w) => /[A-Za-z0-9]/.test(w.text) && w.confidence < 75)) {
+            for (const tokens of tokensIn(canvas, boxOf(c), letter)) {
+              const at = (w: ImageWord) => (w.y0 + w.y1) / 2 * scale > tokens[0].top - letter * 0.3 && (w.y0 + w.y1) / 2 * scale < tokens[0].top + tokens[0].height + letter * 0.3;
+              const had = found.filter(at);
+              if (tokens.length > 6 || !had.length || Math.min(...had.map((w) => w.confidence)) >= 75) continue;
+              await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_WORD });
+              const apart: ImageWord[] = [];
+              for (const t of tokens) {
+                const got = (await recognize(t))[0];
+                if (got) apart.push({ ...got, x0: t.left / scale, x1: (t.left + t.width) / scale, y0: t.top / scale, y1: (t.top + t.height) / scale });
+              }
+              await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
+              // Only when it took nothing away but a letter read into the join ("LDSORS5"): alone, a thin "I" can be lost.
+              const [was, now] = [had, apart].map((ws) => ws.map((w) => w.text).join('').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/[IL|]/g, '1').replace(/O/g, '0'));
+              if (apart.length === tokens.length && was[0] === now[0] && was.at(-1) === now.at(-1) && editDistance(was, now) <= 1 && Math.min(...apart.map((w) => w.confidence)) > Math.min(...had.map((w) => w.confidence))) found = [...found.filter((w) => !had.includes(w)), ...apart];
+            }
+          }
           words.push(...found);
         }
       }

@@ -105,7 +105,7 @@ export function endsMidWord(text: string): boolean {
   const t = text.trim();
   if (/,\s*[A-Z]$/.test(t)) return true;
   const word = t.match(/(?:^|[\s,-])([A-Za-z]{4,})$/)?.[1].toLowerCase();
-  if (!word || VOCABULARY.has(word) || VOCABULARY.has(word.replace(/s$/, '')) || /^(with|right|left|both|side|deep|tube|tubes|laparoscopy)$/.test(word)) return false;
+  if (!word || VOCABULARY.has(word) || VOCABULARY.has(word.replace(/s$/, '')) || /^(with|right|left|both|side|deep|cysto|tube|tubes|laparoscopy)$/.test(word)) return false;
   // Sliced through a letter, the last one can be read as another.
   return [...VOCABULARY].some((v) => v.length > word.length && (v.startsWith(word) || v.startsWith(word.slice(0, -1))));
 }
@@ -296,7 +296,7 @@ export function suggestNames(text: string, surgeon: string, used: UsedName[], cu
   if (!text.includes('[?]')) repaired(text, cut, used).forEach((name, i) => offer(name, cut ? 'word completed, the rest is not shown' : 'close match, check the picture', cut ? 3 : 1.5, -i, cut && !CUT.test(text) ? 1 : 0));
   // Half a name ("…, UTEROSACRAL") beside the whole one, or a site that is no operation ("HYSTERECTOMY, UTERUS"), helps nobody.
   const names = [...out.keys()];
-  for (const [key, o] of out) if (o.rank === 3 && (names.some((n) => n.startsWith(`${key} `)) || /hysterectomy,\s*uter(us|ine)$/i.test(o.name))) out.delete(key);
+  for (const [key, o] of out) if (o.rank === 3 && (names.some((n) => n.startsWith(`${key} `)) || /hysterectomy,\s*uter(us|ine)$/i.test(o.name) || (out.size > 1 && /\b(exploratory|lymphatic)$/i.test(o.name) && !/laparo\w+,\s*exploratory$/i.test(o.name)))) out.delete(key);
   const sorted = [...out.values()].sort((a, b) => a.apart - b.apart || a.rank - b.rank || b.count - a.count || a.name.length - b.name.length);
   // "LAPAROSCOP…" can be LAPAROSCOPY or LAPAROSCOPIC: one kind of common name doesn't take every place.
   const kinds = new Map<string, number>();

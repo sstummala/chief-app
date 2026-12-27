@@ -51,6 +51,9 @@ export interface CaseDraft extends Record<CaseField, string> {
   /** Top of the last line of the name, and how far apart its lines are. */
   lastLine?: number;
   linePitch?: number;
+  /** Middle of the name, and of the first line of the status: in a list with centered cells they say where the row begins and ends. */
+  nameMiddle?: number;
+  statusTop?: number;
   /** Top and bottom of what these fields were read from. */
   lines?: Partial<Record<CaseField, { y0: number; y1: number }>>;
   /** The edge is the only reason to check it. */
@@ -476,6 +479,8 @@ function knownSurgeon(name: string, known: string[]): { value: string; exact: bo
   if (exact) return { value: exact, exact: true };
   const stem = low.replace(/(\.{2,}|…)$/, '');
   const near = known.filter((k) => (stem !== low && stem.length >= 3 && k.toLowerCase().startsWith(stem)) || (low.length >= 4 && k.length >= 5 && editDistance(low, k.toLowerCase()) === 1));
+  // "Wau" is most likely Wu, when nobody else in her plans has so short a name; hers to say.
+  if (!near.length && low.length <= 3) near.push(...known.filter((k) => k.length <= 3 && editDistance(low, k.toLowerCase()) === 1));
   return near.length === 1 ? { value: near[0], exact: false } : null;
 }
 
@@ -500,6 +505,8 @@ function procedureText(words: ImageWord[], second: ImageWord[], patient = ''): {
     return w.text;
   }).join(' ').replace(/([A-Za-z]-) (?=[A-Za-z])/g, '$1').split(' ').reduce<string[]>(mended, []).join(' '), patient);
   if (scrubbed.odd) state = 'check';
+  // A speck before the first letter is read as a quote or a dash.
+  scrubbed.value = scrubbed.value.replace(/^['’‘`"“”.,;:|~_*-]+\s*(?=[A-Za-z])/, '');
   return { value: scrubbed.value, state: scrubbed.value ? state : 'unread' };
 }
 
@@ -632,6 +639,11 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       c.procedureWraps = words.some((w) => w.y0 > words[0].y1);
       const tops = toLines(words, height).map((l) => l.y0);
       if (tops.length) c.lastLine = tops.at(-1);
+      const middle = (l: Line) => (l.y0 + l.y1) / 2;
+      const nameLines = toLines(words, height).filter((l) => letters(textOf(l.words)));
+      if (nameLines.length) c.nameMiddle = (middle(nameLines[0]) + middle(nameLines.at(-1)!)) / 2;
+      const statusLines = toLines(cell('status'), height);
+      if (statusLines.length > 1) c.statusTop = middle(statusLines[0]);
       if (tops.length > 1) c.linePitch = Math.min(...tops.slice(1).map((y, i) => y - tops[i]));
       // A word alone on its line that runs up to the next column was too long for this one: its end can be cut off without a "…".
       const next = columns[columns.findIndex((h) => h.column === 'procedure') + 1]?.x0;
@@ -641,6 +653,8 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
       c.spaceLeft = words.length ? (end?.nameEnds ?? []).find((b) => (b.y0 + b.y1) / 2 > bandTop && (b.y0 + b.y1) / 2 < bandEnd)?.left : undefined;
       // Told from the print where it could be: half a letter there is often not read at all. More space than between two words, and nothing was sliced off.
       if (next && !c.procedureWraps && (c.spaceLeft !== undefined ? c.spaceLeft <= 0.9 : ends > next - height * 2)) c.maybeCut = true;
+      // "WITH POLYPECTOMY" is the rest of a name whose first line doesn't show.
+      if (c.procedure && /^(?:WITH|AND|OF)\b/i.test(c.procedure)) c.state.procedure = 'check';
       // "CONIZATION," or "… WITH": more was meant to follow.
       c.cut = CUT.test(c.procedure) || /(,|\b(?:WITH|AND|OF))$/i.test(textOf(words).trim());
       if (c.cut || !PROCEDURE_HINT.test(c.procedure)) {
@@ -820,6 +834,7 @@ export function readCases(first: ImageWord[], second: ImageWord[], known: string
     atPictureEnd(out, more ? { ...end, sliced: end.sliced.filter((b) => b.y1 < end.bottom - 1) } : end, head.headings, breaks, height, underHeading);
     if (more) out.push(more);
   }
+  if (head) offCenter(out, height, underHeading);
   if (head && underHeading) underTheHeading(out, breaks, all[head.last].y1, height);
   checkSurgeons(out, written, known);
   // "1:45" among "9:40 AM" and "12:30 PM" lost its half of the day, and so did "1:45" anywhere: nobody starts a case then.
@@ -868,6 +883,29 @@ function atPictureEnd(cases: CaseDraft[], { bottom, sliced }: PictureEnd, headin
     Object.assign(last, { endsPicture: true, maybeCut: !last.cut, edgeOnly: false });
     last.state.procedure = 'check';
   }
+}
+
+/**
+ * Where Epic centers each cell in its row, the middle of the name is level with
+ * the time. One that is higher or lower has a line that doesn't show: past the
+ * end of the picture, under the heading, or not read.
+ */
+function offCenter(cases: CaseDraft[], height: number, underHeading: boolean) {
+  const time = (c: CaseDraft) => (c.lines?.time ? (c.lines.time.y0 + c.lines.time.y1) / 2 : undefined);
+  const lower = cases.map((c) => (time(c) !== undefined && c.nameMiddle !== undefined ? c.nameMiddle - time(c)! : undefined));
+  // Centered: the time is level with the middle of the two lines of the status, or of the names on more than one line.
+  const under = cases.flatMap((c) => (time(c) !== undefined && c.statusTop !== undefined ? [time(c)! - c.statusTop] : []));
+  const wrapped = lower.filter((n, i): n is number => n !== undefined && !!cases[i].procedureWraps && i > 0 && i < cases.length - 1);
+  if (under.length ? median(under) < height * 0.4 : wrapped.length < 2 || Math.abs(median(wrapped)) > height * 0.25) return;
+  const level = lower.filter((n): n is number => n !== undefined && Math.abs(n) < height * 0.4).length;
+  if (level < 2 || level * 2 < lower.length) return;
+  cases.forEach((c, i) => {
+    const n = lower[i];
+    if (n === undefined || Math.abs(n) < height * 0.4 || !c.procedure) return;
+    c.state.procedure = 'check';
+    if (n < 0 && i === cases.length - 1 && !c.cut) Object.assign(c, { endsPicture: true, maybeCut: true, edgeOnly: false });
+    if (n > 0 && i === 0 && underHeading) c.startsHidden = true;
+  });
 }
 
 /**
@@ -921,6 +959,8 @@ function underTheHeading(cases: CaseDraft[], breaks: number[], headingEnd: numbe
   first.startsHidden = true;
   if (first.procedure && first.state.procedure === 'ok') first.state.procedure = 'check';
   if (first.initials) first.state.initials = 'check';
+  // With its first line gone, what stands under the attending is the department.
+  if (first.surgeon && !first.time) { first.surgeon = ''; first.state.surgeon = 'unread'; }
 }
 
 /**
@@ -987,6 +1027,8 @@ export function oddRooms(cases: CaseDraft[], places: string[] = []): CaseDraft[]
     const p = place(c);
     if (!p || places.includes(p)) return c;
     const near = [...places, ...cases.map(place)].some((q) => longerPlace(p, q)) || places.some((q) => differ(p, q).length === 1)
+      // "MC" where the others say "IMC": a thin first letter was lost.
+      || [...places, ...cases.map(place)].some((q) => q.length === p.length + 1 && editDistance(p, q) === 1 && (places.includes(q) || count(q) >= count(p)))
       || cases.some((x) => { const off = differ(p, place(x)); return off.length === 1 && (count(place(x)) >= count(p) || LOOKALIKE.includes(off[0])); });
     return near ? { ...c, state: { ...c.state, room: 'check' } } : c;
   });

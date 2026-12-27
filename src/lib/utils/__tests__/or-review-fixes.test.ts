@@ -380,3 +380,9 @@ for (const note of ['+ Uro co-surgeon', 'Co-surgeon Dr. Wells', 'GU cosurgeon'])
   assert.deepEqual([c.procedure, c.surgeon, !!c.unsure], ['CERVICAL CERCLAGE, MCDONALD', 'Quill', true], note);
 }
 for (const [text, name] of [['ROBOTIC SACROCOLPOPEXY, SUPRA…', 'ROBOTIC SACROCOLPOPEXY, SUPRACERVICAL HYSTERECTOMY'], ['LYMPHADENECTOMY, PELVIC ANL', 'LYMPHADENECTOMY, PELVIC AND PARA-AORTIC'], ['VAGINAL HYSTERECTOMY, UTER', 'VAGINAL HYSTERECTOMY, UTEROSACRAL LIGAMENT SUSPENSION'], ['DIAGNOSTIC LAPAROSCOPY, POSS…', 'DIAGNOSTIC LAPAROSCOPY, POSSIBLE LAPAROTOMY']]) assert.equal(suggestNames(text, '', [], true)[0]?.name, name);
+
+// ── Nineteenth review ──
+for (const [text, name] of [['INSERTION, TAN…', 'INSERTION, TANDEM AND OVOID'], ['VULVECTOMY, P…', 'VULVECTOMY, PARTIAL'], ['LASER ABLATIO…', 'LASER ABLATION, VULVA'], ['WOUND EXPLO…', 'WOUND EXPLORATION']]) assert.ok(suggestNames(text, '', [], true).some((n) => n.name === name), text);
+assert.ok(!suggestNames('WOUND EXPLO…', '', [], true).some((n) => /EXPLORATORY$/.test(n.name)));
+const cysto = { ...emptyDayPlan(), or: [one('KFK OR 1', ['7:30 AM TVH, BS, USLS, CYSTO'], 'Quill OR')] };
+assert.ok(!checkDay(cysto, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [], {}).some((c) => /cut off/.test(c.text)));

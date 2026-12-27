@@ -382,3 +382,38 @@ for (const [seen, name] of [['lud removal, hysteroscopic', 'Iud removal, hystero
   assert.deepEqual([with_(0.1).maybeCut, with_(0.1).state.procedure], [true, 'check'], 'half a letter after it that no reader saw');
   assert.deepEqual([with_(1.2).maybeCut, with_(1.2).state.procedure], [undefined, 'ok']);
 }
+
+// ── Nineteenth review ── Where cells are centered, a name higher or lower than the time has a line that doesn't show.
+{
+  // The time and the number in the middle, status and patient on two lines, the name on the lines given.
+  const centered = (y: number, time: string, mrn: string, names: [number, string][]) => [
+    ...put(X.time, y, time), ...put(X.room, y - 9, 'Scheduled'), ...put(X.room, y + 9, 'KFK OR 01'), ...put(X.patient, y - 9, 'Doe, Jane'), ...put(X.patient, y + 9, '40 y.o. / F'), ...put(X.mrn, y, mrn),
+    ...names.flatMap(([dy, text]) => put(X.procedure, y + dy, text)), ...put(X.surgeon, y - 9, 'Quill, Anna, MD'), ...put(X.surgeon, y + 9, 'KFK MAIN OR')];
+  const one: [number, string][] = [[0, 'HYSTEROSCOPY, DIAGNOSTIC']];
+  const two: [number, string][] = [[-9, 'HYSTEROSCOPY, DIAGNOSTIC'], [9, 'POLYPECTOMY']];
+  const got = (first: typeof one, last: typeof one) => {
+    const p = [...put(X.room, 0, 'Status'), ...heading.slice(1), ...centered(40, '730', '01234567', first), ...centered(100, '900', '01234568', two), ...centered(160, '1030', '01234569', one), ...centered(220, '1200', '01234560', last)];
+    return readCases(p, p, [], [], [15, 70, 130, 190], [], { bottom: 300, sliced: [] });
+  };
+  const whole = got(one, two);
+  assert.deepEqual(whole.map((c) => [c.state.procedure, !!c.startsHidden, !!c.endsPicture]), whole.map(() => ['ok', false, false]));
+  // Its second line is past the end of the picture; its first is under the heading.
+  const cut = got([[9, 'DILATION AND CURETTAGE']], [[-9, 'HYSTEROSCOPY, DIAGNOSTIC']]);
+  assert.deepEqual([cut[0].startsHidden, cut[0].state.procedure], [true, 'check']);
+  assert.deepEqual([cut[3].endsPicture, cut[3].maybeCut, cut[3].state.procedure], [true, true, 'check']);
+  assert.deepEqual([cut[1].state.procedure, cut[2].state.procedure], ['ok', 'ok']);
+}
+{
+  const first = (over: Partial<typeof doe>, known: string[] = []) => { const p = [...heading, ...row(30, { ...doe, ...over })]; return readCases(p, p, known)[0]; };
+  // What is left of a name whose first line doesn't show, and a speck before the first letter.
+  assert.equal(first({ procedure: 'WITH POLYPECTOMY' }).state.procedure, 'check');
+  assert.equal(first({ procedure: "'ROBOTIC MYOMECTOMY" }).procedure, 'ROBOTIC MYOMECTOMY');
+  // A two-letter surname with a letter too many: the one in her plans, to check.
+  const wu = first({ surgeon: 'Wau, Kevin, MD' }, ['Wu', 'Quill']);
+  assert.deepEqual([wu.surgeon, wu.state.surgeon], ['Wu', 'check']);
+}
+{
+  const rooms = (names: string[], places: string[] = []) => { const p = [...heading, ...names.flatMap((r, i) => row(30 + i * 44, { ...doe, mrn: `0123456${i}`, room: r }))]; return readCases(p, p, [], places).map((c) => c.state.room); };
+  assert.deepEqual(rooms(['MC OR 12', 'IMC OR 12', 'IMC OR 5']), ['check', 'ok', 'ok'], 'the thin first letter was lost');
+  assert.deepEqual(rooms(['MC OR 12', 'MC OR 5'], ['IMC']), ['check', 'check']);
+}
