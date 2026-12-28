@@ -16,7 +16,7 @@ import {
 } from './schedule-builder';
 import { callFriday } from './call-calendar';
 import { conferencesOn, loadConferences } from './conferences';
-import { dayRoster, holidayCall, isExact, rotationMatches, sameName, teamOn, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
+import { dayRoster, holidayCall, isExact, rotationMatches, sameName, weekendCallFor, type MasterSchedule, type TeamOnDate } from './master-schedule';
 import {
   checkDay, DIDACTICS_LINE, formatNightEmail, freePagers, hasTypedText, isEmptyPlan, keepTyped, planFor, serviceDay, servicesOf, suggestDay, suggestOvernight, unavailableReason, whatChanged,
   restPostCall, spreadResidents, sundayCallIds, tallyRecent, weekdayName, weekdayOf, weekSentPlan,
@@ -24,6 +24,7 @@ import {
 import { addCases, type PastedCase } from './or-paste';
 import { loadServiceDefaults, prefillDay, prefillHeader } from './nightly-prefill';
 import { liveTeam, membersOn, teamFor, type RotationTeam } from './rotation-team';
+import { coverFor, loadCovers, onStint, teamWithCover, type Covers } from './team-list';
 import { plannerPeople, type ChiefService } from './team-sync';
 
 const mmdd = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
@@ -37,6 +38,10 @@ export interface NightTeam {
   rotTeam: RotationTeam | undefined;
   /** Everyone on the team that day, as roster ids. */
   memberIds: string[];
+  /** Those who are there without her adding them: the schedule's residents, whoever covers, students on their dates. */
+  scheduleIds: string[];
+  /** Away that day → who she picked to cover. */
+  cover: Record<string, string>;
   /** Who the planner offers. */
   people: ScheduleResident[];
   /** This week's residents as roster ids. */
@@ -47,23 +52,32 @@ export interface NightTeam {
 
 export function nightTeam(
   service: ChiefService, dateIso: string, roster: ScheduleResident[], master: MasterSchedule | null,
-  rotationTeams: RotationTeam[], savedPlanJson: string, showEveryone = false,
+  rotationTeams: RotationTeam[], savedPlanJson: string, showEveryone = false, covers: Covers = loadCovers(),
 ): NightTeam {
-  const team = master ? teamOn(master, dateIso, service.masterRotations) : null;
+  const team = master ? teamWithCover(master, dateIso, service.masterRotations, covers) : null;
   const saved = teamFor(rotationTeams, service.name, dateIso);
   // Off the schedule there are no residents to read, so an older team keeps its own.
   const rotTeam = saved && team ? liveTeam(saved, roster, master) : saved;
   const isResident = (r: ScheduleResident) => !r.role || r.role === 'resident';
-  const memberIds = membersOn(rotTeam, team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : []);
+  const scheduleIds = roster
+    .filter((r) => (isResident(r) && !!team?.team.some((t) => sameName(t.name, r.name))) || onStint(r, service.name, dateIso))
+    .map((r) => r.id);
+  const memberIds = membersOn(rotTeam, scheduleIds);
+  // A student with dates is offered on those days only; one without, as before.
+  const here = roster.filter((r) => r.role !== 'student' || !r.stints || memberIds.includes(r.id));
+  const cover = Object.fromEntries((team?.onVacation ?? []).flatMap((n) => { const c = coverFor(master, n, dateIso, covers); return c ? [[n, c]] : []; }));
   return {
+    scheduleIds,
+    cover,
     team,
     rotTeam,
     memberIds,
     people: rotTeam && !showEveryone
       ? roster.filter((r) => memberIds.includes(r.id) || savedPlanJson.includes(r.id))
-      : plannerPeople(roster, showEveryone ? null : team?.team ?? null, savedPlanJson),
+      : showEveryone ? roster
+      : [...new Set([...plannerPeople(here, team?.team ?? null, savedPlanJson), ...roster.filter((r) => savedPlanJson.includes(r.id))])],
     teamIds: roster.filter((r) => memberIds.includes(r.id) && isResident(r)).map((r) => r.id),
-    allowedIds: rotTeam ? new Set(memberIds) : team ? new Set(plannerPeople(roster, team.team, '').map((r) => r.id)) : undefined,
+    allowedIds: rotTeam ? new Set(memberIds) : team ? new Set(plannerPeople(here, team.team, '').map((r) => r.id)) : undefined,
   };
 }
 
@@ -197,12 +211,12 @@ export function draftNight(
   const week = loadWeekSchedule(name, mondayOf(dateIso));
   const saved = whatIf?.plan ?? loadDayPlan(week, dateIso);
   const planned = !isEmptyPlan(saved);
-  const { team, rotTeam, people, teamIds, allowedIds } = nightTeam(service, dateIso, roster, master, rotationTeams, JSON.stringify(saved));
+  const { team, rotTeam, people, cover, teamIds, allowedIds } = nightTeam(service, dateIso, roster, master, rotationTeams, JSON.stringify(saved));
   const services = servicesOf(config);
   const weekday = weekdayOf(dateIso);
 
   const lastWeek = loadWeekSchedule(name, shiftWeek(week.weekMonday, -1)).header ?? null;
-  const { header } = prefillHeader(week.header ?? {}, lastWeek, team?.onVacation ?? [], (master && weekendCallFor(master, dateIso)?.lines.join('\n')) ?? '');
+  const { header } = prefillHeader(week.header ?? {}, lastWeek, team?.onVacation ?? [], (master && weekendCallFor(master, dateIso)?.lines.join('\n')) ?? '', cover);
   const postCall = postCallOn(name, dateIso, sundayPostCall(master, dateIso, roster));
 
   let plan = saved;

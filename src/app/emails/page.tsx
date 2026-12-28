@@ -14,9 +14,13 @@ import { loadMyName } from '@/lib/utils/conference-prep';
 import { loadConferences, type ConferenceEvent } from '@/lib/utils/conferences';
 import { chiefServices } from '@/lib/utils/team-sync';
 import {
-  blocksFor, loadEmailSettings, mondayOfIso, myServices, rotationMates, saveEmailSettings, startOfRotationEmail, weeklyEmail,
+  blocksFor, loadEmailSettings, mondayOfIso, myServices, saveEmailSettings, startOfRotationEmail, weeklyEmail,
   type ChiefEmailSettings,
 } from '@/lib/utils/chief-emails';
+import { loadTeamData, mailNames, NO_TEAM_DATA, teamRows, type TeamData } from '@/lib/utils/team-list';
+import { TeamListCard } from '@/components/chief/TeamListCard';
+import { StudentFile } from '@/components/chief/StudentFile';
+import { refreshCalendar } from '@/lib/utils/call-calendar';
 
 type Tab = 'weekly' | 'rotation';
 
@@ -58,6 +62,7 @@ export default function EmailsPage() {
   const [conferences, setConferences] = useState<ConferenceEvent[]>([]);
   const [settings, setSettings] = useState<ChiefEmailSettings | null>(null);
   const [savedNames, setSavedNames] = useState<string[]>([]);
+  const [data, setData] = useState<TeamData>(NO_TEAM_DATA);
   const [weekDay, setWeekDay] = useState('');
   const [serviceName, setServiceName] = useState('');
   const [blockStart, setBlockStart] = useState('');
@@ -68,7 +73,22 @@ export default function EmailsPage() {
     setSettings(loadEmailSettings());
     setSavedNames(Object.keys(loadAllConfigs()));
     setWeekDay(shiftDays(mondayOfIso(localToday()), 7)); // the weekly email goes out for next week
+    setData(loadTeamData());
     setMounted(true);
+    // Who is away, as the Coverage calendar says now.
+    refreshCalendar().then((s) => { if (s.linked || s.copyFrom) setMaster(loadMasterSchedule()); });
+    // Coming back after a change on another page or tab.
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      setMaster(loadMasterSchedule());
+      setData(loadTeamData());
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
   }, []);
 
   const services = useMemo(() => chiefServices(savedNames).filter((s) => s.masterRotations.length), [savedNames]);
@@ -91,8 +111,14 @@ export default function EmailsPage() {
   const notMe = (names: string[]) => names.filter((n) => !sameName(n, myName));
   // The same email as This week: her service that week, or all of them on a week she is on none.
   const mine = myServices(master, services, myName, mondayOfIso(weekDay));
-  const weekly = weeklyEmail(weekDay, master, mine.length ? mine : services, conferences, settings);
-  const welcome = block && service ? startOfRotationEmail(block, service, master, conferences, settings, myName) : null;
+  const weekly = weeklyEmail(weekDay, master, mine.length ? mine : services, conferences, settings, data);
+  const welcome = block && service ? startOfRotationEmail(block, service, master, conferences, settings, myName, data) : null;
+  const monday = mondayOfIso(weekDay);
+  // The lists in the email on the right, to fill in.
+  const lists = (tab === 'weekly' ? mine.map((s) => ({ service: s, from: monday, to: shiftDays(monday, 6) }))
+    : block && service ? [{ service, from: block.start, to: block.end }] : [])
+    .map((l) => ({ ...l, rows: teamRows(l.service, l.from, l.to, master, data) }));
+  const known = !!master?.people.some((p) => sameName(p.name, myName));
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -206,6 +232,10 @@ export default function EmailsPage() {
               )}
             </>
           )}
+          {master && lists.length <= 1 && lists.map((l) => (
+            <TeamListCard key={l.service.name} service={l.service} rows={l.rows} master={master} data={data} onData={(p) => setData((cur) => ({ ...cur, ...p }))} />
+          ))}
+          <StudentFile services={services} master={master} onSaved={() => setData(loadTeamData())} />
           <label className="block space-y-1 text-sm">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Sign-off</span>
             <Textarea value={settings.signOff} onChange={(e) => update({ signOff: e.target.value })} rows={2} />
@@ -213,9 +243,9 @@ export default function EmailsPage() {
         </div>
 
         <div>
-          {tab === 'weekly' && <EmailPreview subject={weekly.subject} body={weekly.body} to={notMe(mine.flatMap((s) => (master?.people.some((p) => sameName(p.name, myName)) ? rotationMates(master, s, mondayOfIso(weekDay)) : [])))} />}
+          {tab === 'weekly' && <EmailPreview subject={weekly.subject} body={weekly.body} to={notMe(known ? lists.flatMap((l) => mailNames(l.rows)) : [])} />}
           {tab === 'rotation' && (welcome
-            ? <EmailPreview subject={welcome.subject} body={welcome.body} to={notMe(block?.team.map((p) => p.name) ?? [])} />
+            ? <EmailPreview subject={welcome.subject} body={welcome.body} to={notMe(lists.flatMap((l) => mailNames(l.rows)))} />
             : <p className="text-sm text-muted-foreground">Load the master schedule to see each block&apos;s team.</p>)}
         </div>
       </div>

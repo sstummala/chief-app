@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import type { MasterSchedule } from '@/lib/utils/master-schedule';
 import { loadOrPhi, withPhi } from '@/lib/utils/or-paste';
-import { approveRequest, previewRequest, requestDays, requestPayload, requestProblem, type DayPreview, type RequestPreview } from '@/lib/utils/plan-request';
+import { approveRequest, previewRequest, requestDays, requestPayload, requestProblem, studentMask, type DayPreview, type RequestPreview } from '@/lib/utils/plan-request';
 import type { Reply } from '@/lib/utils/request-schema';
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import type { ChiefService } from '@/lib/utils/team-sync';
@@ -48,11 +48,13 @@ export function RequestBox({ service, today, master, onSaved }: {
     try {
       const teams = loadRotationTeams();
       const days = requestDays(service, today, master, teams);
+      const mask = studentMask(days);
       const res = await fetch('/api/request', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text.trim(), payload: requestPayload(service, today, days) }),
+        body: JSON.stringify({ text: mask.hide(text.trim()), payload: requestPayload(service, today, days) }),
       });
-      const reply = await res.json() as Partial<Reply> & { error?: string };
+      // Student names go back in here, on this Mac.
+      const reply = JSON.parse(JSON.stringify(await res.json()), (_, v) => (typeof v === 'string' ? mask.show(v) : v)) as Partial<Reply> & { error?: string };
       if (!res.ok || !reply.changes) { setMessage(reply.error ?? 'That did not work. Try again.'); return; }
       if (!reply.changes.length) { setMessage(reply.reply || 'Nothing to change.'); return; }
       const result = previewRequest(service, days, reply.changes, master, teams);
@@ -93,7 +95,7 @@ export function RequestBox({ service, today, master, onSaved }: {
         </Button>
       </form>
       <p className="text-[12.5px] text-muted-foreground">
-        {service.name}, next ten workdays. Uses Claude: names and assignments are sent, OR cases are not. Never type a patient&apos;s name.
+        {service.name}, next ten workdays. Uses Claude: residents&apos; names and assignments are sent; students&apos; names and OR cases are not. Never type a patient&apos;s name.
       </p>
 
       {message && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-[14px]">{message}</p>}

@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import type { TeamRow } from '@/lib/utils/team-list';
 import { cn } from '@/lib/utils';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
@@ -106,7 +107,7 @@ const lineInput = 'h-7 border-0 bg-transparent px-1 text-sm shadow-none focus-vi
  */
 export function NightlyPlanner({
   rotationName, config, dateIso, onDateChange, week, onWeekChange, residents, unavailability, onMarkOut, onClearOut,
-  teamIds, allowedIds, onVacation, weekendCallText, standing, tonight, upBefore, startWhole = false, onAddDays,
+  teamIds, allowedIds, onVacation, cover, weekList, weekendCallText, standing, tonight, upBefore, startWhole = false, onAddDays,
 }: {
   rotationName: string;
   config: RotationScheduleConfig;
@@ -124,6 +125,10 @@ export function NightlyPlanner({
   allowedIds?: Set<string>;
   /** On this rotation but on vacation this week (master schedule). */
   onVacation: string[];
+  /** Away → who she picked to cover. */
+  cover: Record<string, string>;
+  /** The week's full team list, people away included, for the whole-week email. */
+  weekList: TeamRow[];
   /** This weekend's call lines from the master schedule. */
   weekendCallText: string;
   /** The rotation team's repeating week (weekday → item). */
@@ -191,7 +196,7 @@ export function NightlyPlanner({
     : [];
   const plannedDays = days.filter((d) => !isEmptyPlan(loadDayPlan(week, d.dateIso))).length;
   const email = whole
-    ? withPhiWeek(formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader, unavailability), days.map((d) => d.dateIso), phi)
+    ? withPhiWeek(formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader, unavailability, weekList), days.map((d) => d.dateIso), phi)
     : withPhi(withWeekChanges(formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability), rotationName, config, dateIso, residents, emailHeader, unavailability), dateIso, phi);
   const pastedText = useMemo(() => readOrPaste(orPaste ?? ''), [orPaste]);
   const [pastedCases, fixCase] = usePickedNames(pastedText.cases);
@@ -259,7 +264,7 @@ export function NightlyPlanner({
     const now = loadWeekSchedule(rotationName, week.weekMonday);
     let w = now;
     const last = loadWeekSchedule(rotationName, shiftWeek(week.weekMonday, -1)).header ?? null;
-    const h = prefillHeader(w.header ?? {}, last, onVacation, weekendCallText);
+    const h = prefillHeader(w.header ?? {}, last, onVacation, weekendCallText, cover);
     if (h.changed) w = { ...w, header: h.header };
 
     let note: string | null = null;
@@ -298,7 +303,7 @@ export function NightlyPlanner({
     onWeekChange(w);
     if (note) setFilledNote({ key: dayKey, text: note });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dayKey, week, lastPlanned, teamIds, onVacation.join('|'), weekendCallText]);
+  }, [dayKey, week, lastPlanned, teamIds, onVacation.join('|'), JSON.stringify(cover), weekendCallText]);
 
   function undoFill() {
     dismissed.current.add(dayKey);

@@ -19,9 +19,10 @@ import { sameName } from './master-schedule';
 import { callLine, scheduleConflicts } from './schedule-checks';
 import { involves, myTasksFor, workdayOnOrBefore, type PrepDone, type PrepTemplates } from './conference-prep';
 import { forMyTeam, remindersFor, whoToRemind } from './conference-reminders';
-import { blocksFor, myServices, rotationMates, startOfRotationEmail, teachingTopic, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
+import { blocksFor, myServices, startOfRotationEmail, teachingTopic, weeklyEmail, type ChiefEmailSettings } from './chief-emails';
 import { evalsDue } from './evaluations';
 import type { ChiefService } from './team-sync';
+import { mailNames, teamRows, type TeamData } from './team-list';
 import { STORAGE_KEYS } from './storage-keys';
 import type { Todo } from './todos';
 
@@ -70,11 +71,16 @@ export interface WeekInput {
   services: ChiefService[];
   emailSettings: ChiefEmailSettings;
   todos: Todo[];
+  /** Her changes to rotation teams and her coverage picks, for the team lists. */
+  rotationTeams?: TeamData['rotationTeams'];
+  covers?: TeamData['covers'];
+  phones?: TeamData['phones'];
 }
 
 function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
   const { master, conferences, emailSettings, todoDone } = input;
   const out: TodoItem[] = [];
+  const data: TeamData = { roster: input.roster, rotationTeams: input.rotationTeams ?? [], covers: input.covers ?? {}, phones: input.phones ?? {} };
   const others = (names: string[]) => names.filter((n) => !sameName(n, input.myName));
   const onSchedule = !!master?.people.some((p) => sameName(p.name, input.myName));
 
@@ -114,8 +120,8 @@ function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
     out.push({
       key, due, source: 'email', done: !!todoDone[key],
       text: `Send the weekly email (week of ${md(monday)})`,
-      email: weeklyEmail(monday, master, mine, conferences, emailSettings),
-      to: others(mine.flatMap((s) => rotationMates(master, s, monday))),
+      email: weeklyEmail(monday, master, mine, conferences, emailSettings, data),
+      to: others(mine.flatMap((s) => mailNames(teamRows(s, monday, addDays(monday, 6), master, data)))),
     });
   }
 
@@ -129,8 +135,8 @@ function itemsBetween(input: WeekInput, from: string, to: string): TodoItem[] {
         out.push({
           key, due, source: 'email', done: !!todoDone[key],
           text: `Send the ${s.name} start-of-rotation email (starts ${md(b.start)})`,
-          email: startOfRotationEmail(b, s, master, conferences, emailSettings, input.myName),
-          to: others(b.team.map((p) => p.name)),
+          email: startOfRotationEmail(b, s, master, conferences, emailSettings, input.myName, data),
+          to: others(mailNames(teamRows(s, b.start, b.end, master, data))),
         });
       }
     }

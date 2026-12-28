@@ -31,6 +31,7 @@ import {
 } from './schedule-builder';
 import { sameName } from './master-schedule';
 import { STORAGE_KEYS } from './storage-keys';
+import { rowText, type TeamRow } from './team-list';
 
 export const DIDACTICS_LINE = 'Afternoon didactics, forward pagers at 1230';
 
@@ -774,6 +775,8 @@ export function formatWeekEmail(
   residents: ScheduleResident[],
   header: WeekHeader = {},
   unavailability: UnavailabilityStore = {},
+  /** The full team list for the week (team-list.ts): people away stay on it. Without it, `residents`. */
+  teamList?: TeamRow[],
 ): string {
   const byId = new Map(residents.map((r) => [r.id, r]));
   const services = servicesOf(config);
@@ -786,12 +789,15 @@ export function formatWeekEmail(
     `Here is the tentative schedule for the week of ${Number(fm)}/${Number(fd)}. Please let me know if you anticipate any issues or needed changes.`,
   ];
   const rank = (r: ScheduleResident) => (r.role === 'student' ? 5 : r.role === 'pa' ? 6 : 4 - r.pgyLevel);
-  const team = [...residents].sort((a, b) => rank(a) - rank(b)).map((r) => {
+  const list: TeamRow[] = teamList?.length ? teamList
+    : [...residents].sort((a, b) => rank(a) - rank(b)).map((r) => ({ name: r.name, tag: personTag(r), away: [], person: r }));
+  const team = list.map((row) => {
+    const r = row.person;
     const extra = [
-      r.continuity && `${weekdayLong(r.continuity.weekday)} ${r.continuity.half} clinic`,
-      r.offWeekdays?.length && `off ${r.offWeekdays.map(weekdayLong).join(', ')}`,
+      r?.continuity && `${weekdayLong(r.continuity.weekday)} ${r.continuity.half} clinic`,
+      r?.offWeekdays?.length && `off ${r.offWeekdays.map(weekdayLong).join(', ')}`,
     ].filter(Boolean).join(', ');
-    return `- ${personTag(r)}: ${r.name}${extra ? `, ${extra}` : ''}`;
+    return `- ${row.tag}: ${rowText(row)}${extra ? `, ${extra}` : ''}`;
   });
   if (team.length) out.push('', 'Team', ...team);
   for (const date of weekdays) {

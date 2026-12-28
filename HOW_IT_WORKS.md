@@ -1,6 +1,6 @@
 # How the chief app works
 
-_Last updated: 2026-12-27_
+_Last updated: 2026-12-28_
 
 Shilpa's plain-language description of the app. No patient information goes in this file.
 
@@ -29,7 +29,8 @@ To start it the first time, from the app folder: `npm install`, `npm run build`,
 
 - **Master schedule export (.xlsx)** from the program: rotation blocks, vacations, and the R4 and R2–R3 weekend call sheets. The Jan–Jun 2027 export is kept on her Mac in the app's data folder (never in the code online) and loads by itself. When a new half-year comes out, put the new file in that folder (its name must contain "Master-Schedule"; the newest name wins), or load it from the ⋯ menu.
 - **The program's Google calendars** (once linked): the R1, R2/R3 and R4 call schedules and Coverage, which lists who is away. They are the source of truth for call and vacation, because the program keeps them up to date after the export. Rotations still come from the master schedule.
-- **Her roster:** residents arrive from the master schedule with their class. Students and PAs, continuity clinic half days and regular days off are added by hand in the roster.
+- **The coordinator's monthly student schedule (.xlsx):** which medical students are on which service each week, and the residents' cell numbers on its second sheet. She loads it from Email templates or Nightly email. The app reads it on her Mac and never sends it anywhere.
+- **Her roster:** residents arrive from the master schedule with their class. Students can also be added by hand. PAs, continuity clinic half days and regular days off are added by hand in the roster.
 - OR case lines are procedures only, from text or a screenshot pasted from Epic. The one exception is the opt-in initials and MRN from Paste from Epic, kept in the browser on her Mac for the week (see section 6).
 
 ## 4. Rules the nightly plan checks
@@ -49,6 +50,13 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Team list with students, cell numbers and coverage (2026-12-28, her ask):**
+  - *Students are on the list.* "Load student schedule (.xlsx)" reads the coordinator's file, shows what it found, and saves only when she presses Save. Each student is on the list for their own dates. Loading a corrected file replaces the earlier students for those dates, and students she typed stay. Weeks on services she doesn't run, such as OB, are left out and named. Student ID numbers are not kept.
+  - *Cell numbers.* The residents' numbers come from the file's second sheet. The January file had none for the students, so she types those on the team list. Numbers print in the weekly and start-of-rotation emails for the service she is on.
+  - *The team stays the same during a vacation.* The person stays on the list with "on vacation 1/11–1/15" beside them, instead of being dropped.
+  - *Who covers.* The app suggests the float of the same class (R1 float for an R1, R2 float for an R2, an R3 or R4 on float for an R3 or R4), and "Cover it ourselves" for an R1. She can pick anyone else. It is only a suggestion: until she picks, the email says "coverage to be confirmed", and Heads-up on This week lists it. The person she picks joins the nightly plan for those days.
+  - *Student evaluations* now also list the students on her service that week, not only those named in a nightly plan.
+  - *Request box:* students' names are no longer sent to Claude. They go as "Student 1", "Student 2", and the app puts the names back on her screen.
 - **A page left open no longer undoes newer work (2026-12-27):** with Nightly email open in two tabs or windows, saving one day used to put back that window's old copy of the whole week. Now a save changes only that day, or only that week setting, and keeps the rest. Coming back to the page reads the plan again. Conferences and their check-offs, the weekly team, and the initials and MRN choices work the same way.
 - **Safer Epic paste (2026-12-27):**
   - *Two days in one paste.* The app used to put every case on one day without a word. Now it names the days it found, and Add stays off until she pastes one day at a time or ticks that they are all on the day shown. If the list names one day and she is adding it to another, it says so.
@@ -264,6 +272,8 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 - Beeper has no start-of-rotation defaults yet (her Beeper examples were weekly plans only).
 - Should the Outlook button open Outlook on the web instead of the Mac app? (The setting exists; there is no switch on screen yet.)
 
+- Where do the students' cell numbers come from? The January 2027 file has numbers for the residents only.
+- The coverage suggestions follow her "usually" rule (2026-12-28). If the program keeps a list of who covers, the app could use it.
 - R2 backup plan (who covers beeper, antepartum or REI when someone is out): left for after her first block (2026-12-24, her pick). The Jan–Jun export has no backup row to build it from.
 - The request box covers the nightly plan only. Should it also handle conferences, call swaps or to-dos? See how she uses it first.
 - Should the app also run on the internet (Vercel) so it works from her phone? That needs a sign-in first.
