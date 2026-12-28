@@ -12,6 +12,7 @@
  */
 import { emptyDayPlan, type DayPlan, type ScheduleResident, type ServiceDay, type WeekHeader } from './schedule-builder';
 import { isEmptyPlan, startFrom } from './nightly-plan';
+import { isAutoVacationLine, vacationLine } from './team-list';
 import { STORAGE_KEYS } from './storage-keys';
 
 /** Her usual rounding time and place for one service. */
@@ -131,11 +132,14 @@ export function prefillHeader(
   lastWeek: WeekHeader | null,
   onVacation: string[],
   weekendCall: string,
+  /** Away → who she picked to cover. */
+  cover: Record<string, string> = {},
 ): { header: WeekHeader; changed: boolean } {
   const h: WeekHeader = { ...header };
   if (h.signOff === undefined && lastWeek?.signOff) h.signOff = lastWeek.signOff;
   if (h.onCall === undefined && lastWeek?.onCall?.length) h.onCall = lastWeek.onCall.map((r) => ({ label: r.label, byDay: {} }));
-  if (h.vacation === undefined && onVacation.length) h.vacation = `${onVacation.join(', ')} on vacation`;
+  // The app's own line follows her coverage picks; one she typed stays.
+  if (onVacation.length && (h.vacation === undefined || isAutoVacationLine(h.vacation, onVacation))) h.vacation = vacationLine(onVacation, cover);
   if (h.weekendCall === undefined && weekendCall) h.weekendCall = weekendCall;
   const changed = JSON.stringify(h) !== JSON.stringify(header);
   return { header: h, changed };

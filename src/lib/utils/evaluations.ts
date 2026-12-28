@@ -10,8 +10,8 @@
  * They show up as items to tick on the This week page.
  */
 
-import { sameName, type MasterSchedule } from './master-schedule';
-import type { DayPlan, ScheduleResident, WeekSchedule } from './schedule-builder';
+import { DEFAULT_MASTER_ROTATIONS, rotationMatches, sameName, type MasterSchedule } from './master-schedule';
+import { presetForRotation, type DayPlan, type ScheduleResident, type WeekSchedule } from './schedule-builder';
 import { workdayOnOrBefore } from './conference-prep';
 
 function addDays(dateIso: string, n: number): string {
@@ -45,7 +45,7 @@ function plansIn(weeks: WeekSchedule[], from: string, to: string): { date: strin
 }
 
 /** Names of students in the saved plans between two dates. */
-export function studentsIn(weeks: WeekSchedule[], roster: ScheduleResident[], from: string, to: string): string[] {
+export function studentsIn(weeks: WeekSchedule[], roster: ScheduleResident[], from: string, to: string, mine: (service: string) => boolean = () => false): string[] {
   const students = roster.filter((r) => r.role === 'student');
   if (!students.length) return [];
   const ids = new Set<string>();
@@ -56,7 +56,8 @@ export function studentsIn(weeks: WeekSchedule[], roster: ScheduleResident[], fr
       if (s.pagerId) ids.add(s.pagerId);
     }
   }
-  return students.filter((s) => ids.has(s.id)).map((s) => s.name);
+  // Or on one of her services by their dates, planned or not.
+  return students.filter((s) => ids.has(s.id) || s.stints?.some((x) => x.start <= to && x.end >= from && mine(x.service))).map((s) => s.name);
 }
 
 /** "Tondo-Steele vs Dood", "Dood/Kim" → separate names. */
@@ -105,7 +106,8 @@ export function evalsDue(
   for (let monday = addDays(from, -back); addDays(monday, 4) <= to; monday = addDays(monday, 7)) {
     const friday = addDays(monday, 4);
     if (friday < from) continue;
-    const names = studentsIn(weeks, roster, monday, addDays(monday, 6));
+    const block = myBlocks(master, myName).find((b) => b.start <= friday && monday <= b.end);
+    const names = studentsIn(weeks, roster, monday, addDays(monday, 6), (service) => !!block && rotationMatches(block.rotation, DEFAULT_MASTER_ROTATIONS[presetForRotation(service).id] ?? []));
     if (names.length) out.push({ key: `eval-ms::${monday}`, due: friday, kind: 'student', text: `Med student evals: ${names.join(', ')}` });
   }
 

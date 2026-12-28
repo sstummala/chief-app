@@ -21,7 +21,9 @@ import {
 import { loadConferences, loadSeedConferencesIfEmpty, mergeEvents, parseAssignmentEmail, saveConferences } from '@/lib/utils/conferences';
 import { loadDone, loadMyName, loadTemplates, saveDone, saveMyName, type PrepDone } from '@/lib/utils/conference-prep';
 import { loadEmailSettings, mondayOfIso, myServices, teachingTopic } from '@/lib/utils/chief-emails';
-import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
+import { awaySpans, coverKey, loadCovers, loadPhones, teamWithCover, type AwaySpan } from '@/lib/utils/team-list';
+import { CoverPicker } from '@/components/chief/CoverPicker';
+import { chiefServices, missingFromRoster, type ChiefService } from '@/lib/utils/team-sync';
 import { draftNight, nextEmailDay, saveNightDraft, serviceForNight } from '@/lib/utils/nightly-draft';
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import { ReadyNight } from '@/components/chief/ReadyNight';
@@ -202,6 +204,9 @@ function readInput(): WeekInput {
     services: chiefServices(Object.keys(loadAllConfigs())),
     emailSettings: loadEmailSettings(),
     todos: loadTodos(),
+    rotationTeams: loadRotationTeams(),
+    covers: loadCovers(),
+    phones: loadPhones(),
   };
 }
 
@@ -214,8 +219,27 @@ function tonightsService(i: Pick<WeekInput, 'services' | 'master' | 'myName'>) {
 function addTeamToRoster() {
   const i = readInput();
   const service = tonightsService(i);
-  const team = service && i.master ? teamOn(i.master, nextEmailDay(i.master, nextWorkday()), service.masterRotations) : null;
+  const team = service && i.master ? teamWithCover(i.master, nextEmailDay(i.master, nextWorkday()), service.masterRotations, loadCovers()) : null;
   if (team) for (const m of missingFromRoster(team.team, i.roster)) addResident(m.name, m.pgy);
+}
+
+/** Who is away on her services, today to four weeks on, with no coverage picked. */
+function myUncovered(input: WeekInput) {
+  const { master, services, myName, today, covers = {} } = input;
+  const out = new Map<string, { name: string; pgy: number; span: AwaySpan; service: ChiefService }>();
+  if (!master?.people.some((p) => sameName(p.name, myName))) return [];
+  for (let d = today; d <= addDaysIso(today, 28); d = addDaysIso(d, 1)) {
+    if ([0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay())) continue;
+    for (const service of myServices(master, services, myName, d)) {
+      for (const name of teamOn(master, d, service.masterRotations)?.onVacation ?? []) {
+        const span = awaySpans(master, name, d, d)[0];
+        const key = span && coverKey(name, span.start);
+        if (!key || covers[key] || out.has(key) || sameName(name, myName)) continue;
+        out.set(key, { name, pgy: master.people.find((p) => p.name === name)?.pgy ?? 0, span, service });
+      }
+    }
+  }
+  return [...out.values()];
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
@@ -318,7 +342,9 @@ export default function ThisWeekPage() {
   const teaching = myServices(input.master, input.services, input.myName, teachMonday)
     .map((s) => ({ service: s.name, topic: teachingTopic(input.emailSettings, s.name, teachMonday) }))
     .filter((t): t is { service: string; topic: string } => !!t.topic);
-  const headsUp = teaching.length + soonConflicts.length + holidays.length + swaps.length;
+  // People away on her service in the next four weeks with nobody picked to cover.
+  const uncovered = !input.master ? [] : myUncovered(input);
+  const headsUp = uncovered.length + teaching.length + soonConflicts.length + holidays.length + swaps.length;
 
   const steps = [!!input.myName, !!input.master, input.conferences.length > 0];
   const showSetup = !setupHidden && steps.some((s) => !s);
@@ -519,7 +545,7 @@ export default function ThisWeekPage() {
         {[
           [openToday, 'due today'],
           [openWeek, 'this week'],
-          [soonConflicts.length + bal.flags.length, 'to keep an eye on'],
+          [uncovered.length + soonConflicts.length + bal.flags.length, 'to keep an eye on'],
         ].map(([n, label], i) => (
           <div key={i} className="chief-rise rounded-[18px] border border-border bg-card px-4 py-3 shadow-[var(--shadow-card)]" style={{ animationDelay: `${60 + i * 40}ms` }}>
             <div className="font-[family-name:var(--font-heading-chief)] text-[26px] font-bold leading-none text-primary tabular-nums">{n}</div>
@@ -675,6 +701,12 @@ export default function ThisWeekPage() {
             ))}
             {holidays.map((h) => (
               <li key={h.date} className="flex gap-2.5"><span aria-hidden>🎉</span><span><span className="font-semibold">Holiday {dayLabel(h.date, '')}:</span> no nightly email, the call team covers. {h.cover.join('; ')}</span></li>
+            ))}
+            {uncovered.map((u) => (
+              <div key={`${u.name}${u.span.start}`} className="space-y-0.5 py-2">
+                <p className="text-[14.5px] font-medium">{u.name} (R{u.pgy}, {u.service.name}) needs coverage</p>
+                <CoverPicker name={u.name} pgy={u.pgy} span={u.span} service={u.service} master={input.master!} covers={input.covers ?? {}} onChange={(covers) => setInput({ ...input, covers })} />
+              </div>
             ))}
             {soonConflicts.map((c, i) => (
               <li key={`c${i}`} className="flex gap-2.5">

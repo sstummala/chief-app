@@ -77,16 +77,35 @@ function peopleOf(days: RequestDay[]): ScheduleResident[] {
   return [...new Map(days.flatMap((d) => d.people).map((r) => [r.id, r])).values()];
 }
 
+/**
+ * Students' names never leave her Mac (she approved residents' names only):
+ * they go as "Student 1" and are put back in the answer. A last or first name
+ * that is also a resident's or another student's is not swapped by itself.
+ */
+export function studentMask(days: RequestDay[]): { hide: (t: string) => string; show: (t: string) => string } {
+  const people = peopleOf(days);
+  const students = people.filter((r) => r.role === 'student');
+  const words = (r: ScheduleResident) => r.name.toLowerCase().split(/\s+/);
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pairs = students.flatMap((r, i) => [r.name, ...r.name.split(/\s+/).filter((w) => w.length > 2 && !people.some((o) => o.id !== r.id && words(o).includes(w.toLowerCase())))]
+    .map((find) => ({ find, label: `Student ${i + 1}` }))).sort((a, b) => b.find.length - a.find.length);
+  return {
+    hide: (t) => pairs.reduce((s, { find, label }) => s.replace(new RegExp(`(?<![\\w-])${esc(find)}(?![\\w-])`, 'gi'), label), t),
+    show: (t) => t.replace(/\bStudent (\d+)\b/g, (m, n) => students[Number(n) - 1]?.name ?? m),
+  };
+}
+
 /** What is sent to Claude besides her sentence. A line that looks like patient details is left out. */
 export function requestPayload(service: ChiefService, todayIso: string, days: RequestDay[]): Payload {
   const people = peopleOf(days);
   const ref = (id: string) => `p${people.findIndex((r) => r.id === id) + 1}`;
-  const clean = (t?: string) => (t && !requestProblem(t) ? t.slice(0, 500) : '');
+  const { hide } = studentMask(days);
+  const clean = (t?: string) => (t && !requestProblem(t) ? hide(t).slice(0, 500) : '');
   const services = servicesOf(loadRotationConfig(service.name));
   return {
     service: service.name,
     today: `${dayName(todayIso)} (${todayIso})`,
-    people: people.map((r) => ({ id: ref(r.id), name: r.name, level: personTag(r) })),
+    people: people.map((r) => ({ id: ref(r.id), name: r.role === 'student' ? hide(r.name) : r.name, level: personTag(r) })),
     days: days.map((d) => {
       const { plan, header } = d.draft;
       return {

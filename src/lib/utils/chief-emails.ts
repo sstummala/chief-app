@@ -15,6 +15,7 @@ import { holidayCall, teamOn, weekIndexOf, weekendCallFor, sameName, type Master
 import { eventLine, eventsBetween, type ConferenceEvent } from './conferences';
 import { STORAGE_KEYS } from './storage-keys';
 import type { ChiefService } from './team-sync';
+import { NO_TEAM_DATA, rowText, teamRows, type TeamData, type TeamRow } from './team-list';
 
 function addDays(dateIso: string, n: number): string {
   const d = new Date(dateIso + 'T12:00:00Z');
@@ -201,12 +202,23 @@ export function teachingTopic(settings: Pick<ChiefEmailSettings, 'teaching'>, se
 
 export interface WeeklyEmail { subject: string; body: string }
 
+/** One line per level: "R3: Alder (555-123-4567), Birch", then students and PAs. */
+function levelLines(rows: TeamRow[], roleOf: (tag: string) => string | undefined = () => undefined): string[] {
+  return [...new Set(rows.map((r) => r.tag))].map((tag) => {
+    const on = rows.filter((r) => r.tag === tag);
+    const label = tag === 'MS' ? (on.length > 1 ? 'Students' : 'Student') : tag;
+    const role = roleOf(tag);
+    return `${label}: ${on.map((r) => rowText(r)).join(', ')}${role ? `. ${role[0].toUpperCase()}${role.slice(1)}` : ''}`;
+  });
+}
+
 export function weeklyEmail(
   anyDayInWeek: string,
   master: MasterSchedule | null,
   services: ChiefService[],
   conferences: ConferenceEvent[],
   settings: ChiefEmailSettings,
+  data: TeamData = NO_TEAM_DATA,
 ): WeeklyEmail {
   const monday = mondayOfIso(anyDayInWeek);
   const friday = addDays(monday, 4);
@@ -224,14 +236,20 @@ export function weeklyEmail(
   }
 
   if (master && weekIndexOf(master, monday) >= 0) {
-    const teamLines = services.map((s) => {
-      const t = teamOn(master, monday, s.masterRotations);
-      return t && t.team.length ? `${s.name}: ${t.team.map((p) => `${p.name} (R${p.pgy})`).join(', ')}` : null;
-    }).filter((x): x is string => !!x);
-    if (teamLines.length) sections.push(`Teams\n${bullets(teamLines)}`);
+    // Someone on vacation stays on the list, noted as away.
+    const teams = services.map((s) => ({ name: s.name, rows: teamRows(s, monday, addDays(monday, 6), master, data) })).filter((t) => t.rows.length);
+    if (teams.length === 1) sections.push(`${teams[0].name} team\n${bullets(levelLines(teams[0].rows))}`);
+    else if (teams.length) {
+      // Several services in one email: names only, no cell numbers.
+      sections.push(`Teams\n${bullets(teams.map((t) => `${t.name}: ${t.rows.map((r) => {
+        const text = rowText(r, false);
+        return text === r.name ? `${r.name} (${r.tag})` : text.replace(' (', ` (${r.tag}; `);
+      }).join(', ')}`))}`);
+    }
 
-    const vac = master.vacations[master.weeks[weekIndexOf(master, monday)]] ?? [];
-    if (vac.length) sections.push(`Vacation this week\n${bullets([vac.join(', ')])}`);
+    const noted = teams.flatMap((t) => t.rows.filter((r) => r.away.length).map((r) => r.name));
+    const vac = (master.vacations[master.weeks[weekIndexOf(master, monday)]] ?? []).filter((v) => !noted.some((n) => sameName(n, v)));
+    if (vac.length) sections.push(`${noted.length ? 'Also on vacation' : 'Vacation this week'}\n${bullets([vac.join(', ')])}`);
 
     const call = weekendCallFor(master, friday);
     if (call) sections.push(`Weekend call (Fri ${md(call.friday)})\n${bullets(call.lines)}`);
@@ -307,20 +325,19 @@ export function startOfRotationEmail(
   settings: ChiefEmailSettings,
   /** Left out of the greeting: it is her email. */
   myName = '',
+  data: TeamData = NO_TEAM_DATA,
 ): WeeklyEmail {
-  const firstNames = block.team.map((p) => p.name).filter((n) => !sameName(n, myName)).join(', ');
+  const rows: TeamRow[] = master
+    ? teamRows(service, block.start, block.end, master, data)
+    : block.team.map((p) => ({ name: p.name, tag: `R${p.pgy}`, away: [] }));
+  const firstNames = rows.map((p) => p.name).filter((n) => !sameName(n, myName)).join(', ');
   const start = block.start;
   const sections: string[] = [
     `Hi ${firstNames || 'team'},\n\nWelcome to ${service.name}! Here's what to know for ${longDay(start)} to ${longDay(block.end)}.`,
   ];
 
   const allExp = lines(settings.expectations[service.name]);
-  const roleOf = (l: number) => allExp.find((x) => x.startsWith(`R${l}:`))?.slice(3).trim();
-  const byLevel = [4, 3, 2, 1].map((l) => {
-    const n = block.team.filter((p) => p.pgy === l).map((p) => p.name);
-    const role = roleOf(l);
-    return n.length ? `R${l}: ${n.join(', ')}${role ? `. ${role[0].toUpperCase()}${role.slice(1)}` : ''}` : null;
-  }).filter((x): x is string => !!x);
+  const byLevel = levelLines(rows, (tag) => allExp.find((x) => /^R\d$/.test(tag) && x.startsWith(`${tag}:`))?.slice(3).trim());
   if (byLevel.length) sections.push(`Team\n${bullets(byLevel)}`);
 
   const logistics = lines(settings.logistics[service.name]);
@@ -335,16 +352,6 @@ export function startOfRotationEmail(
   const mine = eventsBetween(conferences, start, block.end).filter((e) =>
     e.people.some((p) => block.team.some((t) => sameName(t.name, p.name))));
   if (mine.length) sections.push(`Your conferences this block\n${bullets(mine.map(eventLine))}`);
-
-  if (master) {
-    const vac: string[] = [];
-    for (const [week, names] of Object.entries(master.vacations)) {
-      if (week < block.start || week > block.end) continue;
-      const on = names.filter((n) => block.team.some((t) => sameName(t.name, n)));
-      if (on.length) vac.push(`Week of ${longDay(week)}: ${on.join(', ')}`);
-    }
-    if (vac.length) sections.push(`Vacation during the block\n${bullets(vac)}`);
-  }
 
   sections.push(`Reach out with any questions.\n\n${settings.signOff.trim()}`);
   return { subject: `${service.name}: welcome, ${longDay(start)}–${longDay(block.end)}`, body: sections.join('\n\n') };

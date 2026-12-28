@@ -25,6 +25,9 @@ import {
 } from '@/lib/utils/master-schedule';
 import { refreshCalendar } from '@/lib/utils/call-calendar';
 import { mentionsPatient } from '@/lib/utils/or-paste';
+import { awaySpans, loadPhones, loadCovers, teamRows, type Covers, type Phones } from '@/lib/utils/team-list';
+import { CoverPicker } from '@/components/chief/CoverPicker';
+import { StudentFile } from '@/components/chief/StudentFile';
 import { chiefServices, missingFromRoster } from '@/lib/utils/team-sync';
 import { backupEntries, makeBackup } from '@/lib/utils/backup';
 import { STORAGE_KEYS } from '@/lib/utils/storage-keys';
@@ -56,6 +59,8 @@ export default function NightlyPlanPage() {
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState('');
   const [rotationTeams, setRotationTeams] = useState<RotationTeam[]>([]);
+  const [covers, setCovers] = useState<Covers>({});
+  const [phones, setPhones] = useState<Phones>({});
   const xlsxInput = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
 
@@ -68,6 +73,8 @@ export default function NightlyPlanPage() {
     setUnavailabilityState(loadUnavailability());
     setMaster(loadMasterSchedule());
     setRotationTeams(loadRotationTeams());
+    setCovers(loadCovers());
+    setPhones(loadPhones());
     loadSeedMasterIfNeeded().then((m) => { if (m) setMaster(m); })
       .then(() => refreshCalendar()).then((s) => { if (s.linked || s.copyFrom) setMaster(loadMasterSchedule()); });
     setSavedNames(Object.keys(loadAllConfigs()));
@@ -104,6 +111,8 @@ export default function NightlyPlanPage() {
       setUnavailabilityState(loadUnavailability());
       setMaster(loadMasterSchedule());
       setRotationTeams(loadRotationTeams());
+      setCovers(loadCovers());
+      setPhones(loadPhones());
       setConfig(loadRotationConfig(service.name));
       setWeek(loadWeekSchedule(service.name, mondayOf(dateIso)));
     };
@@ -118,11 +127,11 @@ export default function NightlyPlanPage() {
   const savedPlanJson = week && dateIso ? JSON.stringify(week.dayPlans?.[dateIso] ?? {}) : '';
   // Who is on this service that day: the master schedule's residents, plus what she changed
   // (shared with the "Ready for you" draft on This week).
-  const { team, rotTeam, memberIds, people, teamIds, allowedIds } = useMemo(
+  const { team, rotTeam, memberIds, scheduleIds, cover, people, teamIds, allowedIds } = useMemo(
     () => (service && dateIso
-      ? nightTeam(service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone)
-      : { team: null, rotTeam: undefined, memberIds: [], people: roster, teamIds: [], allowedIds: undefined }),
-    [service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone],
+      ? nightTeam(service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone, covers)
+      : { team: null, rotTeam: undefined, memberIds: [], scheduleIds: [], cover: {}, people: roster, teamIds: [], allowedIds: undefined }),
+    [service, dateIso, roster, master, rotationTeams, savedPlanJson, showEveryone, covers],
   );
 
   // New names on the master schedule join the roster with their class.
@@ -141,7 +150,13 @@ export default function NightlyPlanPage() {
     () => (service && dateIso ? rotTeam ?? startTeam(service.name, dateIso, teamBlock(service, dateIso, master, loadMyName())) : null),
     [service, dateIso, master, rotTeam],
   );
-  const scheduleIds = team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : [];
+  // The whole-week email lists everyone on the service that week, away or not.
+  const weekList = useMemo(() => {
+    if (!service || !dateIso) return [];
+    const monday = mondayOf(dateIso);
+    const sunday = new Date(Date.parse(monday + 'T12:00:00Z') + 6 * 86_400_000).toISOString().slice(0, 10);
+    return teamRows(service, monday, sunday, master, { roster, rotationTeams, covers, phones });
+  }, [service, dateIso, master, roster, rotationTeams, covers, phones]);
 
   function saveRotTeam(t: RotationTeam) {
     const next = upsertTeam(loadRotationTeams(), t);
@@ -199,6 +214,9 @@ export default function NightlyPlanPage() {
       setRoster(loadResidents());
       setUnavailabilityState(loadUnavailability());
       setMaster(loadMasterSchedule());
+      setRotationTeams(loadRotationTeams());
+      setCovers(loadCovers());
+      setPhones(loadPhones());
       setSavedNames(Object.keys(loadAllConfigs()));
       if (service) {
         setConfig(loadRotationConfig(service.name));
@@ -298,6 +316,9 @@ export default function NightlyPlanPage() {
       {teamEdits && (
         <RotationTeamCard
           service={service.name}
+          dateIso={dateIso}
+          phones={phones}
+          onPhones={setPhones}
           team={teamEdits}
           memberIds={memberIds}
           scheduleIds={scheduleIds}
@@ -305,6 +326,7 @@ export default function NightlyPlanPage() {
           onChange={saveRotTeam}
           onRoster={setRoster}
         >
+          <StudentFile services={services} master={master} onSaved={() => { setRoster(loadResidents()); setPhones(loadPhones()); }} />
           {team && (
             <label className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
               <input type="checkbox" className="size-[18px] shrink-0" checked={showEveryone} onChange={(e) => setShowEveryone(e.target.checked)} />
@@ -327,7 +349,12 @@ export default function NightlyPlanPage() {
           <p className="text-muted-foreground">{shortDate(dateIso)} is outside the master schedule ({shortDate(master.weeks[0])} to {shortDate(master.lastDay ?? lastSunday(master.weeks))}). Everyone on the roster is shown.</p>
         ) : (
           <>
-            {team.onVacation.length > 0 && <p className="text-[var(--soon)]">On vacation: {team.onVacation.join(', ')}</p>}
+            {team.onVacation.map((name) => awaySpans(master, name, dateIso, dateIso).slice(0, 1).map((span) => (
+              <div key={name} className="space-y-0.5">
+                <p className="font-medium">{name}</p>
+                <CoverPicker name={name} pgy={master.people.find((p) => p.name === name)?.pgy ?? 0} span={span} service={service} master={master} covers={covers} onChange={setCovers} />
+              </div>
+            )))}
             {teamOnCall.length > 0 && (
               <p className="text-xs">
                 <span className="text-muted-foreground">On call {shortDate(dateIso)}: </span>
@@ -401,6 +428,8 @@ export default function NightlyPlanPage() {
         teamIds={teamIds}
         allowedIds={allowedIds}
         onVacation={onVacation}
+        cover={cover}
+        weekList={weekList}
         weekendCallText={weekendText}
         standing={rotTeam?.standing}
         tonight={nextEmailDay(master, nextWorkday())}

@@ -31,6 +31,8 @@ export interface ScheduleResident {
   continuity?: { weekday: 1 | 2 | 3 | 4 | 5; half: 'AM' | 'PM' };
   /** Weekdays this person is regularly off (e.g. a PA off Wednesdays). 1 = Monday. */
   offWeekdays?: number[];
+  /** Students: the dates they are on a service, and on no other day (theirs change on another calendar than the residents'). */
+  stints?: { service: string; start: string; end: string; /** From the coordinator's file; a newer file replaces it. */ fromList?: true }[];
 }
 
 /** "R3", "MS" or "PA" — the tag shown next to a name. */
@@ -253,7 +255,7 @@ function saveResidents(residents: ScheduleResident[]): void {
 export function addResident(
   name: string,
   pgyLevel: 1 | 2 | 3 | 4,
-  extra: Pick<ScheduleResident, 'role' | 'continuity' | 'offWeekdays'> = {},
+  extra: Pick<ScheduleResident, 'role' | 'continuity' | 'offWeekdays' | 'stints'> = {},
 ): ScheduleResident[] {
   const residents = loadResidents();
   const updated = [...residents, { id: crypto.randomUUID(), name, pgyLevel, ...extra }];

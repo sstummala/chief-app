@@ -11,7 +11,7 @@
  *
  * Recipients come from a small address book of colleagues' work emails,
  * filled from the "To/Cc" lines of emails she pastes (names → addresses only;
- * phone numbers are never kept).
+ * phone numbers in them are not kept) and from the coordinator's student file.
  */
 import { bestMatch, hasInitial } from './master-schedule';
 import { STORAGE_KEYS } from './storage-keys';
@@ -60,10 +60,15 @@ export function addressesIn(text: string): AddressBook {
   return out;
 }
 
+/** Students are kept under their whole name: a resident can share the last name. */
+export const addressKey = (fullName: string) => fullName.trim().replace(/\s+/g, ' ');
+
 /** Work emails for these names (last names, as the schedules write them). Unknown names are skipped. */
 export function addressesFor(names: string[], book: AddressBook): string[] {
   const out: string[] = [];
   for (const n of names) {
+    const whole = book[addressKey(n)];
+    if (whole) { if (!out.includes(whole)) out.push(whole); continue; }
     // "T. Alder" is not the Alder in the book.
     const name = hasInitial(n) ? n : n.trim().split(/\s+/).pop() ?? n;
     const hit = bestMatch(Object.entries(book), name, ([k]) => k);

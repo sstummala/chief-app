@@ -28,6 +28,10 @@ export const STORAGE_KEYS = {
   SERVICE_DEFAULTS:          'chief-service-defaults-v1',
   ADDRESSES:                 'chief-addresses-v1',
   ROTATION_TEAMS:            'chief-rotation-teams-v1',
+  /** Cell numbers for the team list, by name. */
+  PHONES:                    'chief-cell-numbers-v1',
+  /** Who covers someone away: her picks (team-list.ts). */
+  COVERS:                    'chief-coverage-v1',
   WEEK_SENT:                 'chief-week-sent-v1',
   /** Patient initials + MRN per OR case line. This browser only: not in backups, cleared after the week. */
   OR_PHI:                    'local-or-phi-v1',
