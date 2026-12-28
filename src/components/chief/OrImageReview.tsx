@@ -14,7 +14,7 @@ import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
 import { CUT, loadUsedNames, looksMisread, suggestNames, usedBefore, withThisWeek, type NameSuggestion, type UsedName } from '@/lib/utils/case-names';
 import { readableCase } from '@/lib/utils/case-wording';
 import { NO_ROOM, caseLine, type OrPaste, type PastedCase } from '@/lib/utils/or-paste';
-import { dateIn, knownPlaces, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
+import { dateIn, dayProblem, knownPlaces, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
 
 const ALL_FIELDS: CaseField[] = ['room', 'time', 'surgeon', 'initials', 'mrn', 'procedure'];
 const LABEL: Record<CaseField, string> = { room: 'Room', time: 'Time', surgeon: 'Surgeon', procedure: 'Procedure', initials: 'Initials', mrn: 'MRN' };
@@ -734,6 +734,19 @@ export function PasteLeftOut({ paste }: { paste: Pick<OrPaste, 'canceled' | 'unr
           <ul className="list-disc space-y-0.5 pl-5">{paste.unread.map((l, i) => <li key={i} className="break-words">{l.replace(/\t+/g, ' · ')}</li>)}</ul>
         </>
       )}
+    </div>
+  );
+}
+
+/** The pasted text names two days, or another day than the one it is going to. Two days need her yes: all the cases land on one. */
+export function PasteDays({ days, date, value, onChange }: { days: string[]; date: string; value: boolean; onChange: (ok: boolean) => void }) {
+  const problem = dayProblem(days, date);
+  if (!problem) return null;
+  if (problem === 'other') return <p role="status" className={warn}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />This list says {day(days[0])}, not {day(date)}.</p>;
+  return (
+    <div role="status" className="space-y-1 text-[13px]">
+      <p className={warn}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />This list has more than one day in it ({days.map(day).join(', ')}). Paste one day at a time, or every case goes on {day(date)}.</p>
+      <label className="flex min-h-7 items-center gap-2"><input type="checkbox" className="size-[18px] shrink-0" checked={value} onChange={(e) => onChange(e.target.checked)} />They are all on {day(date)}</label>
     </div>
   );
 }

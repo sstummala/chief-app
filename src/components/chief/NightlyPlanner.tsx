@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
-  weekDaysFrom, loadDayPlan, setDayPlan, saveWeekSchedule, unavailableResidentIdsOn, personTag,
+  weekDaysFrom, loadDayPlan, setDayPlan, setWeekHeader, saveWeekSchedule, unavailableResidentIdsOn, personTag,
   emptyDayPlan, loadWeekSchedule, orName, localToday, shiftWeek, mondayOf,
   type DayPlan, type ScheduleResident, type UnavailabilityStore, type WeekSchedule, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
@@ -29,7 +29,8 @@ import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBloc
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
 import { casesNotIn, savedName, withSavedNames, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
-import { AlreadyThere, PasteLeftOut, PastedCases, ChooseScreenshots, DropHint, OrImagesReview, usePickedNames, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
+import { datesIn, dayProblem } from '@/lib/utils/paste-box';
+import { AlreadyThere, PasteDays, PasteLeftOut, PastedCases, ChooseScreenshots, DropHint, OrImagesReview, usePickedNames, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
 
 const WEEKDAYS = [{ n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' }, { n: 5, label: 'Fri' }];
 const ALL_DAYS = [...WEEKDAYS, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' }];
@@ -140,6 +141,8 @@ export function NightlyPlanner({
   const [copied, setCopied] = useState(false);
   const [whole, setWhole] = useState(startWhole);
   const [orPaste, setOrPaste] = useState<string | null>(null);
+  /** "day|text" she said is all one day. */
+  const [orAllOn, setOrAllOn] = useState<string | null>(null);
   /** Screenshots of the schedule, held only while they are checked. */
   const shots = useScreenshots(() => { setOrPaste(null); setOpen((cur) => new Set(cur).add('or')); });
   const [orPhiOn, setOrPhiOn] = useState(false);
@@ -147,7 +150,7 @@ export function NightlyPlanner({
   const [phi, setPhi] = useState<OrPhiStore>({ tags: {}, include: {} });
   // Initials + MRN live only in this browser and are cleared once the week is over.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setPhi(loadOrPhi(localToday())); }, []);
+  useEffect(() => { setPhi(loadOrPhi(localToday())); }, [week]);
   const [filledNote, setFilledNote] = useState<{ key: string; text: string } | null>(null);
   const dismissed = useRef(new Set<string>());
 
@@ -193,6 +196,8 @@ export function NightlyPlanner({
   const pastedText = useMemo(() => readOrPaste(orPaste ?? ''), [orPaste]);
   const [pastedCases, fixCase] = usePickedNames(pastedText.cases);
   const pastedOver = pastedCases.length ? casesNotIn(plan.or, withSavedNames(plan.or, pastedCases)) : [];
+  const pastedDays = useMemo(() => datesIn(orPaste ?? '', localToday()), [orPaste]);
+  const pasteKey = `${dateIso}|${orPaste}`;
   const phiCount = Object.keys(phi.tags[dateIso] ?? {}).length;
 
   function addScreenshots(found: DayCases[], withPatients: boolean) {
@@ -218,14 +223,16 @@ export function NightlyPlanner({
   }
 
   function setPhiIncluded(on: boolean) {
-    const next = { ...phi, include: { ...phi.include, [dateIso]: on } };
+    const now = loadOrPhi(localToday());
+    const next = { ...now, include: { ...now.include, [dateIso]: on } };
     saveOrPhi(next);
     setPhi(next);
   }
 
   function clearPhi() {
-    const tagsLeft = { ...phi.tags }; delete tagsLeft[dateIso];
-    const includeLeft = { ...phi.include }; delete includeLeft[dateIso];
+    const now = loadOrPhi(localToday());
+    const tagsLeft = { ...now.tags }; delete tagsLeft[dateIso];
+    const includeLeft = { ...now.include }; delete includeLeft[dateIso];
     const next = { tags: tagsLeft, include: includeLeft };
     saveOrPhi(next);
     setPhi(next);
@@ -248,7 +255,9 @@ export function NightlyPlanner({
   useEffect(() => {
     // The page swaps the week a render after the date: wait until they match.
     if (week.weekMonday !== mondayOf(dateIso) || week.rotationName !== rotationName) return;
-    let w = week;
+    // What is stored now, not what this page last read: another tab may have saved since.
+    const now = loadWeekSchedule(rotationName, week.weekMonday);
+    let w = now;
     const last = loadWeekSchedule(rotationName, shiftWeek(week.weekMonday, -1)).header ?? null;
     const h = prefillHeader(w.header ?? {}, last, onVacation, weekendCallText);
     if (h.changed) w = { ...w, header: h.header };
@@ -284,7 +293,7 @@ export function NightlyPlanner({
           : `Filled in ${r.filled.join(' and ')}.`) + (picked.length ? ` Picked for you: ${picked.join('; ')}.` : '');
       }
     }
-    if (w === week) return;
+    if (w === now) return;
     saveWeekSchedule(w);
     onWeekChange(w);
     if (note) setFilledNote({ key: dayKey, text: note });
@@ -309,9 +318,7 @@ export function NightlyPlanner({
   }
 
   function patchHeader(fields: Partial<WeekHeader>) {
-    const updated = { ...week, header: { ...header, ...fields } };
-    saveWeekSchedule(updated);
-    onWeekChange(updated);
+    onWeekChange(setWeekHeader(week, fields));
   }
 
   function suggestTeam(blockId: string) {
@@ -570,6 +577,7 @@ export function NightlyPlanner({
                 {pastedCases.length > 0 && (
                   <div className="max-h-72 overflow-auto rounded-md bg-card p-2 text-[13px]" role="group" aria-label="Cases that will be added"><PastedCases cases={pastedCases} withPatients={orPhiOn} onFix={fixCase} /></div>
                 )}
+                {pastedCases.length > 0 && <PasteDays days={pastedDays} date={dateIso} value={orAllOn === pasteKey} onChange={(ok) => setOrAllOn(ok ? pasteKey : null)} />}
                 <PasteLeftOut paste={pastedText} />
                 {pastedOver.length > 0 && <AlreadyThere date={dateIso} cases={pastedOver} value={orReplace} onChange={setOrReplace} />}
                 {orPaste.trim() && (
@@ -579,7 +587,7 @@ export function NightlyPlanner({
                         ? `${pastedCases.length} case${pastedCases.length === 1 ? '' : 's'} in ${new Set(pastedCases.map((c) => c.room)).size} room${new Set(pastedCases.map((c) => c.room)).size === 1 ? '' : 's'}: ${[...new Set(pastedCases.map((c) => c.room))].join(', ')}`
                         : 'No cases found yet. Each case needs a procedure on its line.'}
                     </span>
-                    {pastedCases.length > 0 && <Button size="sm" className="h-7 text-xs" disabled={pastedOver.length > 0 && orReplace === undefined} onClick={() => addPastedCases()}>Add to {weekdayName(dateIso)}</Button>}
+                    {pastedCases.length > 0 && <Button size="sm" className="h-7 text-xs" disabled={(pastedOver.length > 0 && orReplace === undefined) || (dayProblem(pastedDays, dateIso) === 'several' && orAllOn !== pasteKey)} onClick={() => addPastedCases()}>Add to {weekdayName(dateIso)}</Button>}
                     <button type="button" onClick={() => setOrPaste(null)} className="text-muted-foreground hover:text-foreground">Cancel</button>
                   </div>
                 )}

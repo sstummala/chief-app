@@ -132,6 +132,19 @@ async function main() {
   assert.deepEqual(pb.weeksToFill('2026-12-30')[0], '2026-12-28');
   assert.deepEqual(pb.workdaysFrom('2027-01-06'), ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08']);
   assert.equal(pb.dateIn('Schedule for 1/8/2027\nDoe, Jane 01/02/1980', '2027-01-05'), '2027-01-08', 'the schedule date, not a birth date');
+  // A list with two days in it: both are named, so the page can stop before they land on one.
+  const twoDays = pb.readPaste(`Wed 1/6/2027\n${epic}\nThu 1/7/2027\n${epic}`, ctx)[0];
+  assert.ok(twoDays.kind === 'or');
+  assert.deepEqual([twoDays.date, twoDays.days], [null, ['2027-01-06', '2027-01-07']]);
+  assert.deepEqual(or.days, [], 'no date in the text');
+  const oneDay = pb.readPaste(`Wed 1/6/2027\n${epic}`, ctx)[0];
+  assert.ok(oneDay.kind === 'or');
+  assert.deepEqual([oneDay.date, oneDay.days], ['2027-01-06', ['2027-01-06']]);
+  // What the page has to ask or say before Add.
+  assert.equal(pb.dayProblem([], '2027-01-06'), null);
+  assert.equal(pb.dayProblem(['2027-01-06'], '2027-01-06'), null);
+  assert.equal(pb.dayProblem(['2027-01-07'], '2027-01-06'), 'other');
+  assert.equal(pb.dayProblem(['2027-01-06', '2027-01-07'], '2027-01-06'), 'several');
   const opts = { master, teams: [], today: '2027-01-05', withPatients: false };
   pb.applyOrCases(onc, '2027-01-06', or.cases, opts);
   const day = () => sb.loadDayPlan(sb.loadWeekSchedule(onc.name, '2027-01-04'), '2027-01-06');

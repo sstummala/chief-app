@@ -140,7 +140,7 @@ export default function ConferencesPage() {
   }, [shown, today]);
 
   function setTick(key: string, value: boolean) {
-    const next = { ...done };
+    const next = { ...loadDone() }; // another tab may have ticked something since
     if (value) next[key] = true; else delete next[key];
     setDone(next);
     saveDone(next);
@@ -164,7 +164,7 @@ export default function ConferencesPage() {
 
   function importPasted() {
     if (!preview.length) return;
-    save(mergeEvents(events, preview));
+    save(mergeEvents(loadConferences(), preview));
     toast.success(`Added ${preview.length} conferences.`);
     setPasted('');
     setPanel(null);
@@ -179,7 +179,7 @@ export default function ConferencesPage() {
       title: draft.title.trim() || undefined,
       people: parsePeople(draft.people),
     };
-    save(mergeEvents(events, [e]));
+    save(mergeEvents(loadConferences(), [e]));
     setDraft({ ...draft, title: '', people: '' });
     toast.success(`Added ${conferenceName(e)} ${dayShort(e.date)}.`);
   }
@@ -383,7 +383,7 @@ export default function ConferencesPage() {
                       type="button"
                       aria-label={`Delete ${conferenceName(e)} on ${dayShort(e.date)}`}
                       className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center self-start text-muted-foreground hover:text-destructive"
-                      onClick={() => { if (window.confirm(`Delete ${conferenceName(e)} on ${dayShort(e.date)}?`)) save(events.filter((x) => x.id !== e.id)); }}
+                      onClick={() => { if (window.confirm(`Delete ${conferenceName(e)} on ${dayShort(e.date)}?`)) save(loadConferences().filter((x) => x.id !== e.id)); }}
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

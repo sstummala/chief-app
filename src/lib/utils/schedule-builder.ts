@@ -490,8 +490,18 @@ export function loadDayPlan(week: WeekSchedule, dateIso: string): DayPlan {
   return week.dayPlans?.[dateIso] ?? emptyDayPlan();
 }
 
+/** Saves one day. The rest of the week is read again first: `week` can be a page's old copy. */
 export function setDayPlan(week: WeekSchedule, dateIso: string, plan: DayPlan): WeekSchedule {
-  const updated: WeekSchedule = { ...week, dayPlans: { ...(week.dayPlans ?? {}), [dateIso]: plan } };
+  const now = loadWeekSchedule(week.rotationName, week.weekMonday);
+  const updated: WeekSchedule = { ...now, dayPlans: { ...(now.dayPlans ?? {}), [dateIso]: plan } };
+  saveWeekSchedule(updated);
+  return updated;
+}
+
+/** Saves a few of the week's settings, the same way. */
+export function setWeekHeader(week: WeekSchedule, fields: Partial<WeekHeader>): WeekSchedule {
+  const now = loadWeekSchedule(week.rotationName, week.weekMonday);
+  const updated: WeekSchedule = { ...now, header: { ...(now.header ?? {}), ...fields } };
   saveWeekSchedule(updated);
   return updated;
 }

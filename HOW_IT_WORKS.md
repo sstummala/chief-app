@@ -49,6 +49,11 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **A page left open no longer undoes newer work (2026-12-27):** with Nightly email open in two tabs or windows, saving one day used to put back that window's old copy of the whole week. Now a save changes only that day, or only that week setting, and keeps the rest. Coming back to the page reads the plan again. Conferences and their check-offs, the weekly team, and the initials and MRN choices work the same way.
+- **Safer Epic paste (2026-12-27):**
+  - *Two days in one paste.* The app used to put every case on one day without a word. Now it names the days it found, and Add stays off until she pastes one day at a time or ticks that they are all on the day shown. If the list names one day and she is adding it to another, it says so.
+  - *A line that starts with a time is never dropped.* If the app can't tell the operation, the line is shown under "not read" so she can add it by hand.
+  - *Initials and MRN are erased on time.* They used to be erased only when a page that uses them was opened. Now opening any page, or coming back to one left open, erases them once their week is over. If the app stays closed, they go the next time it is opened.
 - **Surgeries in normal wording (2026-12-27, her ask):** Epic's "HYSTERECTOMY, TOTAL, LAPAROSCOPIC, WITH BILATERAL SALPINGECTOMY" now reads "Total laparoscopic hysterectomy with bilateral salpingectomy", in the emails, the plan, the lists before adding, and the suggested names.
   - *No word is lost.* Every word and side is kept, and only "of" and "and" can be added ("EXCISION, LESION, VULVA" becomes "Excision of vulvar lesion"). D&C, LEEP, BSO, IUD and names such as Mirena keep their capitals.
   - *When the order would be a guess, it stays.* In "SALPINGECTOMY, BILATERAL, OOPHORECTOMY" it isn't clear what "bilateral" goes with, so only the capitals change. The same goes for a name that is cut off.

@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { eraseOldPhiOnReturn } from '@/lib/utils/or-paste';
+import { localToday } from '@/lib/utils/schedule-builder';
 import { DEFAULT_CASE_CONFERENCE_URL, loadCaseConferenceUrl } from '@/lib/utils/case-conference-link';
 
 const LINKS = [
@@ -23,6 +25,7 @@ export function ChiefNav() {
   const pathname = usePathname();
   const [learnUrl, setLearnUrl] = useState(DEFAULT_CASE_CONFERENCE_URL);
   useEffect(() => setLearnUrl(loadCaseConferenceUrl()), []);
+  useEffect(() => eraseOldPhiOnReturn(localToday), []);
   // On a phone the row scrolls sideways: keep the page she is on in view.
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {

@@ -310,7 +310,7 @@ export function readOrPaste(text: string): OrPaste {
       if (procCell && caseLike && hasNames) unsure.push('the Procedure column is empty, this is from another one');
     }
     // A room on a line of its own is for the lines under it. One on a case is that case's only.
-    if (!procCell) { if (caseLike) out.unread.push(line); else if (roomHere) room = roomHere; continue; }
+    if (!procCell) { if (caseLike || /^\d{1,2}:?\d{2}\b/.test(line)) out.unread.push(line); else if (roomHere) room = roomHere; continue; }
 
     const surgeonMatch = line.match(SURGEON);
     // In a cell of its own the surname is all of what comes before the comma: "Garcia Lopez, Ana, MD".
@@ -604,6 +604,14 @@ export function loadOrPhi(todayIso: string): OrPhiStore {
   const purged = purgeOldPhi(store, todayIso);
   saveOrPhi(purged);
   return purged;
+}
+
+/** Erase last week's now, and each time she comes back to a page left open. Every page runs this (ChiefNav). */
+export function eraseOldPhiOnReturn(today: () => string): () => void {
+  const erase = () => void loadOrPhi(today());
+  erase();
+  window.addEventListener('focus', erase);
+  return () => window.removeEventListener('focus', erase);
 }
 
 export function saveOrPhi(store: OrPhiStore): void {

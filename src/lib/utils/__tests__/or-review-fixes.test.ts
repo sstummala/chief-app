@@ -391,3 +391,9 @@ for (const [text, name] of [['INSERTION, TAN…', 'INSERTION, TANDEM AND OVOID']
 assert.ok(!suggestNames('WOUND EXPLO…', '', [], true).some((n) => /EXPLORATORY$/.test(n.name)));
 const cysto = { ...emptyDayPlan(), or: [one('KFK OR 1', ['7:30 AM TVH, BS, USLS, CYSTO'], 'Quill OR')] };
 assert.ok(!checkDay(cysto, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-12', [], {}).some((c) => /cut off/.test(c.text)));
+
+// A line that starts with a time but names no operation the app knows is shown, not dropped (2026-12-27).
+{
+  const t = readOrPaste('KFK OR 02\n0730 TLH, BS Dr. Quill\n0900 Zorbing Dr. Quill\n11:15 Zorbing Dr. Quill');
+  assert.deepEqual([t.cases.length, t.unread], [1, ['0900 Zorbing Dr. Quill', '11:15 Zorbing Dr. Quill']]);
+}
