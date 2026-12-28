@@ -50,6 +50,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Safer Excel reader (2026-12-28, her OK):** the tool that reads the master schedule and the student file had two known security problems. It is replaced with its maker's fixed version. Nothing changes on screen.
 - **Team list with students, cell numbers and coverage (2026-12-28, her ask):**
   - *Students are on the list.* "Load student schedule (.xlsx)" reads the coordinator's file, shows what it found, and saves only when she presses Save. Each student is on the list for their own dates. Loading a corrected file replaces the earlier students for those dates, and students she typed stay. Weeks on services she doesn't run, such as OB, are left out and named. Student ID numbers are not kept.
   - *Cell numbers.* The residents' numbers come from the file's second sheet. The January file had none for the students, so she types those on the team list. Numbers print in the weekly and start-of-rotation emails for the service she is on.
@@ -272,6 +273,7 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 - Beeper has no start-of-rotation defaults yet (her Beeper examples were weekly plans only).
 - Should the Outlook button open Outlook on the web instead of the Mac app? (The setting exists; there is no switch on screen yet.)
 
+- Who is the R1 float? The January to June 2027 master schedule has none (only "R2 Float" and "Float", which is R3s), so an R1 week suggests "Cover it ourselves".
 - Where do the students' cell numbers come from? The January 2027 file has numbers for the residents only.
 - The coverage suggestions follow her "usually" rule (2026-12-28). If the program keeps a list of who covers, the app could use it.
 - R2 backup plan (who covers beeper, antepartum or REI when someone is out): left for after her first block (2026-12-24, her pick). The Jan–Jun export has no backup row to build it from.
