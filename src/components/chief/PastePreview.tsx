@@ -7,10 +7,10 @@ import { Button } from '@/components/ui/button';
 import { mondayOfIso } from '@/lib/utils/chief-emails';
 import { nextWorkday, type ScheduleResident } from '@/lib/utils/schedule-builder';
 import type { MasterSchedule } from '@/lib/utils/master-schedule';
-import { AlreadyThere, PasteLeftOut, PastedCases, OrImagesReview, usePickedNames } from '@/components/chief/OrImageReview';
+import { AlreadyThere, PasteDays, PasteLeftOut, PastedCases, OrImagesReview, usePickedNames } from '@/components/chief/OrImageReview';
 import { type PastedCase, savedName } from '@/lib/utils/or-paste';
 import {
-  applyAddresses, applyConferences, applyOrCases, applyServiceWeek, daysReplaced, leftOver, readPaste, savedOr, type Paste,
+  applyAddresses, applyConferences, applyOrCases, applyServiceWeek, dayProblem, daysReplaced, leftOver, readPaste, savedOr, type Paste,
 } from '@/lib/utils/paste-box';
 import { loadRotationTeams } from '@/lib/utils/rotation-team';
 import type { ChiefService } from '@/lib/utils/team-sync';
@@ -52,6 +52,7 @@ export function PastePreview({ text, today, roster, master, services, service: u
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   const [withPatients, setWithPatients] = useState(false);
   const [replaceOn, setReplaceOn] = useState<Record<string, boolean>>({});
+  const [allOn, setAllOn] = useState<string | null>(null);
 
   const forced = services.find((s) => s.name === pickedService);
   const found = useMemo(
@@ -77,6 +78,8 @@ export function PastePreview({ text, today, roster, master, services, service: u
 
   const others = paste.kind === 'or' ? leftOver(service.name, date, cases) : [];
   const dayKey = `${service.name}|${date}`;
+  const askDay = paste.kind === 'or' && dayProblem(paste.days, date) === 'several' && allOn !== date;
+  const unanswered = others.length > 0 && replaceOn[dayKey] === undefined;
   const replaced = paste.kind === 'service' ? daysReplaced(paste) : [];
 
   function add() {
@@ -155,6 +158,7 @@ export function PastePreview({ text, today, roster, master, services, service: u
               </select>
             </label>
           </div>
+          <PasteDays days={paste.days} date={date} value={allOn === date} onChange={(ok) => setAllOn(ok ? date : null)} />
           <PastedCases cases={cases} withPatients={withPatients} onFix={fixCase} />
           <PasteLeftOut paste={paste} />
           <label className="flex items-start gap-2 text-[13px]">
@@ -170,9 +174,9 @@ export function PastePreview({ text, today, roster, master, services, service: u
       {others.length > 0 && <AlreadyThere key={dayKey} date={date} cases={others} value={replaceOn[dayKey]} onChange={(v) => setReplaceOn((cur) => ({ ...cur, [dayKey]: v }))} />}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={add} disabled={others.length > 0 && replaceOn[dayKey] === undefined}>{replaced.length ? 'Replace and add' : 'Add'}</Button>
+        <Button size="sm" onClick={add} disabled={askDay || unanswered}>{replaced.length ? 'Replace and add' : 'Add'}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        {others.length > 0 && replaceOn[dayKey] === undefined && <span className="text-[13px] text-muted-foreground">Answer the question above first</span>}
+        {(askDay || unanswered) && <span className="text-[13px] text-muted-foreground">{askDay ? 'Check the day above first' : 'Answer the question above first'}</span>}
       </div>
     </section>
   );

@@ -1,6 +1,6 @@
 // Made-up patients, MRNs and surgeons only.
 import assert from 'node:assert/strict';
-import { addCases, caseLine, parseOrPaste, purgeOldPhi, scrubProcedure, withPhi } from '../or-paste';
+import { addCases, caseLine, eraseOldPhiOnReturn, parseOrPaste, purgeOldPhi, scrubProcedure, withPhi } from '../or-paste';
 import { keepKey } from '../backup';
 import { STORAGE_KEYS } from '../storage-keys';
 
@@ -54,3 +54,20 @@ const merged = addCases(
 );
 assert.deepEqual(merged.map((b) => [b.room, b.residentIds, b.cases]), [['KFK OR 2', ['f'], ['07:30 TLH, BS, cystoscopy', '11:00 Dx lsc']]]);
 console.log('or-paste ok');
+
+// Opening the app on any page erases last week's initials and MRNs, not only Nightly email (2026-12-27).
+{
+  const kept = new Map<string, string>([[STORAGE_KEYS.OR_PHI, JSON.stringify(store)]]);
+  const page = new EventTarget();
+  Object.assign(globalThis, {
+    window: page,
+    localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) },
+  });
+  let today = '2027-01-08';
+  const stop = eraseOldPhiOnReturn(() => today);
+  assert.ok(kept.has(STORAGE_KEYS.OR_PHI), 'kept for its own week');
+  today = '2027-01-11';
+  page.dispatchEvent(new Event('focus'));
+  assert.equal(kept.has(STORAGE_KEYS.OR_PHI), false, 'gone the next Monday, on coming back to a page left open');
+  stop();
+}

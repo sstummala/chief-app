@@ -17,7 +17,7 @@ import { nextEmailDay, nightTeam, serviceForNight, sundayPostCall } from '@/lib/
 import { loadMyName } from '@/lib/utils/conference-prep';
 import {
   addResident, clearUnavailable, loadAllConfigs, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule,
-  localToday, mondayOf, nextWorkday, saveWeekSchedule, setUnavailable, personTag,
+  localToday, mondayOf, nextWorkday, setUnavailable, setWeekHeader, personTag,
   type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekSchedule,
 } from '@/lib/utils/schedule-builder';
 import {
@@ -94,6 +94,27 @@ export default function NightlyPlanPage() {
     setWeek(loadWeekSchedule(service.name, mondayOf(dateIso)));
   }, [mounted, service, dateIso]);
 
+  // Coming back to this page after saving in another tab: read everything again,
+  // so an edit here starts from the plan as it is now.
+  useEffect(() => {
+    if (!mounted || !service || !dateIso) return;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      setRoster(loadResidents());
+      setUnavailabilityState(loadUnavailability());
+      setMaster(loadMasterSchedule());
+      setRotationTeams(loadRotationTeams());
+      setConfig(loadRotationConfig(service.name));
+      setWeek(loadWeekSchedule(service.name, mondayOf(dateIso)));
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [mounted, service, dateIso]);
+
   const savedPlanJson = week && dateIso ? JSON.stringify(week.dayPlans?.[dateIso] ?? {}) : '';
   // Who is on this service that day: the master schedule's residents, plus what she changed
   // (shared with the "Ready for you" draft on This week).
@@ -123,7 +144,7 @@ export default function NightlyPlanPage() {
   const scheduleIds = team ? roster.filter((r) => team.team.some((t) => sameName(t.name, r.name))).map((r) => r.id) : [];
 
   function saveRotTeam(t: RotationTeam) {
-    const next = upsertTeam(rotationTeams, t);
+    const next = upsertTeam(loadRotationTeams(), t);
     saveRotationTeams(next);
     setRotationTeams(next);
   }
@@ -151,9 +172,7 @@ export default function NightlyPlanPage() {
 
   function putWeekendCall() {
     if (!week || !weekendText) return;
-    const updated = { ...week, header: { ...(week.header ?? {}), weekendCall: weekendText } };
-    saveWeekSchedule(updated);
-    setWeek(updated);
+    setWeek(setWeekHeader(week, { weekendCall: weekendText }));
     toast.success("Weekend call added. It prints in Friday's email.");
   }
 

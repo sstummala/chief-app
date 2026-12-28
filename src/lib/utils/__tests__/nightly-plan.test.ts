@@ -35,6 +35,20 @@ async function main() {
   const or = (ids: string[], label = 'Dood OR', extra: object = {}) => ({ id: label, label, residentIds: ids, cases: [], ...extra });
   const withPager = (p: Plan, svc: string, id: string): Plan => ({ ...p, services: { ...(p.services ?? {}), [svc]: { ...(p.services?.[svc] ?? {}), pagerId: id } } });
 
+  // ── a page left open never undoes what was saved elsewhere since ──
+  {
+    const old = sb.loadWeekSchedule('Stale', sb.mondayOf(TUE)); // the page opened here
+    sb.setDayPlan(sb.loadWeekSchedule('Stale', sb.mondayOf(TUE)), WED, { ...blank, or: [or(['b'])] }); // another tab
+    sb.setWeekHeader(sb.loadWeekSchedule('Stale', sb.mondayOf(TUE)), { weekendCall: 'Fri Alpha' });
+    const after = sb.setDayPlan(old, TUE, { ...blank, or: [or(['a'])] });
+    assert.deepEqual(sb.loadDayPlan(after, WED).or[0].residentIds, ['b'], 'the other day is kept');
+    assert.equal(after.header?.weekendCall, 'Fri Alpha', 'the header is kept');
+    const again = sb.setWeekHeader(old, { signOff: 'Dr. A' } as never);
+    assert.deepEqual(sb.loadDayPlan(again, TUE).or[0].residentIds, ['a']);
+    assert.equal(again.header?.weekendCall, 'Fri Alpha');
+    assert.deepEqual(sb.loadWeekSchedule('Stale', sb.mondayOf(TUE)), again, 'what is shown is what is stored');
+  }
+
   // ── dates and tags ──
   assert.equal(sb.mondayOf(THU), '2026-10-19');
   assert.equal(sb.nextWorkday(new Date(2026, 9, 23, 20)), '2026-10-26', 'Friday night plans Monday');

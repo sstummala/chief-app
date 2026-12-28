@@ -27,7 +27,7 @@ import { missingFromRoster, type ChiefService } from './team-sync';
 export type Paste =
   | { kind: 'conferences'; events: ConferenceEvent[] }
   | { kind: 'service'; service: ChiefService; week: ServiceEmailWeek }
-  | { kind: 'or'; cases: PastedCase[]; canceled: PastedCase[]; unread: string[]; date: string | null }
+  | { kind: 'or'; cases: PastedCase[]; canceled: PastedCase[]; unread: string[]; date: string | null; /** Every workday the text names. */ days: string[] }
   | { kind: 'addresses'; addresses: AddressBook };
 
 export interface PasteContext {
@@ -58,7 +58,7 @@ export function readPaste(text: string, ctx: PasteContext, service?: ChiefServic
     if (week) out.push({ kind: 'service', service: svc, week });
   }
   const { cases, canceled, unread } = readOrPaste(text);
-  if (cases.length) out.push({ kind: 'or', cases, canceled, unread, date: dateIn(text, ctx.today) });
+  if (cases.length) out.push({ kind: 'or', cases, canceled, unread, date: dateIn(text, ctx.today), days: datesIn(text, ctx.today) });
   if (out.length) return out;
 
   const addresses = addressesIn(text);
@@ -160,8 +160,20 @@ export function knownPlaces(): string[] {
   return [...new Set(rooms.map((r) => r.match(/^\s*(\S.*?)\s*OR\s*\d+[A-Z]?\s*$/)?.[1] ?? '').filter(Boolean))];
 }
 
-/** The one workday in the next two weeks the text names, if there is exactly one. Birth dates are in the past. */
+/** The one workday in the next two weeks the text names, if there is exactly one. */
 export function dateIn(text: string, today: string): string | null {
+  const days = datesIn(text, today);
+  return days.length === 1 ? days[0] : null;
+}
+
+/** Before a pasted list goes on `date`: does it name several days, or another one? */
+export function dayProblem(days: string[], date: string): 'several' | 'other' | null {
+  if (days.length > 1) return 'several';
+  return days.length && days[0] !== date ? 'other' : null;
+}
+
+/** Every workday in the next two weeks the text names. Birth dates are in the past. */
+export function datesIn(text: string, today: string): string[] {
   const last = new Date(Date.parse(today + 'T12:00:00Z') + 14 * 86_400_000).toISOString().slice(0, 10);
   const found = new Set<string>();
   const add = (y: number, m: string, d: string) => {
@@ -179,7 +191,7 @@ export function dateIn(text: string, today: string): string | null {
     const month = String(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[1].toLowerCase()) + 1);
     for (const y of m[3] ? [Number(m[3])] : [Number(today.slice(0, 4)), Number(today.slice(0, 4)) + 1]) add(y, month, m[2]);
   }
-  return found.size === 1 ? [...found][0] : null;
+  return [...found].sort();
 }
 
 /**
