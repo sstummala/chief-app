@@ -958,7 +958,7 @@ export function removedLines(before: string, after: string): string[] {
 
 /**
  * Everything that differs, for the top of tonight's email. A case that only
- * changed its time or its room is one line ("8:00 AM LEEP (was 7:15 AM)"), not
+ * changed its time or its room is one line ("0800 LEEP (was 0715)"), not
  * a case added and another taken out. Only when one case fits: same operation,
  * same attending, gone from one place and new in one other.
  */
@@ -989,7 +989,7 @@ interface EmailLine { text: string; key: string; /** The case without its attend
 const sameTime = (line: string): string => { const at = minutesOf(line); return at === null ? line : `${at} ${line.replace(/^\s*\d{1,2}:?\d{2}\s*([AP]M)?[\s:-]*/i, '')}`; };
 
 /**
- * The lines of a night's email. A case says its own room ("KFK OR 04: 7:30 AM
+ * The lines of a night's email. A case says its own room ("KFK OR 04: 0730
  * TLH"), because on its own it doesn't tell which of two rooms it is in, and
  * its patient is looked up by that room (`withPhi`).
  */

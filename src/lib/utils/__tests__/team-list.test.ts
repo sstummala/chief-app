@@ -62,7 +62,7 @@ assert.ok(!coverOptions(master, beeper, 'Cedar', span).others.some((o) => ['Alde
 // The team stays the same; away is noted, coverage only when she picked it.
 const rows = () => teamRows(beeper, '2027-01-04', '2027-01-24', master, loadTeamData());
 assert.deepEqual(rows().map((r) => r.tag + r.name), ['R4Hazel', 'R2Cedar', 'R1Alder']);
-assert.equal(rowText(rows()[1]), 'Cedar (on vacation 1/11–1/15, coverage to be confirmed)');
+assert.equal(rowText(rows()[1]), 'Cedar (on vacation 1/11–1/15, coverage TBD)');
 saveCover('Cedar', '2027-01-11', 'Dogwood');
 saveCover('Alder', '2027-01-18', TEAM);
 setPhone('Cedar', '5551230001'); setPhone('Dogwood', '555 123 0002');
@@ -123,6 +123,13 @@ const plan = planStudentList(list, services, master, []);
 assert.deepEqual(plan.elsewhere, ['IMC OBN', 'UU OBD']);
 assert.deepEqual(plan.phones, { Hazel: '555-123-0003', Alder: '555-123-0004' });
 assert.deepEqual(plan.unmatched, ['Nobody Known']);
+// Under another last name on the schedule: only when she says who it is.
+{
+  const free = plan.missing[0];
+  const told = planStudentList({ ...list, residents: list.residents.map((r) => (r.name === 'Nobody Known' ? { ...r, phone: '555-123-0042' } : r)) }, services, master, [], { 'Nobody Known': free });
+  assert.equal(told.phones[free], '555-123-0042');
+  assert.ok(!Object.values(plan.phones).includes('555-123-0042'));
+}
 saveStudentList(list, plan);
 assert.equal(loadPhones().Hazel, '555-123-0003');
 assert.deepEqual(loadResidents().map((r) => r.name), ['Rowan Quill', 'Sage Alder', 'Teal Umber']);

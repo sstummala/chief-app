@@ -17,7 +17,7 @@
  * from that line or the last room heading above it ("KFK OR 02", "Area E OR 5");
  * the surgeon from "Dr. X", a cell ending in MD/DO, or a "Surgeon: X" cell.
  */
-import { readableCase, readableLine, startsWithPrint } from './case-wording';
+import { militaryLine, militaryTime, readableCase, readableLine, startsWithPrint } from './case-wording';
 import { VOCABULARY } from './gyn-words';
 import { sameName } from './master-schedule';
 import { attendingsOf, type AssignmentBlock } from './schedule-builder';
@@ -352,6 +352,7 @@ export function readOrPaste(text: string): OrPaste {
     if (scrubbed.odd) unsure.push(cells.length > 1 && patient ? 'check that no person is named in the procedure' : 'check the name, words that looked like a person were taken out');
     else if (maybe) unsure.push('check that no person is named in the procedure');
     if (/^\d{1,2}:\d\d\s*AM$/i.test(time ?? '') && parseInt(time!) % 12 < 6) unsure.push('check the time');
+    if (/^[1-5]:\d\d$/.test(time ?? '')) unsure.push('check the time, morning or afternoon');
     if (caseLike && !time) unsure.push('no time');
     if (caseLike && !surgeon) unsure.push('no attending');
     const where = roomHere ?? room;
@@ -378,7 +379,7 @@ const roomKey = (room: string | undefined) => (room ?? '').toLowerCase().replace
 
 /** The case line as it is saved and printed: time and procedure in normal wording, nothing else. */
 export function caseLine(c: PastedCase): string {
-  return [c.time, readableCase(c.procedure)].filter(Boolean).join(' ');
+  return [c.time && militaryTime(c.time), readableCase(c.procedure)].filter(Boolean).join(' ');
 }
 /** A plan saved in Epic's capitals reads as one saved now, so the same case is found in it. */
 const worded = (or: AssignmentBlock[]): AssignmentBlock[] => or.map((b) => (b.cases ? { ...b, cases: b.cases.map((l) => readableLine(l, attendingsOf(b))) } : b));
@@ -661,13 +662,14 @@ export function withPhi(email: string, dateIso: string, store: OrPhiStore): stri
   const tags = wordedTags(store.tags[dateIso]);
   let room: string | null = null;
   return email.split('\n').map((l) => {
-    const t = l.trim().replace(/^[-*•]\s*/, '');
+    const t = militaryLine(l.trim().replace(/^[-*•]\s*/, ''));
     // In a room two attendings share, the line ends in "(Quill)"; the tag was saved without it.
     const tag = room === null ? undefined : tags[`${room}|${t}`] ?? tags[`${room}|${t.replace(/ \([^()]+\)$/, '')}`];
     if (tag) return `${l} — ${tag}`;
-    // "KFK OR 04: 7:30 AM TLH", a line of the changes: it says its own room.
+    // "KFK OR 04: 0730 TLH", a line of the changes: it says its own room.
     const own = t.replace(/ \(was [^()]+\)$/, '').match(/^([^:]+): (.+)$/);
-    const ownTag = own ? tags[`${roomKey(own[1])}|${own[2]}`] ?? tags[`${roomKey(own[1])}|${own[2].replace(/ \([^()]+\)$/, '')}`] : undefined;
+    const said = own ? militaryLine(own[2]) : '';
+    const ownTag = own ? tags[`${roomKey(own[1])}|${said}`] ?? tags[`${roomKey(own[1])}|${said.replace(/ \([^()]+\)$/, '')}`] : undefined;
     if (ownTag) return `${l} — ${ownTag}`;
     // "HCH OR 07 (Quill): Elm, Birch". Any other heading ends the room, so a patient never lands on another room's case.
     const heading = minutesOf(t) === null ? t.match(/^([^:]+?)(?: \([^()]*\))?:(?:\s|$)/) : null;

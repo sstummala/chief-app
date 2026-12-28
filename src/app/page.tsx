@@ -704,7 +704,7 @@ export default function ThisWeekPage() {
             ))}
             {uncovered.map((u) => (
               <div key={`${u.name}${u.span.start}`} className="space-y-0.5 py-2">
-                <p className="text-[14.5px] font-medium">{u.name} (R{u.pgy}, {u.service.name}) needs coverage</p>
+                <p className="text-[14.5px] font-medium">{u.name} (R{u.pgy}, {u.service.name}): coverage TBD</p>
                 <CoverPicker name={u.name} pgy={u.pgy} span={u.span} service={u.service} master={input.master!} covers={input.covers ?? {}} onChange={(covers) => setInput({ ...input, covers })} />
               </div>
             ))}

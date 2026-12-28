@@ -98,7 +98,7 @@ assert.ok(w.body.includes('Weekend call (Fri 1/8)\n- R4 Fri/Sun: Elm\n- R4 Sat/M
 assert.ok(w.body.includes('Reminders\n- Evals due Friday'));
 assert.ok(w.body.endsWith('Thanks,\nShilpa'));
 assert.ok(!w.body.includes('Vacation this week'));
-assert.ok(weeklyEmail('2027-01-13', master, services, [], settings).body.includes('- UUMC GynOnc: Elm (R4), Alder (R3; on vacation 1/11–1/15, coverage to be confirmed)'));
+assert.ok(weeklyEmail('2027-01-13', master, services, [], settings).body.includes('- UUMC GynOnc: Elm (R4), Alder (R3; on vacation 1/11–1/15, coverage TBD)'));
 
 // Blocks: the GynOnc team changes when Alder moves to UU Gyn.
 const onc = services[0];
@@ -112,14 +112,14 @@ assert.ok(welcome.body.startsWith('Hi Elm, Alder,\n\nWelcome to UUMC GynOnc!'));
 assert.ok(welcome.body.includes('Team\n- R4: Elm\n- R3: Alder ('));
 assert.ok(welcome.body.includes('- Before rolling: negative UPT, T&S, CBC with diff, BMP/CMP'), 'her GynOnc expectations');
 assert.ok(welcome.body.includes('Your conferences this block\n- Wed 1/6 Pre-Op'));
-assert.ok(welcome.body.includes('- R3: Alder (on vacation 1/11–1/15, coverage to be confirmed)'));
+assert.ok(welcome.body.includes('- R3: Alder (on vacation 1/11–1/15, coverage TBD)'));
 assert.ok(!startOfRotationEmail(blocks[0], services[1], master, [], settings).body.includes('Expectations'), 'no default for Beeper');
 
 // IHC Gyn Onc defaults (modelled on her examples): roles sit next to names, sub-headings, logistics.
 const ihc = { ...onc, name: 'IHC / IMED Gyn' };
 const ihcMail = startOfRotationEmail(blocks[0], ihc, master, [], defaultSettings()).body;
 assert.ok(ihcMail.includes('- R4: Elm. Lead the service'), ihcMail);
-assert.ok(ihcMail.includes('coverage to be confirmed). Round as the chief assigns'));
+assert.ok(ihcMail.includes('coverage TBD). Round as the chief assigns'));
 assert.ok(ihcMail.includes('Expectations\nRounding\n- SOAP presentation'));
 assert.ok(ihcMail.includes('\n\nOR\n- Come prepared'));
 assert.ok(ihcMail.includes('- IMED day (6a–6p)'));

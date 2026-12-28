@@ -52,7 +52,7 @@ const merged = addCases(
   [{ id: 'z', label: 'Zinnia OR', room: 'KFK OR 2', residentIds: ['f'], cases: ['0730: TLH, BS'] }],
   [{ room: 'KFK OR 02', time: '07:30', procedure: 'TLH, BS, cystoscopy' }, { room: 'KFK OR 02', time: '11:00', procedure: 'Dx lsc' }],
 );
-assert.deepEqual(merged.map((b) => [b.room, b.residentIds, b.cases]), [['KFK OR 2', ['f'], ['07:30 TLH, BS, cystoscopy', '11:00 Dx lsc']]]);
+assert.deepEqual(merged.map((b) => [b.room, b.residentIds, b.cases]), [['KFK OR 2', ['f'], ['0730 TLH, BS, cystoscopy', '1100 Dx lsc']]]);
 console.log('or-paste ok');
 
 // Opening the app on any page erases last week's initials and MRNs, not only Nightly email (2026-12-27).
