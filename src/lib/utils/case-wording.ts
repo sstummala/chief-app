@@ -270,15 +270,33 @@ export function readableCase(name: string): string {
 
 /** What comes before the operation on a line: "7:30 AM ", "0730: ", "2.1 ", "TF ". */
 const LEAD = /^\s*(?:\d{1,2}:\d{2}(?:\s*[AP]M\b)?|\d{4}\b(?:\s*[AP]M\b)?|[A-Z]?\d{1,2}\.\d{1,2}|TF\b)[\s:–-]*/i;
-/** A saved line: its time and whose it is stay, the operation is worded. `attendings` are the ones of its room. */
+/**
+ * A start time in military time (2026-12-28, her ask): "1:15 PM" → "1315",
+ * "7:30" → "0730". A time from 1:00 to 5:59 with no AM or PM stays as written:
+ * it can be either, and the app doesn't guess. Anything else comes back unchanged.
+ */
+export function militaryTime(time: string): string {
+  const m = time.trim().match(/^(\d{1,2}):?([0-5]\d)\s*(?:([AP])\.?M\.?)?$/i);
+  if (!m) return time;
+  const hour = Number(m[1]);
+  if (hour > 23 || (!m[3] && m[1].length === 1 && hour < 6)) return time;
+  const h = m[3] && hour <= 12 ? (hour % 12) + (/p/i.test(m[3]) ? 12 : 0) : hour;
+  return `${String(h).padStart(2, '0')}${m[2]}`;
+}
+
+/** A line with the time it starts with in military time, the rest as it is. */
+export const militaryLine = (line: string): string => line.replace(/^(\s*)(\d{1,2}:?\d{2}\b(?:\s*[AP]M\b)?)/i, (_, space: string, time: string) => space + militaryTime(time));
+
+/** A saved line: its time in military time, whose it is as written, the operation worded. `attendings` are the ones of its room. */
 export function readableLine(line: string, attendings: string[] = []): string {
-  const lead = line.match(LEAD)?.[0] ?? '';
-  const rest = line.slice(lead.length);
+  const start = line.match(LEAD)?.[0] ?? '';
+  const rest = line.slice(start.length);
+  const lead = militaryLine(start);
   // " (Quill)" at the end, and "> Elm": people, as she wrote them.
   const whose = attendings.find((a) => rest.trimEnd().endsWith(` (${a})`));
   const people = whose ? rest.slice(rest.lastIndexOf(` (${whose})`)) : rest.match(/\s*(?:>.*|\((?=[^()]*[a-z])[A-Za-z][^()]*\)\s*)$/)?.[0] ?? '';
   const name = people ? rest.slice(0, -people.length) : rest;
-  return name.trim() ? lead + readableCase(name) + people : line;
+  return name.trim() ? lead + readableCase(name) + people : lead + rest;
 }
 
 const wordsOf = (s: string) => s.toLowerCase().replace(/(\.{2,}|…)/g, ' ').replace(/[^a-z0-9&?]+/g, ' ').trim().split(' ').filter(Boolean);

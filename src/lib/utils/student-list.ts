@@ -176,6 +176,10 @@ export interface StudentPlan {
   phones: Record<string, string>;
   /** Residents in the file the schedule does not list, or two people could be. */
   unmatched: string[];
+  /** Residents on the schedule the file has nobody for: one of them may be the unmatched one, under another last name. */
+  missing: string[];
+  /** Who she said an unmatched resident is. */
+  same: Record<string, string>;
 }
 
 /** The schedule's name for "Rowan Alder": "Alder", or "R. Alder" when two share it. */
@@ -188,21 +192,23 @@ function residentName(full: string, people: { name: string }[]): string | null {
   return byInitial.length === 1 ? byInitial[0].name : null;
 }
 
-/** What saving would do. */
-export function planStudentList(list: StudentList, services: ChiefService[], master: MasterSchedule | null, roster: ScheduleResident[]): StudentPlan {
+/** What saving would do. `same` is her answer for an unmatched resident: name in the file → name on the schedule. */
+export function planStudentList(list: StudentList, services: ChiefService[], master: MasterSchedule | null, roster: ScheduleResident[], same: Record<string, string> = {}): StudentPlan {
   const people = master?.people ?? roster.filter((r) => !r.role || r.role === 'resident');
   const on: StudentPlan['on'] = [], elsewhere = new Set<string>();
   for (const stay of list.stays) {
     const s = serviceFor(stay.place, services);
     if (s) on.push({ service: s.name, stay }); else elsewhere.add(stay.place);
   }
-  const phones: Record<string, string> = {}, unmatched: string[] = [];
+  const phones: Record<string, string> = {}, unmatched: string[] = [], found = new Set<string>();
   for (const r of list.residents) {
     const name = residentName(r.name, people);
-    if (!name) unmatched.push(r.name); else if (r.phone) phones[name] = r.phone;
+    if (name) found.add(name); else unmatched.push(r.name);
+    const who = name ?? same[r.name];
+    if (who && r.phone) phones[who] = r.phone;
   }
   for (const s of list.students) if (s.phone) phones[list.stays.find((x) => norm(x.name) === norm(s.name))?.name ?? s.name] = s.phone;
-  return { on, elsewhere: [...elsewhere].sort(), phones, unmatched };
+  return { on, elsewhere: [...elsewhere].sort(), phones, unmatched, missing: people.map((p) => p.name).filter((n) => !found.has(n)).sort(), same };
 }
 
 /**
@@ -228,6 +234,7 @@ export function saveStudentList(list: StudentList, plan: StudentPlan): void {
   // Two residents with one last name: neither is kept under it.
   const lasts = list.residents.map((r) => norm(lastWord(r.name)));
   for (const r of list.residents) if (lasts.filter((l) => l === norm(lastWord(r.name))).length === 1) add(lastWord(r.name), r.email);
+  for (const r of list.residents) if (plan.same[r.name]) add(lastWord(plan.same[r.name]), r.email);
   for (const s of list.students) add(addressKey(list.stays.find((x) => norm(x.name) === norm(s.name))?.name ?? s.name), s.email);
   saveAddressBook(book);
 }

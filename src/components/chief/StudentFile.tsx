@@ -29,6 +29,13 @@ export function StudentFile({ services, master, onSaved }: { services: ChiefServ
     }
   }
 
+  const isSame = (inFile: string, onSchedule: string) => setFound((f) => {
+    if (!f) return f;
+    const same = { ...f.plan.same };
+    if (onSchedule) same[inFile] = onSchedule; else delete same[inFile];
+    return { ...f, plan: planStudentList(f.list, services, master, loadResidents(), same) };
+  });
+
   function save() {
     if (!found) return;
     saveStudentList(found.list, found.plan);
@@ -62,11 +69,24 @@ export function StudentFile({ services, master, onSaved }: { services: ChiefServ
           })}
           <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
             {found.plan.elsewhere.length > 0 && <li>Weeks on {found.plan.elsewhere.join(', ')} are left out: not one of your services.</li>}
-            {numbers > 0 && <li>{numbers} cell number{numbers === 1 ? '' : 's'} to add. They replace the ones saved for the same people.</li>}
-            {noNumber > 0 && <li className="text-[var(--soon)]">{noNumber === found.list.students.length ? 'The file has no cell numbers for the students.' : `No cell number for ${noNumber} students.`} Type them on the team list.</li>}
-            {found.plan.unmatched.length > 0 && <li className="text-[var(--soon)]">Not matched to the master schedule, so left out: {found.plan.unmatched.join(', ')}.</li>}
+            {numbers > 0 && <li>{numbers} cell number{numbers === 1 ? '' : 's'} to save. The app keeps them for every rotation, and they replace the ones saved for the same people.</li>}
+            {noNumber > 0 && <li>{noNumber === found.list.students.length ? 'The file has no cell numbers for the students.' : `No cell number for ${noNumber} students.`} Add them in the email before you send it.</li>}
             {found.list.remarks.map((r) => <li key={r}>Also in the file: {r}</li>)}
           </ul>
+          {found.plan.unmatched.map((name) => (
+            <label key={name} className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-[var(--soon)]">{name} is not on the master schedule under that name.</span>
+              {found.plan.missing.length > 0 && (
+                <select
+                  value={found.plan.same[name] ?? ''} onChange={(e) => isSame(name, e.target.value)} aria-label={`Who is ${name} on the schedule?`}
+                  className="h-7 max-w-full rounded-md border border-input bg-background px-1.5 text-xs"
+                >
+                  <option value="">Leave out</option>
+                  {found.plan.missing.filter((m) => m === found.plan.same[name] || !Object.values(found.plan.same).includes(m)).map((m) => <option key={m} value={m}>Same person as {m}</option>)}
+                </select>
+              )}
+            </label>
+          ))}
           <div className="flex gap-2">
             <Button size="sm" onClick={save}>Save</Button>
             <Button size="sm" variant="ghost" onClick={() => setFound(null)}>Cancel</Button>

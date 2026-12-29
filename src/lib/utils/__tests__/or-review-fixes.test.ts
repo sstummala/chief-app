@@ -111,11 +111,11 @@ assert.equal(scrubProcedure('REPAIR, WOUND DEHISCENCE, ABDOMEN'), 'REPAIR, WOUND
 const hsu: AssignmentBlock = { id: 'h', label: 'Hsu OR', room: 'KFK OR 04', residentIds: ['r2'], cases: [] };
 const shared = [{ room: 'KFK OR 04', time: '7:30 AM', procedure: 'HYSTERECTOMY, VAGINAL', surgeon: 'Ortega' }, { room: 'KFK OR 04', time: '12:30 PM', procedure: 'LEEP', surgeon: 'Hsu' }];
 const once = addCases([hsu], shared);
-assert.deepEqual(once.map((b) => [b.label, b.cases, b.residentIds]), [['Ortega / Hsu OR', ['7:30 AM Vaginal hysterectomy (Ortega)', '12:30 PM LEEP (Hsu)'], ['r2']]]);
+assert.deepEqual(once.map((b) => [b.label, b.cases, b.residentIds]), [['Ortega / Hsu OR', ['0730 Vaginal hysterectomy (Ortega)', '1230 LEEP (Hsu)'], ['r2']]]);
 assert.deepEqual(addCases(once, shared), once, 'the same list again changes nothing');
 // A day saved with the room split before comes back together.
 const halves: AssignmentBlock[] = [{ ...hsu, cases: ['12:30 PM LEEP'] }, { id: 'o', label: 'Ortega OR', room: 'KFK OR 4', residentIds: ['r4'], cases: ['7:30 AM HYSTERECTOMY, VAGINAL'] }];
-assert.deepEqual(addCases(halves, shared).map((b) => [b.residentIds, b.cases]), [[['r2', 'r4'], ['7:30 AM Vaginal hysterectomy (Ortega)', '12:30 PM LEEP (Hsu)']]]);
+assert.deepEqual(addCases(halves, shared).map((b) => [b.residentIds, b.cases]), [[['r2', 'r4'], ['0730 Vaginal hysterectomy (Ortega)', '1230 LEEP (Hsu)']]]);
 // The attending who moves here brings the team; the block of whoever is elsewhere today goes there.
 const moved = addCases([hsu, { id: 'o', label: 'Ortega OR', room: 'KFK OR 01', residentIds: ['r4'], cases: [] }], [shared[0], { ...shared[1], room: 'KFK OR 07' }]);
 assert.deepEqual(moved.map((b) => [b.room, b.label, b.residentIds]), [['KFK OR 04', 'Ortega OR', ['r4']], ['KFK OR 07', 'Hsu OR', ['r2']]]);
@@ -124,10 +124,10 @@ assert.deepEqual(moved.map((b) => [b.room, b.label, b.residentIds]), [['KFK OR 0
 const mail = (or: AssignmentBlock[]) => formatNightEmail({ ...emptyDayPlan(), or }, { services: ['Benign Gyn'], pagers: [] } as never, '2027-01-11', people);
 const wasMail = mail([{ ...hsu, cases: ['7:30 AM LEEP'] }, { id: 'q', label: 'Quill OR', room: 'KFK OR 06', residentIds: ['r4'], cases: ['7:30 AM LEEP'] }]);
 const nowMail = mail([{ ...hsu, cases: ['7:30 AM D&C'] }, { id: 'q', label: 'Quill OR', room: 'KFK OR 06', residentIds: ['r4'], cases: ['7:30 AM D&C'] }]);
-assert.deepEqual(changedLines(wasMail, nowMail), ['KFK OR 04: 7:30 AM D&C', 'KFK OR 06: 7:30 AM D&C']);
-assert.deepEqual(removedLines(wasMail, nowMail), ['Removed from KFK OR 04: 7:30 AM LEEP', 'Removed from KFK OR 06: 7:30 AM LEEP']);
+assert.deepEqual(changedLines(wasMail, nowMail), ['KFK OR 04: 0730 D&C', 'KFK OR 06: 0730 D&C']);
+assert.deepEqual(removedLines(wasMail, nowMail), ['Removed from KFK OR 04: 0730 LEEP', 'Removed from KFK OR 06: 0730 LEEP']);
 // A whole room that goes still names each case that went with it.
-assert.deepEqual(removedLines(wasMail, mail([])), ['Removed: KFK OR 04 (Hsu)', 'Removed: KFK OR 06 (Quill)', 'Removed from KFK OR 04: 7:30 AM LEEP', 'Removed from KFK OR 06: 7:30 AM LEEP']);
+assert.deepEqual(removedLines(wasMail, mail([])), ['Removed: KFK OR 04 (Hsu)', 'Removed: KFK OR 06 (Quill)', 'Removed from KFK OR 04: 0730 LEEP', 'Removed from KFK OR 06: 0730 LEEP']);
 const tagged = tagCases({ tags: {}, include: {} }, '2027-01-11', [{ room: 'KFK OR 04', time: '7:30 AM', procedure: 'D&C', mrn: '11111111' }, { room: 'KFK OR 06', time: '7:30 AM', procedure: 'D&C', mrn: '22222222' }]);
 const told = withPhi(`Changes:\n- ${changedLines(wasMail, nowMail).join('\n- ')}\n- ${removedLines(nowMail, wasMail).join('\n- ')}\n\n${nowMail}`, '2027-01-11', tagged);
 for (const l of told.split('\n')) if (/^- KFK/.test(l)) assert.ok(l.endsWith(/OR 04/.test(l) ? '— 11111111' : '— 22222222'), l);
@@ -172,11 +172,11 @@ const pair: AssignmentBlock = { id: 'q', label: 'Quill OR', room: 'KFK OR 04', r
 const handed = [{ room: 'KFK OR 04', time: '7:30 AM', procedure: 'LEEP', surgeon: 'Quill' }, { room: 'KFK OR 04', time: '9:30 AM', procedure: 'D&C', surgeon: 'Okafor' }];
 assert.equal(casesNotIn([pair], handed).length, 0);
 const after = addCases([pair], handed);
-assert.deepEqual(after.map((b) => [b.label, b.cases]), [['Quill / Okafor OR', ['7:30 AM LEEP (Quill)', '9:30 AM D&C (Okafor)']]]);
-assert.ok(changedLines(mail([pair]), mail(after)).includes('KFK OR 04: 9:30 AM D&C (now Okafor)'));
+assert.deepEqual(after.map((b) => [b.label, b.cases]), [['Quill / Okafor OR', ['0730 LEEP (Quill)', '0930 D&C (Okafor)']]]);
+assert.ok(changedLines(mail([pair]), mail(after)).includes('KFK OR 04: 0930 D&C (now Okafor)'));
 assert.ok(!changedLines(mail([pair]), mail(after)).some((l) => /LEEP/.test(l)));
 assert.deepEqual(removedLines(mail([pair]), mail(after)), []);
-assert.deepEqual(addCases([{ ...pair, cases: ['9:30 AM D&C'] }], [handed[1]]).map((b) => [b.label, b.cases]), [['Okafor OR', ['9:30 AM D&C']]]);
+assert.deepEqual(addCases([{ ...pair, cases: ['9:30 AM D&C'] }], [handed[1]]).map((b) => [b.label, b.cases]), [['Okafor OR', ['0930 D&C']]]);
 // A pager carried to someone post-call or away moves on, to someone operating if there is no one else.
 const carried = { ...emptyDayPlan(), or: [{ ...pair, residentIds: ['r4'] }], services: { 'Benign Gyn': { pagerId: 'r2' } } } as never;
 assert.equal(freePagers(carried, gyn, '2027-01-12', [person('r4', 4), person('r2', 2)], {}, new Map(), ['r2']).plan.services!['Benign Gyn'].pagerId, 'r4');
@@ -189,7 +189,7 @@ assert.deepEqual(read(`7:30 AM\tIn Room\nIMC OR 11\t\tRoe, Mia\n42 y.o. / F\t111
 assert.deepEqual(readOrPaste([head, row('7:30 AM', 'In Recovery HCH OR 07', 'Roe, Mia', '11112224', 'LEEP', 'Quill, Anna, MD')].join('\n')).cases.map((c) => c.room), ['HCH OR 07']);
 // A room started from a shared day only names who operates there today.
 const stale: AssignmentBlock = { id: 's', label: 'Quill / Okafor / Hsu OR', room: 'KFK OR 04', residentIds: ['r4'], cases: [] };
-assert.deepEqual(addCases([stale], [handed[0]]).map((b) => [b.label, b.cases]), [['Quill OR', ['7:30 AM LEEP']]]);
+assert.deepEqual(addCases([stale], [handed[0]]).map((b) => [b.label, b.cases]), [['Quill OR', ['0730 LEEP']]]);
 assert.deepEqual(addCases([stale], handed).map((b) => b.label), ['Quill / Okafor OR']);
 assert.ok(checkDay({ ...emptyDayPlan(), or: [{ ...stale, cases: ['7:30 AM LEEP (Quill)'] }] }, gyn, '2027-01-12', people, {}).some((c) => /Hsu has no case there/.test(c.text)));
 // At IHC a room nobody placed is not known to be GynOnc.
@@ -223,7 +223,7 @@ assert.equal(savedName([fullDay], cutOne), 'Port placement, intraperitoneal');
 assert.equal(savedName([fullDay], { ...cutOne, surgeon: 'Okafor' }), null);
 assert.equal(savedName([fullDay], { ...cutOne, time: '9:30 AM' }), null);
 assert.equal(savedName([fullDay], { ...cutOne, procedure: 'PORT PLACEMENT' }), null, 'only a name that is cut off');
-assert.deepEqual(addCases([fullDay], withSavedNames([fullDay], [cutOne, { ...cutOne, time: '9:30 AM', procedure: 'D&C' }])).map((b) => b.cases), [['07:30 Port placement, intraperitoneal', '9:30 AM D&C']]);
+assert.deepEqual(addCases([fullDay], withSavedNames([fullDay], [cutOne, { ...cutOne, time: '9:30 AM', procedure: 'D&C' }])).map((b) => b.cases), [['0730 Port placement, intraperitoneal', '0930 D&C']]);
 // One case, its time written two ways, has not changed.
 assert.deepEqual([changedLines, removedLines].map((f) => f(mail([fullDay]), mail([{ ...fullDay, cases: ['07:30 PORT PLACEMENT, INTRAPERITONEAL', '0930 D&C'] }]))), [[], []]);
 // The radical hysterectomy before the vulvectomy, when one senior is there.
@@ -237,11 +237,11 @@ assert.ok(!offered('MYOMECTOMY ABDO…').some((n) => /ABDOMEN/.test(n)));
 // A new time or another OR is one change, not a case added and another taken out.
 const one = (room: string, cases: string[], label = 'Quill OR'): AssignmentBlock => ({ id: room, label, room, residentIds: ['r4'], cases });
 const early = mail([one('KFK OR 11', ['7:15 AM LEEP', '9:00 AM D&C'])]);
-assert.deepEqual(whatChanged(early, mail([one('KFK OR 11', ['8:00 AM LEEP', '9:00 AM D&C'])])), ['KFK OR 11: 8:00 AM LEEP (was 7:15 AM)']);
-assert.ok(whatChanged(early, mail([one('KFK OR 11', ['9:00 AM D&C']), one('KFK OR 12', ['7:15 AM LEEP'])])).includes('KFK OR 12: 7:15 AM LEEP (was in KFK OR 11)'));
+assert.deepEqual(whatChanged(early, mail([one('KFK OR 11', ['8:00 AM LEEP', '9:00 AM D&C'])])), ['KFK OR 11: 0800 LEEP (was 0715)']);
+assert.ok(whatChanged(early, mail([one('KFK OR 11', ['9:00 AM D&C']), one('KFK OR 12', ['7:15 AM LEEP'])])).includes('KFK OR 12: 0715 LEEP (was in KFK OR 11)'));
 // Two could be the one that moved, or it has another attending: say what is gone and what is new.
-assert.deepEqual(whatChanged(mail([one('KFK OR 11', ['7:15 AM LEEP', '8:00 AM LEEP'])]), mail([one('KFK OR 11', ['1:00 PM LEEP'])])), ['KFK OR 11: 1:00 PM LEEP', 'Removed from KFK OR 11: 7:15 AM LEEP', 'Removed from KFK OR 11: 8:00 AM LEEP']);
-assert.ok(whatChanged(early, mail([one('KFK OR 11', ['9:00 AM D&C']), one('KFK OR 12', ['8:00 AM LEEP'], 'Hsu OR')])).includes('Removed from KFK OR 11: 7:15 AM LEEP'));
+assert.deepEqual(whatChanged(mail([one('KFK OR 11', ['7:15 AM LEEP', '8:00 AM LEEP'])]), mail([one('KFK OR 11', ['1:00 PM LEEP'])])), ['KFK OR 11: 1300 LEEP', 'Removed from KFK OR 11: 0715 LEEP', 'Removed from KFK OR 11: 0800 LEEP']);
+assert.ok(whatChanged(early, mail([one('KFK OR 11', ['9:00 AM D&C']), one('KFK OR 12', ['8:00 AM LEEP'], 'Hsu OR')])).includes('Removed from KFK OR 11: 0715 LEEP'));
 // Its patient still joins on that line.
 const late = { room: 'KFK OR 11', time: '8:00 AM', procedure: 'LEEP', initials: 'AB', mrn: '1234567' };
 const lateTags = { ...tagCases({ include: {}, tags: {} } as never, '2027-01-11', [late]) };
@@ -290,7 +290,7 @@ const placed = [one('KFK OR 11', ['5:20 PM CERCLAGE'])];
 const again = { room: 'OR', time: '5:20 PM', procedure: 'CERCLAGE', surgeon: 'Quill' };
 assert.equal(savedRoom(placed, again), 'KFK OR 11');
 assert.equal(savedRoom(placed, { ...again, surgeon: 'Hsu' }), null);
-assert.deepEqual(addCases(placed, withSavedNames(placed, [again])).map((b) => [b.room, b.cases]), [['KFK OR 11', ['5:20 PM Cerclage']]]);
+assert.deepEqual(addCases(placed, withSavedNames(placed, [again])).map((b) => [b.room, b.cases]), [['KFK OR 11', ['1720 Cerclage']]]);
 // The R2 takes the prolapse repair, the R1 the Bartholin and IUD room.
 const prolapse = { ...emptyDayPlan(), or: [{ ...pair, id: 'a', room: 'KFK OR 1', residentIds: ['r1'], cases: ['7:30 AM COLPORRHAPHY, ANTERIOR AND POSTERIOR'] }, { ...pair, id: 'b', room: 'KFK OR 2', residentIds: ['r2'], cases: ['7:30 AM LABIAPLASTY', '9:00 AM IUD REMOVAL', '10:00 AM MARSUPIALIZATION, BARTHOLIN CYST'] }] };
 assert.deepEqual(spreadResidents(prolapse, { services: ['Benign Gyn'] }, [person('r1', 1), person('r2', 2)]).or.map((b) => b.residentIds), [['r2'], ['r1']]);

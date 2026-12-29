@@ -50,12 +50,15 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Case times in military time (2026-12-28, her ask):** every case time now reads like 0730 or 1315: in the emails, the plan, the lists she checks before adding, and "Changes from the weekly plan". Epic's "1:15 PM" is turned into 1315 when it comes in, and plans already saved with AM and PM read the same way. She can still type either. If a time such as "1:45" has no AM or PM, the app asks which one it is.
+- **R1 coverage is TBD (2026-12-28, her rule):** there is no R1 float. When an R1 is out, coverage is usually another R1 and not known ahead, so the email says "coverage TBD" until she picks someone. The list to pick from starts with the other R1s, and "Cover it ourselves" is at the end.
+- **Residents' cell numbers stay in the app (2026-12-28, her ask):** saving the coordinator's file keeps the number of every resident on the schedule, for all rotations. If someone is listed under another last name, the app asks who it is before saving. She types the students' numbers in the final email herself, so the app no longer reminds her about them.
 - **Safer Excel reader (2026-12-28, her OK):** the tool that reads the master schedule and the student file had two known security problems. It is replaced with its maker's fixed version. Nothing changes on screen.
 - **Team list with students, cell numbers and coverage (2026-12-28, her ask):**
   - *Students are on the list.* "Load student schedule (.xlsx)" reads the coordinator's file, shows what it found, and saves only when she presses Save. Each student is on the list for their own dates. Loading a corrected file replaces the earlier students for those dates, and students she typed stay. Weeks on services she doesn't run, such as OB, are left out and named. Student ID numbers are not kept.
-  - *Cell numbers.* The residents' numbers come from the file's second sheet. The January file had none for the students, so she types those on the team list. Numbers print in the weekly and start-of-rotation emails for the service she is on.
+  - *Cell numbers.* The residents' numbers come from the file's second sheet. The file has none for the students. Numbers print in the weekly and start-of-rotation emails for the service she is on.
   - *The team stays the same during a vacation.* The person stays on the list with "on vacation 1/11–1/15" beside them, instead of being dropped.
-  - *Who covers.* The app suggests the float of the same class (R1 float for an R1, R2 float for an R2, an R3 or R4 on float for an R3 or R4), and "Cover it ourselves" for an R1. She can pick anyone else. It is only a suggestion: until she picks, the email says "coverage to be confirmed", and Heads-up on This week lists it. The person she picks joins the nightly plan for those days.
+  - *Who covers.* The app suggests the float of the same class (R2 float for an R2, an R3 or R4 on float for an R3 or R4). She can pick anyone else. It is only a suggestion: until she picks, the email says "coverage TBD", and Heads-up on This week lists it. The person she picks joins the nightly plan for those days.
   - *Student evaluations* now also list the students on her service that week, not only those named in a nightly plan.
   - *Request box:* students' names are no longer sent to Claude. They go as "Student 1", "Student 2", and the app puts the names back on her screen.
 - **A page left open no longer undoes newer work (2026-12-27):** with Nightly email open in two tabs or windows, saving one day used to put back that window's old copy of the whole week. Now a save changes only that day, or only that week setting, and keeps the rest. Coming back to the page reads the plan again. Conferences and their check-offs, the weekly team, and the initials and MRN choices work the same way.
@@ -273,8 +276,6 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 - Beeper has no start-of-rotation defaults yet (her Beeper examples were weekly plans only).
 - Should the Outlook button open Outlook on the web instead of the Mac app? (The setting exists; there is no switch on screen yet.)
 
-- Who is the R1 float? The January to June 2027 master schedule has none (only "R2 Float" and "Float", which is R3s), so an R1 week suggests "Cover it ourselves".
-- Where do the students' cell numbers come from? The January 2027 file has numbers for the residents only.
 - The coverage suggestions follow her "usually" rule (2026-12-28). If the program keeps a list of who covers, the app could use it.
 - R2 backup plan (who covers beeper, antepartum or REI when someone is out): left for after her first block (2026-12-24, her pick). The Jan–Jun export has no backup row to build it from.
 - The request box covers the nightly plan only. Should it also handle conferences, call swaps or to-dos? See how she uses it first.

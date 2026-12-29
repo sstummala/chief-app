@@ -10,10 +10,14 @@ export const RUBRIC = [
 ];
 
 const minutes = (t) => {
-  const m = String(t).match(/(\d{1,2}):?(\d{2})\s*([AP])?/i);
+  const m = String(t).match(/(\d{1,2}):?(\d{2})(?:\s*([AP])M\b)?/i); // the whole AM or PM: "0915 Pelvic" is the morning
   if (!m) return null;
   return (Number(m[1]) % 12) * 60 + Number(m[2]) + (/p/i.test(m[3] ?? '') || (!m[3] && Number(m[1]) >= 12) ? 720 : 0);
 };
+/** "1:15 PM" → "1315", the way every email writes it (2026-12-28). Its own code, not the app's. */
+export const military = (t) => { const m = minutes(t); return `${String(Math.floor(m / 60)).padStart(2, '0')}${String(m % 60).padStart(2, '0')}`; };
+/** A case time still written with AM or PM. */
+export const civilian = (line) => /\d{1,2}:\d{2}\s*[AP]M\b/i.test(line);
 const plain = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
 const room = (s) => plain(s).replace(/\b0+(?=\d)/g, '');
 
@@ -23,7 +27,7 @@ const room = (s) => plain(s).replace(/\b0+(?=\d)/g, '');
 const SITE = { vulvar: 'vulva', vaginal: 'vagina', cervical: 'cervix', uterine: 'uterus', abdominal: 'abdomen', urethral: 'urethra', perineal: 'perineum', ovarian: 'ovary' };
 const bag = (s) => plain(s).split(' ').filter((w) => w && !['of', 'and', '&'].includes(w)).map((w) => SITE[w] ?? w).sort().join(' ');
 /** The operation on a line of an email: without its time, its attending and its initials and MRN. */
-export const caseOn = (line) => line.replace(/ \(was [^()]*\)$/, '').replace(/ — .*$/, '').replace(/^.*?\d{1,2}:\d{2}\s*[AP]M\s*/i, '');
+export const caseOn = (line) => line.replace(/ \(was [^()]*\)$/, '').replace(/ — .*$/, '').replace(/^.*?(?:\b\d{4}\b|\d{1,2}:\d{2}\s*[AP]M)\s*/i, '');
 export const says = (line, c) => [caseOn(line), caseOn(line).replace(/ \([^()]*\)$/, '')].some((l) => bag(l) === bag(c.procedure));
 /** Still the way Epic shouts it. */
 export const shouted = (line) => /\b[A-Z]{6,}\b/.test(caseOn(line).replace(/\([^()]*\)$/, '')) || /ectomy, (total|laparoscopic|vaginal|abdominal|radical)(,|$| with| \()/i.test(caseOn(line));
@@ -53,7 +57,7 @@ function orsIn(lines) {
   const out = [];
   for (const l of lines) {
     const m = l.match(/^[\s\-•*]*(.*?\bOR\s*\d+.*?):\s*(.*)$/);
-    if (m && !/^\s*\d{1,2}:\d\d/.test(l.replace(/^[\s\-•*]+/, ''))) out.push({ head: m[1], who: m[2], cases: [] });
+    if (m && !/^\s*(?:\d{1,2}:\d\d|\d{4}\b)/.test(l.replace(/^[\s\-•*]+/, ''))) out.push({ head: m[1], who: m[2], cases: [] });
     else if (/^[\s\-•*]*OR \(.*?\):/.test(l)) out.push({ head: '', who: '', cases: [], end: true }); // a case with no OR yet
     else if (out.length && /^\s{2,}/.test(l) && l.trim()) out.at(-1).cases.push(l.replace(/^[\s\-•*]+/, '')); 
     else if (l.trim() && !/^\s/.test(l) && out.length) out.push({ head: '', who: '', cases: [], end: true });
@@ -80,7 +84,10 @@ export function readEmail(lines, cases, roomFirst) {
     const names = inRoom.size > 1 ? hits[0].l : `${hits[0].o.head} ${hits[0].l}`;
     if (plain(names).includes(plain(c.surgeon))) right++; else faults.push(`${c.time} ${c.room}: attending ${c.surgeon} not named`);
   }
-  for (const l of ors.flatMap((o) => o.cases)) if (shouted(l)) faults.push(`not in normal wording: ${l}`);
+  for (const l of ors.flatMap((o) => o.cases)) {
+    if (shouted(l)) faults.push(`not in normal wording: ${l}`);
+    if (civilian(l)) faults.push(`not in military time: ${l}`);
+  }
   const extra = ors.reduce((n, o) => n + o.cases.length, 0) - used;
   if (extra > 0) faults.push(`${extra} line(s) that should not be there or are wrong`);
   const rooms = [...new Set(want.map((c) => c.room))];

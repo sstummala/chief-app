@@ -68,10 +68,10 @@ const mon = addCases([], [
 ]);
 mon[0].residentIds = ['elm'];
 const now = [{ room: 'KFK OR 05', surgeon: 'Kim', time: '11:30 AM', procedure: 'LABIAPLASTY' }, { room: 'KFK OR 8', surgeon: 'Holm', time: '9:00 AM', procedure: 'HYMENECTOMY' }];
-assert.deepEqual(casesNotIn(mon, now).map((c) => `${c.room} ${c.line}`), ['KFK OR 5 7:30 AM Suction D&C', 'KFK OR 5 10:00 AM Labiaplasty', 'KFK OR 12 9:00 AM Hymenectomy']);
-assert.deepEqual(addCases(mon, now, true).map((b) => [orName(b), b.cases, b.residentIds]), [['KFK OR 5 (Kim)', ['11:30 AM Labiaplasty'], ['elm']], ['KFK OR 8 (Holm)', ['9:00 AM Hymenectomy'], []]]);
+assert.deepEqual(casesNotIn(mon, now).map((c) => `${c.room} ${c.line}`), ['KFK OR 5 0730 Suction D&C', 'KFK OR 5 1000 Labiaplasty', 'KFK OR 12 0900 Hymenectomy']);
+assert.deepEqual(addCases(mon, now, true).map((b) => [orName(b), b.cases, b.residentIds]), [['KFK OR 5 (Kim)', ['1130 Labiaplasty'], ['elm']], ['KFK OR 8 (Holm)', ['0900 Hymenectomy'], []]]);
 assert.equal(addCases(mon, now).flatMap((b) => b.cases).length, 5, 'kept when she keeps them');
-assert.deepEqual(casesNotIn(mon, mon.flatMap((b) => b.cases.map((l) => ({ room: b.room!, time: l.slice(0, l.indexOf('M') + 1), procedure: l.slice(l.indexOf('M') + 2) })))), []);
+assert.deepEqual(casesNotIn(mon, mon.flatMap((b) => b.cases.map((l) => ({ room: b.room!, time: l.slice(0, 4), procedure: l.slice(5) })))), []);
 
 // A case without a time, and two at once, are said before the email goes.
 const odd = { ...emptyDayPlan(), or: [{ ...shared[0], cases: ['0730 LEEP', '0730 TLH', 'CYSTOSCOPY'] }] };

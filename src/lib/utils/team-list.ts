@@ -6,11 +6,12 @@
  *     away, never dropped.
  *   • Cell numbers are on it.
  *   • Someone out usually has coverage: an R2 the R2 float; an R3 or R4 the
- *     float or someone else; an R1 the R1 float, or the team covers it.
+ *     float or someone else. An R1 has no float: it is usually another R1, to be
+ *     determined that week, or the team covers it.
  *
  * "Usually" means the app only suggests. Nothing says who really covers (the
- * Coverage calendar lists who is away), so the email says "coverage to be
- * confirmed" until she picks someone.
+ * Coverage calendar lists who is away), so the email says "coverage
+ * TBD" until she picks someone.
  *
  * Cell numbers and student names stay in this browser: localStorage only, never sent anywhere by the app.
  */
@@ -246,7 +247,7 @@ export const weekdayFrom = (d: string) => { let x = d; while (isWeekend(x)) x = 
 export const weekdayBack = (d: string) => { let x = d; while (isWeekend(x)) x = addDays(x, -1); return x; };
 
 const coverText = (a: TeamRow['away'][number], phones: boolean) =>
-  (!a.cover ? 'coverage to be confirmed' : a.cover === TEAM ? 'the team is covering' : `${a.cover} covering${phones && a.coverPhone ? ` ${a.coverPhone}` : ''}`);
+  (!a.cover ? 'coverage TBD' : a.cover === TEAM ? 'the team is covering' : `${a.cover} covering${phones && a.coverPhone ? ` ${a.coverPhone}` : ''}`);
 
 /** What stands after the name: cell number, time away and who covers, dates. */
 export function rowNotes(row: TeamRow, phones = true): string[] {

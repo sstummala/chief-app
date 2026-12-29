@@ -12,7 +12,7 @@ import {
 } from '@/lib/utils/or-image';
 import { imagesIn, isImage, readWords } from '@/lib/utils/or-image-reader';
 import { CUT, loadUsedNames, looksMisread, suggestNames, usedBefore, withThisWeek, type NameSuggestion, type UsedName } from '@/lib/utils/case-names';
-import { readableCase } from '@/lib/utils/case-wording';
+import { militaryTime, readableCase } from '@/lib/utils/case-wording';
 import { NO_ROOM, caseLine, type OrPaste, type PastedCase } from '@/lib/utils/or-paste';
 import { dateIn, dayProblem, knownPlaces, knownSurgeons, weeksToFill, workdaysFrom } from '@/lib/utils/paste-box';
 
@@ -42,7 +42,7 @@ const newRow = (c: CaseDraft, used: UsedName[]): Row => {
   const doubt = c.procedure && c.state.procedure === 'ok' && !c.cut && looksMisread(c.procedure, used);
   const state = doubt ? { ...c.state, procedure: 'check' as const } : c.state;
   const shown = ALL_FIELDS.filter((k) => state[k] !== 'ok' || (k === 'procedure' && (c.cut || !c.procedure.trim())) || (k === 'room' && !c.room.trim()));
-  return { ...c, state, shown, or: c.room.trim(), id: crypto.randomUUID(), ...(c.canceled ? { out: true } : {}) };
+  return { ...c, time: militaryTime(c.time), state, shown, or: c.room.trim(), id: crypto.randomUUID(), ...(c.canceled ? { out: true } : {}) };
 };
 const sameRoom = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/0+(?=\d)/g, '');
 /** The rows under one heading per OR, rooms in order, each row with its place on the screenshot. */
@@ -308,7 +308,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
   };
   // The button she pressed is gone, so the row itself takes over for the keyboard.
   const focusRow = (id: string) => requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-row="${id}"]`)?.focus({ preventScroll: true }));
-  const settle = (key: string, id: string) => change(key, id, (r) => (r.typing || r.or !== r.room.trim() ? { ...r, typing: false, or: r.room.trim() } : r));
+  const settle = (key: string, id: string) => change(key, id, (r) => (r.typing || r.or !== r.room.trim() || r.time !== militaryTime(r.time) ? { ...r, typing: false, or: r.room.trim(), time: militaryTime(r.time) } : r));
   // Closing the row moves what is under it. While she is pressing a button there, wait, or her click lands on nothing.
   const pressing = useRef(false);
   useEffect(() => {
@@ -698,7 +698,7 @@ export function PastedCases({ cases, withPatients, onFix }: { cases: PastedCase[
                   {editing && (
                     <div className="mb-1 grid gap-x-3 sm:grid-cols-2">
                       {named && <FixLine label="OR" value={c.room} onDone={(room) => onFix(c, { room })} />}
-                      <FixLine label="Time" value={c.time ?? ''} placeholder="7:30 AM" onDone={(time) => onFix(c, { time })} />
+                      <FixLine label="Time" value={militaryTime(c.time ?? '')} placeholder="0730" onDone={(time) => onFix(c, { time: militaryTime(time) })} />
                       <FixLine label="Attending" value={c.surgeon ?? ''} onDone={(surgeon) => onFix(c, { surgeon })} />
                       {!misread && <FixLine label="Case name" value={c.procedure} onDone={(procedure) => onFix(c, { procedure })} />}
                     </div>

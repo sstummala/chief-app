@@ -1071,7 +1071,8 @@ export function caseProblem(c: CaseDraft): string | null {
   if (!c.procedure.trim()) return 'Type the procedure, or remove this case.';
   if (c.procedure.includes(UNREADABLE)) return `Replace ${UNREADABLE} with the word in the picture.`;
   if (!c.room.trim()) return 'Type the room.';
-  if (c.time.trim() && !new RegExp(`^${TIME.source}$`, 'i').test(c.time.trim())) return 'The time should look like 0730 or 7:30.';
+  if (c.time.trim() && !new RegExp(`^${TIME.source}$`, 'i').test(c.time.trim())) return 'The time should look like 0730 or 1315.';
+  if (/^[1-5]:\d\d$/.test(c.time.trim())) return `Is ${c.time.trim()} morning or afternoon? Type it like 1345.`;
   if (c.mrn.trim() && !/^\d{6,10}$/.test(c.mrn.trim())) return 'The MRN should be 6 to 10 digits.';
   if (!c.withoutPatient && patientIn(c.procedure)) return `"${patientIn(c.procedure)}" looks like a person's name. Take it out, or drop the comma.`;
   if (!cleaned(c)) return 'That procedure looks like a name or number.';
