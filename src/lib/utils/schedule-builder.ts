@@ -27,12 +27,54 @@ export interface ScheduleResident {
   pgyLevel: 1 | 2 | 3 | 4;
   /** Absent = resident. Students (MS2–MS4, sub-Is) and PAs share the team but not resident rules. */
   role?: 'resident' | 'student' | 'pa';
-  /** Built-in half day each week, e.g. R1 Wednesday PM continuity clinic. Weekday 1 = Monday. */
-  continuity?: { weekday: 1 | 2 | 3 | 4 | 5; half: 'AM' | 'PM' };
+  /** Built-in half day each week, e.g. R1 Wednesday PM continuity clinic. Weekday 1 = Monday. Older single entry; see `clinicDays`. */
+  continuity?: ClinicDay;
+  /** Recurring clinic half days, as many as she sets (2026-12-31, her ask: juniors have more than one). Read both through `clinicDaysOf`. */
+  clinicDays?: ClinicDay[];
   /** Weekdays this person is regularly off (e.g. a PA off Wednesdays). 1 = Monday. */
   offWeekdays?: number[];
   /** Students: the dates they are on a service, and on no other day (theirs change on another calendar than the residents'). */
   stints?: { service: string; start: string; end: string; /** From the coordinator's file; a newer file replaces it. */ fromList?: true }[];
+}
+
+/** One recurring clinic half day. Weekday 1 = Monday. */
+export interface ClinicDay { weekday: 1 | 2 | 3 | 4 | 5; half: 'AM' | 'PM' }
+
+/** Every recurring clinic half day this person has, Monday AM first. */
+export function clinicDaysOf(r: Pick<ScheduleResident, 'continuity' | 'clinicDays'>): ClinicDay[] {
+  const all = [...(r.continuity ? [r.continuity] : []), ...(r.clinicDays ?? [])];
+  const seen = new Set<string>();
+  return all
+    .filter((d) => { const k = `${d.weekday}-${d.half}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => a.weekday - b.weekday || (a.half === b.half ? 0 : a.half === 'AM' ? -1 : 1));
+}
+
+/** The halves of a weekday this person is in recurring clinic: [], ['AM'], ['PM'] or ['AM', 'PM']. */
+export function clinicHalvesOn(r: Pick<ScheduleResident, 'continuity' | 'clinicDays'>, weekday: number): ('AM' | 'PM')[] {
+  return clinicDaysOf(r).filter((d) => d.weekday === weekday).map((d) => d.half);
+}
+
+/** "AM", "PM" or "AM/PM": how a clinic day reads next to a name. */
+export const halvesText = (halves: ('AM' | 'PM')[]) => halves.join('/');
+
+/**
+ * The name a person goes by in the emails. Residents are written as the
+ * schedule writes them (last names). Students come from the coordinator's file
+ * with their full name, so they are written by last name too (2026-12-31, her
+ * ask), with a first initial when two people on the team share it.
+ */
+export function emailName(r: ScheduleResident, team: ScheduleResident[]): string {
+  const parts = r.name.trim().split(/\s+/);
+  if (r.role !== 'student' || parts.length < 2) return r.name;
+  const last = parts[parts.length - 1];
+  const lastOf = (p: ScheduleResident) => p.name.trim().split(/\s+/).pop()!.toLowerCase();
+  const shared = team.some((p) => p.id !== r.id && lastOf(p) === last.toLowerCase());
+  return shared ? `${parts[0][0]}. ${last}` : last;
+}
+
+/** The team with students under their email names; everything else unchanged. */
+export function withEmailNames(team: ScheduleResident[]): ScheduleResident[] {
+  return team.map((r) => (r.role === 'student' ? { ...r, name: emailName(r, team) } : r));
 }
 
 /** "R3", "MS" or "PA" — the tag shown next to a name. */
@@ -92,7 +134,9 @@ export interface AssignmentBlock {
   id: string;
   label: string;          // e.g. "Dood OR", "Tondo-Steele Farmington"
   residentIds: string[];  // 1+ residents, in display order
-  note?: string;          // free text, e.g. "AM only" — not structured AM/PM
+  note?: string;          // free text, e.g. "AM only"
+  /** Clinic blocks: the half day, printed as "AM Clinic: …" (2026-12-31). Absent = read from the note, else all day. */
+  half?: 'AM' | 'PM';
   /** OR blocks: the room, e.g. "HCH OR 07". */
   room?: string;
   /** OR blocks: one line per case as it reads in the email, e.g. "7.2 XL, interval debulk, HIPEC". */
@@ -101,6 +145,14 @@ export interface AssignmentBlock {
   service?: string;
   /** OR blocks: hospital heading it prints under in the by-person email, e.g. "IMC", "LDS". */
   site?: string;
+}
+
+/** A clinic block's half day: as she set it, else "AM"/"PM" in its note or name ("AM only"), else none (all day). */
+export function clinicHalfOf(block: Pick<AssignmentBlock, 'half' | 'note' | 'label'>): 'AM' | 'PM' | undefined {
+  if (block.half) return block.half;
+  const text = `${block.note ?? ''} ${block.label}`;
+  const am = /\bAM\b/i.test(text), pm = /\bPM\b/i.test(text);
+  return am && !pm ? 'AM' : pm && !am ? 'PM' : undefined;
 }
 
 /** The attendings an OR block is for: "Dood OR" → Dood; "Quill / Marsh OR" → both. */
@@ -123,7 +175,11 @@ export interface ServiceDay {
   location?: string;           // e.g. "HCH pre-op"
   teamIds?: string[];          // who rounds on this service
   census?: string;             // e.g. "3 in house"
+  /** Holds the pager all day, or in the morning when `pagerPmId` is set. */
   pagerId?: string | null;
+  /** Holds it in the afternoon (2026-12-31, her ask: AM vs PM). */
+  pagerPmId?: string | null;
+  /** The pager assist (shown as "assist"; was called backup). */
   pagerBackupId?: string | null;
   /** Handoff or split, printed after the holder, e.g. "AM > Tummala PM". */
   pagerNote?: string;
@@ -255,7 +311,7 @@ function saveResidents(residents: ScheduleResident[]): void {
 export function addResident(
   name: string,
   pgyLevel: 1 | 2 | 3 | 4,
-  extra: Pick<ScheduleResident, 'role' | 'continuity' | 'offWeekdays' | 'stints'> = {},
+  extra: Pick<ScheduleResident, 'role' | 'continuity' | 'clinicDays' | 'offWeekdays' | 'stints'> = {},
 ): ScheduleResident[] {
   const residents = loadResidents();
   const updated = [...residents, { id: crypto.randomUUID(), name, pgyLevel, ...extra }];

@@ -126,8 +126,8 @@ async function main() {
     personNotes: { d: 'do NOT come to HCH in the AM' },
   }, ONC, FRI, team, { onCall: [{ label: 'Gyn Onc', byDay: { 5: 'Dood' } }], weekendCall: 'UofU Sat: Alpha', signOff: 'Thanks,\nTeam' });
   assert.match(email, /^Friday 10\/23\nRounds: \(Alpha, Echo\) w\/ Maurer at 0830 in HCH pre-op/);
-  assert.match(email, /Bedell SoJo: No resident\/student/);
-  assert.match(email, /Pager: Delta AM > Bravo PM; Alpha backup/);
+  assert.match(email, /\nClinic: No resident\/student \(Bedell SoJo\)\n/);
+  assert.match(email, /Pager: Delta AM > Bravo PM; Alpha assist/);
   assert.match(email, /KFK OR 02 \(KTS\): Bravo, Delta\n {4}2\.1 EUA, vulvar biopsies > Delta/);
   assert.match(email, /Delta: do NOT come to HCH in the AM/);
   assert.match(email, /Gyn Onc on call: Dood/);

@@ -56,7 +56,7 @@ export function prefillDay(input: PrefillInput): Prefill {
     plan = startFrom(prev);
     // startFrom leaves pagers blank; carry the holder and backup too.
     for (const [svc, s] of Object.entries(prev.services ?? {})) {
-      plan.services![svc] = { ...plan.services![svc], pagerId: s.pagerId ?? null, pagerBackupId: s.pagerBackupId ?? null, pagerNote: s.pagerNote };
+      plan.services![svc] = { ...plan.services![svc], pagerId: s.pagerId ?? null, pagerPmId: s.pagerPmId ?? null, pagerBackupId: s.pagerBackupId ?? null, pagerNote: s.pagerNote };
     }
     plan.overnightId = undefined; // overnight alternates nights; suggested, not carried
     filled.push('rounding, pagers, clinic and OR rooms');
@@ -69,6 +69,7 @@ export function prefillDay(input: PrefillInput): Prefill {
     const s: ServiceDay = { ...(plan.services?.[svc] ?? {}) };
     s.teamIds = keep(s.teamIds, ok);
     if (s.pagerId && !ok(s.pagerId)) s.pagerId = null;
+    if (s.pagerPmId && !ok(s.pagerPmId)) s.pagerPmId = null;
     if (s.pagerBackupId && !ok(s.pagerBackupId)) s.pagerBackupId = null;
     const d = defaults[svc] ?? {};
     if (!s.time && d.time) s.time = d.time;
@@ -154,6 +155,8 @@ export function namesOf(ids: string[] | undefined | null, byId: Map<string, Sche
 /** One line for a service, e.g. "Dood · 0700 HCH pre-op · Alpha, Bravo · pager Bravo". */
 export function serviceSummary(s: ServiceDay, byId: Map<string, ScheduleResident>, fallbackAttending?: string): string {
   const when = [s.time, s.location].filter(Boolean).join(' ');
-  const pager = s.pagerId ? `pager ${byId.get(s.pagerId)?.name ?? '?'}${s.pagerBackupId ? ` (backup ${byId.get(s.pagerBackupId)?.name ?? '?'})` : ''}` : '';
+  const nameOf = (id: string) => byId.get(id)?.name ?? '?';
+  const who = s.pagerId && s.pagerPmId && s.pagerPmId !== s.pagerId ? `${nameOf(s.pagerId)} AM, ${nameOf(s.pagerPmId)} PM` : s.pagerId ? nameOf(s.pagerId) : '';
+  const pager = who ? `pager ${who}${s.pagerBackupId ? ` (assist ${nameOf(s.pagerBackupId)})` : ''}` : '';
   return [s.attending || fallbackAttending, when, namesOf(s.teamIds, byId), s.census, pager].filter(Boolean).join(' · ');
 }

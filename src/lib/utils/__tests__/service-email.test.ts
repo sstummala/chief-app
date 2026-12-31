@@ -196,7 +196,7 @@ assert.ok(!JSON.stringify(bp).includes('555'), 'phone numbers are never kept');
 const week = formatWeekEmail(u.days, { services: ['Onc'] }, ['2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07'], uuRoster, { ...u.header, signOff: 'Alder' });
 assert.ok(week.includes('tentative schedule for the week of 8/3'));
 assert.ok(week.includes('Monday, 8/3\n- Round w/ Quill\n- OR Coverage\n   - KFK OR 2 (Quill): Alder Chief, Birch Hyphen-Name\n      - 2.1: Lsc USO'));
-assert.ok(week.includes('- Reed KFK clinic: Cedar Senior'));
+assert.ok(week.includes('- Clinic: Cedar Senior (Reed KFK)'), week);
 assert.ok(week.includes('Wednesday, 8/5\n- Round w/ Sage\n- Conference: AM Conference'));
 assert.ok(!week.includes('Tuesday'), 'empty days are left out');
 assert.ok(week.includes('Weekend team\nFriday/Sunday: Chief, Other'));

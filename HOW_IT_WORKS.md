@@ -50,6 +50,12 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Nightly email, her Dec 31 notes (2026-12-31):**
+  - *Clinic is one line per half day:* "AM Clinic: Elm, Fir", "PM Clinic: Oak", and "Clinic: …" for anyone there all day ("Clinic: None" when nobody is). A clinic block has AM / PM / All day buttons; a site she types prints after the name, "PM Clinic: Oak (Zinnia)".
+  - *Recurring clinic days:* in the roster (Edit roster, then tap a name), "Clinic every week" takes as many half days as a person has, e.g. Tue AM and Fri PM for an R2. They go on that day's clinic line by themselves, and the planner treats them like the old continuity half day (no OR suggestion, pager checks). The older single continuity setting still counts.
+  - *Pager:* each service's pager can change hands at noon (holder, then "PM pager") and can have an assist: "Pager: Elm AM, Fir PM; Oak assist". The assist is the old "backup", renamed.
+  - *Students by last name:* the emails write students the way the schedule writes residents, by last name ("Alder"), with a first initial when two share one ("S. Birch"). The roster keeps their full names.
+  - *Copy and paste:* Copy now also puts a formatted version on the clipboard, so Outlook gets one line per line in its own font, with the date, headings and labels ("PM Clinic:") in bold. Plain-text places still get the plain text.
 - **Case times in military time (2026-12-28, her ask):** every case time now reads like 0730 or 1315: in the emails, the plan, the lists she checks before adding, and "Changes from the weekly plan". Epic's "1:15 PM" is turned into 1315 when it comes in, and plans already saved with AM and PM read the same way. She can still type either. If a time such as "1:45" has no AM or PM, the app asks which one it is.
 - **R1 coverage is TBD (2026-12-28, her rule):** there is no R1 float. When an R1 is out, coverage is usually another R1 and not known ahead, so the email says "coverage TBD" until she picks someone. The list to pick from starts with the other R1s, and "Cover it ourselves" is at the end.
 - **Residents' cell numbers stay in the app (2026-12-28, her ask):** saving the coordinator's file keeps the number of every resident on the schedule, for all rotations. If someone is listed under another last name, the app asks who it is before saving. She types the students' numbers in the final email herself, so the app no longer reminds her about them.

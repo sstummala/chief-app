@@ -54,6 +54,7 @@ export function studentsIn(weeks: WeekSchedule[], roster: ScheduleResident[], fr
     for (const s of Object.values(plan.services ?? {})) {
       (s.teamIds ?? []).forEach((id) => ids.add(id));
       if (s.pagerId) ids.add(s.pagerId);
+      if (s.pagerPmId) ids.add(s.pagerPmId);
     }
   }
   // Or on one of her services by their dates, planned or not.

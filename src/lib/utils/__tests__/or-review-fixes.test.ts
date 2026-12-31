@@ -204,7 +204,7 @@ assert.deepEqual(suggestDay(paged, gyn, '2027-01-12', duo, {}, new Map([['r3', {
 assert.deepEqual(suggestDay(paged, gyn, '2027-01-12', [duo[0]], {}, new Map(), [], true).plan.or[0].residentIds, ['r2'], 'no one else');
 const tuesday = { ...person('r2', 2), continuity: { weekday: 2 as const, half: 'PM' as const } };
 const idle = { ...paged, or: [] };
-assert.ok(checkDay(idle, gyn, '2027-01-12', [tuesday, duo[1]], {}).some((c) => /has the Benign Gyn pager and has PM continuity clinic/.test(c.text)));
+assert.ok(checkDay(idle, gyn, '2027-01-12', [tuesday, duo[1]], {}).some((c) => /has the Benign Gyn pager and has PM clinic/.test(c.text)));
 assert.equal(freePagers(idle, gyn, '2027-01-12', [tuesday, duo[1]], {}, new Map()).plan.services!['Benign Gyn'].pagerId, 'r3');
 assert.ok(!checkDay(idle, gyn, '2027-01-13', [tuesday, duo[1]], {}).some((c) => /continuity/.test(c.text)));
 // The Onc pager isn't given to an R1, but she is told one is free.
