@@ -76,7 +76,7 @@ assert.deepEqual(plan.or[0].residentIds, ['c'], 'the original plan is not change
 console.log('rotation-team ok');
 
 // The repeating week shows in the emails by itself.
-import { formatNightEmail, formatWeekEmail, standingNotes } from '../nightly-plan';
+import { clinicLines, formatNightEmail, formatWeekEmail, standingNotes } from '../nightly-plan';
 const team2: ScheduleResident[] = [
   { id: 'c', name: 'Cora Chief', pgyLevel: 4 },
   { id: 'i', name: 'Ivy Intern', pgyLevel: 1, continuity: { weekday: 3, half: 'PM' } },
@@ -84,18 +84,19 @@ const team2: ScheduleResident[] = [
 ];
 const wed = '2027-01-06';
 const day: DayPlan = { clinic: [], or: [{ id: 'o', label: 'Quill OR', residentIds: ['c'] }] };
-assert.deepEqual(standingNotes(team2, wed, day), ['Ivy Intern PM continuity clinic', 'Pat Assistant off']);
-assert.deepEqual(standingNotes(team2, wed, { ...day, extraNote: 'Intern PM clinic' }), ['Pat Assistant off'], 'not repeated when already written');
+assert.deepEqual(standingNotes(team2, wed, day), ['Pat Assistant off'], 'recurring clinic is on the clinic line now');
+assert.deepEqual(clinicLines(day, team2, wed), ['PM Clinic: Ivy Intern']);
+assert.deepEqual(clinicLines({ ...day, extraNote: 'Intern PM clinic' }, team2, wed), ['Clinic: None'], 'not repeated when already written');
 const night = formatNightEmail(day, { services: ['Onc'], emailStyle: 'sections' }, wed, team2, { standing: { 3: 'Pre-op 0700' } });
 assert.ok(night.includes('Conference: Pre-op 0700'), night);
-assert.ok(night.includes('Ivy Intern PM continuity clinic'));
+assert.ok(night.includes('\nPM Clinic: Ivy Intern\n'), night);
 assert.ok(formatNightEmail({ ...day, conference: 'M&M' }, { services: ['Onc'], emailStyle: 'sections' }, wed, team2, { standing: { 3: 'Pre-op 0700' } }).includes('Conference: M&M'), 'typed conference wins');
 const ihc = formatNightEmail(day, { services: ['Onc', 'Benign'], emailStyle: 'by-person' }, wed, team2, {});
-assert.ok(ihc.includes('R1: Ivy Intern - PM continuity clinic'), ihc);
+assert.ok(ihc.includes('R1: Ivy Intern - PM clinic'), ihc);
 const wk = formatWeekEmail({ [wed]: day }, { services: ['Onc'] }, ['2027-01-04', '2027-01-05', wed], team2, { standing: { 3: 'Pre-op 0700' } });
 assert.ok(wk.includes('Team\n- R4: Cora Chief\n- R1: Ivy Intern, Wednesday PM clinic\n- PA: Pat Assistant, off Wednesday'), wk);
 assert.ok(wk.includes('- Conference: Pre-op 0700'));
-assert.ok(wk.includes('- Ivy Intern PM continuity clinic'));
+assert.ok(wk.includes('- PM Clinic: Ivy Intern'), wk);
 
 console.log('standing week ok');
 
@@ -120,7 +121,7 @@ assert.deepEqual(empty.or[0].residentIds, [], 'input not changed');
 const wedPlan: DayPlan = { clinic: [{ id: 'k', label: 'Reed KFK', residentIds: ['c'] }], or: [{ id: 'o', label: 'Quill OR', residentIds: ['c', 'i'] }], services: { Onc: { pagerId: 't' } } };
 const flags = checkDay(wedPlan, cfg, '2027-01-06', crew, {}, ['t']).map((x) => x.text);
 assert.ok(flags.some((f) => /Cora Chief is double-booked/.test(f)), flags.join('\n'));
-assert.ok(flags.some((f) => /Ivy Intern has PM continuity clinic Wednesdays but is in the OR/.test(f)));
+assert.ok(flags.some((f) => /Ivy Intern has PM clinic Wednesdays but is in the OR/.test(f)));
 assert.ok(flags.some((f) => /Tess Third holds the Onc pager but is post-call/.test(f)));
 assert.deepEqual(sundayCallIds(['R4 Fri/Sun: Chief, Other', 'R1 Sat: Intern'], crew), ['c']);
 

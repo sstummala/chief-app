@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseQuickAdd } from '../todos';
 import { attendingsIn, myBlocks } from '../evaluations';
 import { mentionsPatient, parseOrPaste, scrubProcedure, tagCases, untagCases, keepTagsFor, withPhi, withPhiWeek } from '../or-paste';
-import { checkDay, dutiesFor, formatWeekEmail, hasTypedText, isEmptyPlan, keepTyped, standingNotes } from '../nightly-plan';
+import { checkDay, clinicLines, dutiesFor, formatWeekEmail, hasTypedText, isEmptyPlan, keepTyped, standingNotes } from '../nightly-plan';
 import { emptyDayPlan, type DayPlan, type ScheduleResident } from '../schedule-builder';
 import { defaultSettings, startOfRotationEmail, weeklyEmail } from '../chief-emails';
 import { balance, scheduleConflicts } from '../schedule-checks';
@@ -61,13 +61,15 @@ assert.match(formatWeekEmail({ [today]: typed }, cfg, [today], people), /Tour at
 
 // ── "clinic" once; someone out has no clinic; every role is checked for time off ──
 const clinic: DayPlan = { ...emptyDayPlan(), clinic: [{ id: 'c', label: 'Zinnia clinic', residentIds: ['b'] }] };
-assert.match(formatWeekEmail({ [today]: clinic }, cfg, [today], people), /- Zinnia clinic: Birch/);
+assert.match(formatWeekEmail({ [today]: clinic }, cfg, [today], people), /- Clinic: Birch \(Zinnia\)/);
 const out = { [`a__${today}`]: '' } as never;
 assert.deepEqual(standingNotes(people, today, emptyDayPlan(), out), []);
-assert.deepEqual(standingNotes(people, today, emptyDayPlan()), ['Alder PM continuity clinic']);
+assert.deepEqual(standingNotes(people, today, emptyDayPlan()), []);
+assert.deepEqual(clinicLines(emptyDayPlan(), people, today), ['PM Clinic: Alder']);
+assert.deepEqual(clinicLines(emptyDayPlan(), people, today, out), ['Clinic: None'], 'someone out has no clinic');
 assert.deepEqual(dutiesFor(people[0], emptyDayPlan(), ['Onc'], today, out), ['out']);
 const warns = checkDay({ ...emptyDayPlan(), overnightId: 'a', services: { Onc: { pagerId: 'b', pagerBackupId: 'a', teamIds: ['a', 'b'] } } }, cfg, today, people, out).map((c) => c.text);
-for (const t of ['Alder is on overnight onc PRN but is marked out.', 'Alder is Onc pager backup but is marked out.', 'Alder is rounding on Onc but is marked out.']) assert.ok(warns.includes(t), t);
+for (const t of ['Alder is on overnight onc PRN but is marked out.', 'Alder is the Onc pager assist but is marked out.', 'Alder is rounding on Onc but is marked out.']) assert.ok(warns.includes(t), t);
 
 // ── Emails say only what is known ──
 const svc = (name: string) => ({ name, masterRotations: ['Onc'] }) as unknown as ChiefService;

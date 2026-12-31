@@ -9,6 +9,8 @@ import {
   addResident,
   removeResident,
   updateResident,
+  clinicDaysOf,
+  type ClinicDay,
   type ScheduleResident,
 } from '@/lib/utils/schedule-builder';
 
@@ -32,35 +34,43 @@ export function fieldsFor(k: Kind): Pick<ScheduleResident, 'pgyLevel' | 'role'> 
   return { pgyLevel: k, role: 'resident' };
 }
 
-/** "Wed PM clinic · off Fri" — what the planner works around for this person. */
+/** "Tue AM, Wed PM clinic · off Fri" — what the planner works around for this person. */
 export function scheduleNote(r: ScheduleResident): string {
+  const clinics = clinicDaysOf(r);
   return [
-    r.continuity && `${WEEKDAY_SHORT[r.continuity.weekday]} ${r.continuity.half} continuity clinic`,
+    clinics.length ? `${clinics.map((c) => `${WEEKDAY_SHORT[c.weekday]} ${c.half}`).join(', ')} clinic` : '',
     r.offWeekdays?.length ? `off ${r.offWeekdays.map((d) => WEEKDAY_SHORT[d]).join(', ')}` : '',
   ].filter(Boolean).join(' · ');
 }
 
-/** Continuity half day and regular day off, edited inline on a roster row. */
+/** Recurring clinic half days (as many as needed) and regular days off, edited inline on a roster row. */
 export function RegularDays({ r, onChange }: { r: ScheduleResident; onChange: (patch: Partial<ScheduleResident>) => void }) {
-  const cont = r.continuity ? `${r.continuity.weekday}-${r.continuity.half}` : '';
+  const clinics = clinicDaysOf(r);
+  const has = (d: number, h: 'AM' | 'PM') => clinics.some((c) => c.weekday === d && c.half === h);
+  const flip = (d: ClinicDay['weekday'], h: 'AM' | 'PM') => {
+    const next = has(d, h) ? clinics.filter((c) => !(c.weekday === d && c.half === h)) : [...clinics, { weekday: d, half: h }];
+    // Everything moves to clinicDays; the older single entry is cleared.
+    onChange({ continuity: undefined, clinicDays: next.length ? clinicDaysOf({ clinicDays: next }) : undefined });
+  };
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1.5 text-xs text-muted-foreground">
-      <label className="flex items-center gap-1">
-        Continuity clinic
-        <select
-          value={cont}
-          onChange={(e) => {
-            const [d, h] = e.target.value.split('-');
-            onChange({ continuity: e.target.value ? { weekday: Number(d) as 1 | 2 | 3 | 4 | 5, half: h as 'AM' | 'PM' } : undefined });
-          }}
-          className="h-6 rounded border border-input bg-card px-1 text-xs text-foreground"
-        >
-          <option value="">None</option>
-          {[1, 2, 3, 4, 5].flatMap((d) => (['AM', 'PM'] as const).map((h) => (
-            <option key={`${d}-${h}`} value={`${d}-${h}`}>{WEEKDAY_SHORT[d]} {h}</option>
-          )))}
-        </select>
-      </label>
+      <span className="flex flex-wrap items-center gap-1">
+        Clinic every week
+        {([1, 2, 3, 4, 5] as const).flatMap((d) => (['AM', 'PM'] as const).map((h) => {
+          const on = has(d, h);
+          return (
+            <button
+              key={`${d}-${h}`}
+              type="button"
+              aria-pressed={on}
+              onClick={() => flip(d, h)}
+              className={'rounded border px-1.5 py-0.5 ' + (on ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:text-foreground')}
+            >
+              {WEEKDAY_SHORT[d]} {h}
+            </button>
+          );
+        }))}
+      </span>
       <span className="flex items-center gap-1">
         Off
         {[1, 2, 3, 4, 5].map((d) => {
@@ -160,7 +170,7 @@ export function ScheduleRosterPanel({ onChange }: { onChange?: (r: ScheduleResid
               <div className="flex items-center gap-3">
                 <button type="button" onClick={() => setEditing(editing === r.id ? null : r.id)} className="min-w-0 flex-1 text-left">
                   <span className="block truncate text-sm">{r.name}</span>
-                  <span className="block truncate text-[11px] text-muted-foreground">{scheduleNote(r) || 'Set continuity clinic or days off'}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">{scheduleNote(r) || 'Set clinic days or days off'}</span>
                 </button>
                 <button onClick={() => commit(removeResident(r.id))} title="Remove from roster" className="shrink-0 text-muted-foreground transition-colors hover:text-destructive">
                   <Trash2 className="h-3.5 w-3.5" />

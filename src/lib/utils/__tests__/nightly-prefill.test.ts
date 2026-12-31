@@ -93,7 +93,7 @@ async function main() {
   assert.equal(cleared.changed, false, 'a field she cleared stays clear');
 
   // ── summaries ──
-  assert.equal(pf.serviceSummary(prev.services.Onc, byId), 'Zulu · 0700 Pre-op · Alpha, Bravo, Sierra · 4 in house · pager Bravo (backup Alpha)');
+  assert.equal(pf.serviceSummary(prev.services.Onc, byId), 'Zulu · 0700 Pre-op · Alpha, Bravo, Sierra · 4 in house · pager Bravo (assist Alpha)');
   assert.equal(pf.serviceSummary({}, byId, 'Yankee'), 'Yankee');
 
   console.log('nightly-prefill: all passed');

@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
   weekDaysFrom, loadDayPlan, setDayPlan, setWeekHeader, saveWeekSchedule, unavailableResidentIdsOn, personTag,
-  emptyDayPlan, loadWeekSchedule, orName, localToday, shiftWeek, mondayOf,
+  emptyDayPlan, loadWeekSchedule, orName, localToday, shiftWeek, mondayOf, clinicHalvesOn, halvesText,
   type DayPlan, type ScheduleResident, type UnavailabilityStore, type WeekSchedule, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
@@ -430,7 +430,8 @@ export function NightlyPlanner({
                   {residents.map((r) => {
                     const at = placesOf(plan, r.id, places);
                     const out = outIds.has(r.id);
-                    const standingDay = r.continuity?.weekday === weekday ? `${r.continuity.half} clinic` : r.offWeekdays?.includes(weekday) ? 'off' : '';
+                    const clinicHalves = clinicHalvesOn(r, weekday);
+                    const standingDay = clinicHalves.length ? `${halvesText(clinicHalves)} clinic` : r.offWeekdays?.includes(weekday) ? 'off' : '';
                     const where = out ? 'out' : [...places.filter((p) => at.includes(p.key)).map((p) => p.label), standingDay].filter(Boolean).join(', ');
                     return (
                       <label key={r.id} className={cn(
@@ -485,10 +486,11 @@ export function NightlyPlanner({
                 </div>
                 <PeoplePicker ids={s.teamIds ?? []} residents={residents} onChange={(ids) => patchService(svc, { teamIds: ids })} placeholder="+ who rounds" />
                 {hasPager && (
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <PersonSelect label={`${svc} pager`} value={s.pagerId} residents={residents} onChange={(pagerId) => patchService(svc, { pagerId })} placeholder="Pager: who holds it?" />
-                    <PersonSelect label={`${svc} pager backup`} value={s.pagerBackupId} residents={residents.filter((r) => r.id !== s.pagerId)} onChange={(pagerBackupId) => patchService(svc, { pagerBackupId })} placeholder="Backup (optional)" />
-                    <Input value={s.pagerNote ?? ''} onChange={(e) => patchService(svc, { pagerNote: e.target.value || undefined })} placeholder="Handoff, e.g. AM > Elm PM" className="h-8 text-sm" />
+                  <div className="grid gap-2 sm:grid-cols-4">
+                    <PersonSelect label={`${svc} pager`} value={s.pagerId} residents={residents} onChange={(pagerId) => patchService(svc, { pagerId })} placeholder={s.pagerPmId ? 'AM pager' : 'Pager (all day, or AM)'} />
+                    <PersonSelect label={`${svc} PM pager`} value={s.pagerPmId} residents={residents.filter((r) => r.id !== s.pagerId)} onChange={(pagerPmId) => patchService(svc, { pagerPmId })} placeholder="PM pager (if it changes hands)" />
+                    <PersonSelect label={`${svc} pager assist`} value={s.pagerBackupId} residents={residents.filter((r) => r.id !== s.pagerId && r.id !== s.pagerPmId)} onChange={(pagerBackupId) => patchService(svc, { pagerBackupId })} placeholder="Assist (optional)" />
+                    <Input value={s.pagerNote ?? ''} onChange={(e) => patchService(svc, { pagerNote: e.target.value || undefined })} placeholder="Pager note (optional)" aria-label={`${svc} pager note`} className="h-8 text-sm" />
                   </div>
                 )}
                 <p className="text-xs text-muted-foreground">The time and place you type here become the usual ones for {svc}.</p>

@@ -3,7 +3,7 @@
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Plus, X, Wand2 } from 'lucide-react';
-import { personTag, type AssignmentBlock, type ScheduleResident } from '@/lib/utils/schedule-builder';
+import { clinicHalfOf, personTag, type AssignmentBlock, type ScheduleResident } from '@/lib/utils/schedule-builder';
 
 /** Chips for the people in a list, plus a native picker to add one more. */
 export function PeoplePicker({
@@ -86,7 +86,7 @@ export function ScheduleBlockList({
             <Input
               value={b.label}
               onChange={(e) => update(b.id, { label: e.target.value })}
-              placeholder={isOr ? 'Attending OR, e.g. Zinnia OR' : 'Attending site, e.g. Zinnia SoJo'}
+              placeholder={isOr ? 'Attending OR, e.g. Zinnia OR' : 'Site (optional), e.g. Zinnia SoJo'}
               aria-label={isOr ? 'Attending' : 'Clinic'}
               className="h-9 min-w-0 flex-1 text-sm font-medium"
             />
@@ -119,6 +119,24 @@ export function ScheduleBlockList({
                   className="h-7 w-44 text-xs"
                 />
               )}
+            </div>
+          )}
+          {!isOr && (
+            <div className="flex items-center gap-1 text-xs" role="group" aria-label="Half day">
+              {(['AM', 'PM', undefined] as const).map((h) => {
+                const on = clinicHalfOf(b) === h;
+                return (
+                  <button
+                    key={h ?? 'all'}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => update(b.id, { half: h, ...(h ? {} : { note: b.note?.replace(/\b(AM|PM)\b( only)?/gi, '').trim() || undefined }) })}
+                    className={'rounded-full border px-2.5 py-0.5 ' + (on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:text-foreground')}
+                  >
+                    {h ?? 'All day'}
+                  </button>
+                );
+              })}
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
