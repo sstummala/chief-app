@@ -3,6 +3,8 @@ import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { ChiefNav } from '@/components/chief/ChiefNav';
 import { UpdateNotice } from '@/components/chief/UpdateNotice';
+import { AutoBackup } from '@/components/chief/AutoBackup';
+import { UsageTracker } from '@/components/chief/UsageTracker';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -35,6 +37,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </main>
           <Toaster />
           <UpdateNotice />
+          <AutoBackup />
+          <UsageTracker />
         </ThemeProvider>
       </body>
     </html>

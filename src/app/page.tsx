@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { copyText } from '@/lib/copy';
 import {
   BookOpen, CalendarPlus, CalendarSync, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Mail,
-  MoreHorizontal, Plus, Undo2, X, Sunset,
+  MoreHorizontal, Plus, Undo2, X, Sunset, BarChart3, HardDriveDownload,
 } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,6 +38,8 @@ import { OutlookButton } from '@/components/chief/OutlookButton';
 import { PeopleSection } from '@/components/chief/PeopleSection';
 import { mentionsPatient } from '@/lib/utils/or-paste';
 import { ChooseScreenshots, DropHint, useScreenshots } from '@/components/chief/OrImageReview';
+import { UsagePanel } from '@/components/chief/UsagePanel';
+import { autoBackup } from '@/lib/utils/auto-backup';
 import { loadAddressBook, missingAddresses } from '@/lib/utils/outlook';
 import { looksPasted } from '@/lib/utils/paste-box';
 import { requestProblem } from '@/lib/utils/request-schema';
@@ -263,6 +265,7 @@ export default function ThisWeekPage() {
   const [ccUrl, setCcUrl] = useState('');
   const [calendar, setCalendar] = useState<CalendarStatus | null>(null);
   const [showCalendar, setShowCalendar] = useState(false);
+  const [showUsage, setShowUsage] = useState(false);
 
   useEffect(() => {
     addTeamToRoster();
@@ -473,6 +476,12 @@ export default function ThisWeekPage() {
     setSetupHidden(true);
   }
 
+  async function backUpNow() {
+    const out = await autoBackup(localToday(), true);
+    if (out.saved) toast.success('Backed up to this Mac.', { description: `chief-app/data/backups/${out.file}. It also saves by itself once a day.` });
+    else toast.error(out.error ?? 'There was nothing to back up yet.');
+  }
+
   function downloadCalendar() {
     if (!input) return;
     const ics = calendarFile(upcoming(input), input.conferences, input.today);
@@ -527,6 +536,8 @@ export default function ThisWeekPage() {
                 <DropdownMenuItem onClick={() => setShowCalendar(true)}><CalendarSync className="h-4 w-4" />Call and vacation calendars</DropdownMenuItem>
                 <DropdownMenuItem onClick={downloadCalendar}><CalendarPlus className="h-4 w-4" />Download calendar file (Google Calendar)</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => { window.location.href = '/emails'; }}><BookOpen className="h-4 w-4" />Edit teaching topics</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setShowUsage(true)}><BarChart3 className="h-4 w-4" />What you used</DropdownMenuItem>
+                <DropdownMenuItem onClick={backUpNow}><HardDriveDownload className="h-4 w-4" />Back up to this Mac now</DropdownMenuItem>
                 {setupHidden && steps.some((s) => !s) && (
                   <DropdownMenuItem onClick={() => { localStorage.removeItem(STORAGE_KEYS.SETUP_DISMISSED); setSetupHidden(false); }}>
                     <Check className="h-4 w-4" />Show setup steps
@@ -555,6 +566,7 @@ export default function ThisWeekPage() {
       </div>
 
       {/* The program's call and coverage calendars: opened from the menu, or by itself when a read fails. */}
+      {showUsage && <UsagePanel today={input.today} onClose={() => setShowUsage(false)} />}
       {(showCalendar || calendar?.problem) && calendar && (
         <CalendarLink
           status={calendar} today={input.today} open={showCalendar} onOpen={() => setShowCalendar(true)} onClose={() => setShowCalendar(false)}

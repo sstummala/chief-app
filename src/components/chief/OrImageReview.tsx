@@ -400,7 +400,7 @@ export function OrImagesReview({ files, today, openDay, leftOver, savedFor, cont
   }
 
   return (
-    <div ref={box} className="[&_button]:scroll-mb-20 [&_input]:scroll-mb-20 [&_textarea]:scroll-mb-20 scroll-mt-20 space-y-3 text-[14px]">
+    <div data-usage-skip ref={box} className="[&_button]:scroll-mb-20 [&_input]:scroll-mb-20 [&_textarea]:scroll-mb-20 scroll-mt-20 space-y-3 text-[14px]">
       {controls}
       <div role="status" className="space-y-1">
         {reading > 0 && (
@@ -675,7 +675,7 @@ export function PastedCases({ cases, withPatients, onFix }: { cases: PastedCase[
   const [open, setOpen] = useState<number[]>([]);
   const rooms = [...new Set(cases.map((c) => c.room))];
   return (
-    <div className="space-y-2.5">
+    <div data-usage-skip className="space-y-2.5">
       {rooms.map((room) => {
         const here = cases.filter((c) => c.room === room);
         const named = /\d/.test(room);
