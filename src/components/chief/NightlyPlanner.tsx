@@ -70,7 +70,7 @@ function Fold({
   return (
     <div className={cn('rounded-lg border bg-background/50 transition-colors', open ? 'border-primary/40' : 'border-border/70 hover:border-border')}>
       <div className="flex items-center gap-2 px-3 py-1">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left">
+        <button type="button" onClick={onToggle} aria-expanded={open} data-usage={`Open ${label}`} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left">
           {open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
           <span className="w-24 shrink-0 truncate text-sm font-medium sm:w-28">{label}</span>
           <span className={cn(

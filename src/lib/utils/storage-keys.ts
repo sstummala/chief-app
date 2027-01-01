@@ -38,6 +38,8 @@ export const STORAGE_KEYS = {
   OUTLOOK_MODE:              'chief-outlook-mode-v1',
   SEEDED_EXTRAS:             'chief-seeded-extras-v1',
   CONFERENCE_LISTS:          'chief-conference-lists-v1',
+  /** Which pages and buttons she uses, counted in this browser only (usage.ts). */
+  USAGE:                     'chief-usage-v1',
   CASE_CONFERENCE_URL:       'chief-case-conference-url-v1',
 } as const;
 
