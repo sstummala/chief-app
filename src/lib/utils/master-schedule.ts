@@ -483,6 +483,51 @@ export function callDayOffsets(shift: string, exact = false): number[] {
   return [0, 1, 2];
 }
 
+const CALL_DAY_NAMES: Record<number, string> = { [-2]: 'Wednesday', [-1]: 'Thursday', 0: 'Friday', 1: 'Saturday', 2: 'Sunday', 3: 'Monday', 4: 'Tuesday' };
+
+/** "R2-R3 IMC Sat/Mon" → "R2-R3 IMC"; "R4 Friday to Sunday" → "R4": the shift without its days. */
+const shiftWithoutDays = (shift: string) => shift
+  .replace(/\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b/gi, ' ')
+  .replace(/(?:^|\s)(?:\/|to)(?=\s|$)/gi, ' ')
+  .replace(/\s*\/\s*/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+/**
+ * A weekend's call lines grouped by date (2027-01-01, her ask): each day from
+ * Friday on, with the shifts on that day under it, "Friday 1/8" then "- R4: Elm"
+ * and "- R2-R3 Home: Birch". A shift's days come from callDayOffsets (her rule on
+ * Fri/Sun, Sat 24 and home call). Notes and lines in no "shift: names" form stay,
+ * as written, after the days.
+ */
+export function weekendCallByDate(friday: string, lines: string[], fromCalendar: string[] = []): string[] {
+  const byDay = new Map<number, string[]>();
+  const rest: string[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const i = line.indexOf(': ');
+    const shift = i < 0 ? '' : line.slice(0, i);
+    if (i < 0 || / note$/i.test(shift)) { rest.push(line); continue; }
+    const exact = !/ chief$/.test(shift) && (fromCalendar.some((c) => shift.startsWith(`${c} `)) || /\bto\b/i.test(shift));
+    const label = shiftWithoutDays(shift);
+    const item = label ? `${label}: ${line.slice(i + 2).trim()}` : line.slice(i + 2).trim();
+    for (const o of callDayOffsets(shift, exact)) byDay.set(o, [...(byDay.get(o) ?? []), item]);
+  }
+  const out: string[] = [];
+  for (const o of [...byDay.keys()].sort((a, b) => a - b)) {
+    const date = addDays(friday, o);
+    out.push(`${CALL_DAY_NAMES[o]} ${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`, ...byDay.get(o)!.map((x) => `- ${x}`));
+  }
+  return [...out, ...rest];
+}
+
+/** The Friday of a week, from any date in it (Monday to Sunday). */
+export function fridayOfWeek(dateIso: string): string {
+  const day = new Date(dateIso + 'T00:00:00Z').getUTCDay();
+  return addDays(dateIso, 5 - (day === 0 ? 7 : day));
+}
+
 /** Does this shift's line come from the call calendar? */
 export const isExact = (c: WeekendCall, shift: string) => !/ chief$/.test(shift) && !!c.fromCalendar?.some((s) => shift.startsWith(`${s} `));
 

@@ -6,6 +6,7 @@ import { formatWeekEmail } from '../nightly-plan';
 import { emptyDayPlan, type DayPlan, type ScheduleResident } from '../schedule-builder';
 import { phiTagFor, tagCases } from '../or-paste';
 import { weekEmailHtml } from '../../email-html';
+import { fridayOfWeek, weekendCallByDate } from '../master-schedule';
 
 const mon = '2027-01-04', tue = '2027-01-05', wed = '2027-01-06';
 const team: ScheduleResident[] = [
@@ -64,5 +65,19 @@ assert.ok(html.includes('<li style="font-family:Garamond,serif;font-size:12pt;co
 assert.ok(html.includes('<b>Consult Pager:</b> Elm'));
 assert.ok(!html.includes('<b>Hi team,</b>') && !html.includes('<b>R1:'));
 assert.equal((html.match(/<ul/g) ?? []).length, (html.match(/<\/ul>/g) ?? []).length, 'every list is closed');
+
+// The call weekend, grouped by date (her Jan 1 ask): Fri/Sun on both days, Sat/Mon on Saturday, home call all three.
+assert.equal(fridayOfWeek('2027-01-04'), '2027-01-08');
+assert.equal(fridayOfWeek('2027-01-10'), '2027-01-08');
+assert.deepEqual(weekendCallByDate('2027-01-08', ['R4 Fri/Sun: Ash', 'R2-R3 IMC Sat/Mon: Oak', 'R2-R3 Home: Fir', 'R2-R3 note: Monday is a holiday', 'Free text']), [
+  'Friday 1/8', '- R4: Ash', '- R2-R3 Home: Fir',
+  'Saturday 1/9', '- R2-R3 IMC: Oak', '- R2-R3 Home: Fir',
+  'Sunday 1/10', '- R4: Ash', '- R2-R3 Home: Fir',
+  'R2-R3 note: Monday is a holiday', 'Free text',
+]);
+assert.deepEqual(weekendCallByDate('2027-01-08', ['R4 Friday to Monday: Ash'], ['R4']).filter((l) => !l.startsWith('-')), ['Friday 1/8', 'Saturday 1/9', 'Sunday 1/10', 'Monday 1/11'], 'calendar days as written');
+const withCall = formatWeekEmail(days, config, [mon, tue, wed], team, { weekendCall: 'R4 Fri/Sun: Ash\nR2-R3 Home: Fir' });
+assert.ok(withCall.includes('\n\nWeekend call:\nFriday 1/8\n- R4: Ash\n- R2-R3 Home: Fir\nSaturday 1/9\n- R2-R3 Home: Fir\nSunday 1/10\n- R4: Ash\n- R2-R3 Home: Fir\n\nPlease let me know'), withCall);
+assert.ok(weekEmailHtml(withCall).includes('<b>Saturday 1/9</b>'));
 
 console.log('week email ok');

@@ -199,7 +199,7 @@ assert.ok(week.includes('Monday, 8/3\n- Round w/ Quill\n- OR Coverage\n   - KFK 
 assert.ok(week.includes('- Clinic: Cedar Senior (Reed KFK)'), week);
 assert.ok(week.includes('Wednesday, 8/5\n- Round w/ Sage\n- Conference: AM Conference'));
 assert.ok(!week.includes('Tuesday'), 'empty days are left out');
-assert.ok(week.includes('Weekend team\nFriday/Sunday: Chief, Other'));
+assert.ok(week.includes('Weekend team\nFriday 8/7\n- Chief, Other\nSaturday 8/8\n- Senior\nSunday 8/9\n- Chief, Other'), week);
 assert.ok(week.endsWith('Alder'));
 
 console.log('service-email ok');

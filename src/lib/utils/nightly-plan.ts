@@ -30,7 +30,7 @@ import {
   type DayPlan, type AssignmentBlock, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from './schedule-builder';
-import { sameName } from './master-schedule';
+import { fridayOfWeek, sameName, weekendCallByDate } from './master-schedule';
 import { STORAGE_KEYS } from './storage-keys';
 import { rowText, type TeamRow } from './team-list';
 
@@ -586,7 +586,7 @@ function callLines(dateIso: string, header: WeekHeader, overnightName?: string):
   const nights = header.nights?.replace(/^\s*gyn nights\s*:\s*/i, '').trim();
   if (nights) out.push(`Gyn Nights: ${nights}`);
   if (header.vacation?.trim()) out.push(`Coverage: ${header.vacation.trim()}`);
-  if (weekday === 5 && header.weekendCall?.trim()) out.push('', 'Weekend call:', header.weekendCall.trim());
+  if (weekday === 5 && header.weekendCall?.trim()) out.push('', 'Weekend call:', ...weekendCallByDate(dateIso, header.weekendCall.split('\n')));
   return out;
 }
 
@@ -969,7 +969,7 @@ function formatBeeperWeekEmail(
     if (pagers.length) lines.push('', ...pagers.map((svc) => `${pagers.length > 1 ? `${svc} Pager` : 'Consult Pager'}: ${weekPagerText(serviceDay(plan, svc), byId)}`));
     out.push(...lines);
   }
-  if (header.weekendCall?.trim()) out.push('', 'Weekend team:', header.weekendCall.trim());
+  if (header.weekendCall?.trim() && weekdays.length) out.push('', 'Weekend call:', ...weekendCallByDate(fridayOfWeek(weekdays[0]), header.weekendCall.split('\n')));
   out.push('', 'Please let me know if there are any questions or concerns about the above!');
   if (header.signOff?.trim()) out.push('', header.signOff.trim());
   return out.join('\n');
@@ -1046,7 +1046,7 @@ function formatOncWeekEmail(
     out.push(...lines);
   }
   if (header.vacation?.trim()) out.push('', `Coverage: ${header.vacation.trim()}`);
-  if (header.weekendCall?.trim()) out.push('', 'Weekend team', header.weekendCall.trim());
+  if (header.weekendCall?.trim()) out.push('', 'Weekend team', ...weekendCallByDate(fridayOfWeek(first), header.weekendCall.split('\n')));
   if (header.signOff?.trim()) out.push('', header.signOff.trim());
   return out.join('\n');
 }
