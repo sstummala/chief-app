@@ -807,14 +807,16 @@ function formatByPerson(
   return lines.join('\n');
 }
 
-/**
- * The tentative schedule for a whole week (2026-12-07), laid out like the UU Onc
- * emails the R4 sends the weekend before: one block per workday with rounding,
- * conference, OR coverage by room (cases under each), clinic, pager and notes,
- * then the weekend team. Days with nothing planned are left out.
- */
 const weekdayLong = (n: number) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][n];
 
+/** A patient tag for one case line of one room on one day ("JD 1234567"), when she turned them on for that day. */
+export type CaseTagFor = (dateIso: string, block: AssignmentBlock, caseLine: string) => string | undefined;
+
+/**
+ * The tentative schedule for a whole week. A GynOnc service keeps the UU Onc
+ * layout (formatOncWeekEmail); every other service uses the Beeper layout she
+ * sent on 2027-01-01 (formatBeeperWeekEmail). Days with nothing planned are left out.
+ */
 export function formatWeekEmail(
   dayPlans: Record<string, DayPlan>,
   config: Pick<RotationScheduleConfig, 'services' | 'pagers'>,
@@ -824,6 +826,170 @@ export function formatWeekEmail(
   unavailability: UnavailabilityStore = {},
   /** The full team list for the week (team-list.ts): people away stay on it. Without it, `residents`. */
   teamList?: TeamRow[],
+  tagFor?: CaseTagFor,
+): string {
+  const layout = servicesOf(config).some(isOncService) ? formatOncWeekEmail : formatBeeperWeekEmail;
+  return layout(dayPlans, config, weekdays, residents, header, unavailability, teamList, tagFor);
+}
+
+const RANK_UP: Record<string, number> = { R1: 0, R2: 1, R3: 2, R4: 3, R5: 4, PA: 6, MS: 7 };
+/** "Ann Lark", "Ann Lark and Ben Wren", "Ann Lark, Ben Wren and Cy Reed" */
+const andList = (xs: string[], and = 'and') => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${and} ${xs[xs.length - 1]}`);
+/** The room's number for numbering its cases: "E OR 4" → 4, "HCH OR 07" → 7. */
+const roomNumber = (b: AssignmentBlock): number | null => {
+  const m = b.room?.trim().match(/(\d+)[a-z]?$/i);
+  return m ? Number(m[1]) : null;
+};
+const CASE_LEAD = /^\s*(?:\d{1,2}:\d{2}|\d{4}\b|[A-Z]?\d{1,2}\.\d{1,2}|TF\b)/i;
+
+/** "E OR 5 (Fir/Gale)": the room, then whose it is, slashes between attendings. */
+function weekRoomName(b: AssignmentBlock): string {
+  const typed = b.room?.trim();
+  const room = typed && /^\d+[a-z]?$/i.test(typed) ? `OR ${typed}` : typed;
+  const who = attendingsOf(b).join('/');
+  const name = room ? `${room}${who ? ` (${who})` : ''}` : b.label.trim() || 'OR';
+  return b.note?.trim() ? `${name} (${b.note.trim()})` : name;
+}
+
+/**
+ * One case as her sample writes it: "5.2: TLH/BS – Gale (Elm/Lark)". A case
+ * numbered "5.2" gets its colon; one with no number or time is numbered from the
+ * room. In a room two attendings share, whose case it is follows a dash; with one
+ * attending it is left off, since the room says it. The room's team goes at the
+ * end unless the line already names people from the team.
+ */
+function weekCaseLine(b: AssignmentBlock, raw: string, index: number, team: string[], teamNames: string[]): string {
+  const atts = attendingsOf(b);
+  let line = readableLine(raw.trim(), atts).replace(/^([A-Z]?\d{1,2}\.\d{1,2})[\s:–-]*/i, '$1: ');
+  const n = roomNumber(b);
+  if (!CASE_LEAD.test(raw) && n !== null) line = `${n}.${index + 1}: ${line}`;
+  // People she wrote at the end, "(Elm/Wren)" or "> Elm", stay there.
+  const last = (name: string) => name.trim().split(/\s+/).pop()!.toLowerCase();
+  const hasTeamName = (text: string) => teamNames.some((t) => new RegExp(`\\b${last(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text.toLowerCase()));
+  const end = line.match(/(\s>\s*\S.*|\s\(([^()]*)\))\s*$/);
+  const people = end && (end[1].trim().startsWith('>') || (!atts.includes(end[2]) && hasTeamName(end[2]))) ? end[1] : '';
+  if (people) line = line.slice(0, line.length - end![0].length);
+  const whose = atts.find((a) => line.endsWith(` (${a})`));
+  if (whose) line = line.slice(0, -whose.length - 3) + (atts.length > 1 ? ` – ${whose}` : '');
+  return people ? line + people : team.length ? `${line} (${team.join('/')})` : line;
+}
+
+/** The pager as her sample writes it: "Elm", "Elm AM > Fir PM", then any note, then "; Oak assist". */
+function weekPagerText(s: ServiceDay, byId: Map<string, ScheduleResident>): string {
+  const holder = s.pagerId ? byId.get(s.pagerId)?.name : undefined;
+  const pm = s.pagerPmId && s.pagerPmId !== s.pagerId ? byId.get(s.pagerPmId)?.name : undefined;
+  const assist = s.pagerBackupId ? byId.get(s.pagerBackupId)?.name : undefined;
+  const who = pm ? `${holder ?? 'TBD'} AM > ${pm} PM` : holder ?? 'TBD';
+  return [who, s.pagerNote?.trim()].filter(Boolean).join(' ') + (assist ? `; ${assist} assist` : '');
+}
+
+/**
+ * The Beeper week email, laid out like the sample she sent on 2027-01-01: a short
+ * hello, the week's attending and students, "Our team this week:" R1 to R4 with
+ * cell numbers and Gyn Nights, the students, then each day: its heading, one
+ * bullet each for conference, clinics (the R1 and R2 weekly clinic days and any
+ * clinic placed that day, "Fir AM Clinic"), notes such as an interview and who
+ * covers, and each OR room with its cases under it, then the consult pager.
+ * In the formatted copy (weekEmailHtml) the headings and top bullets are bold.
+ */
+function formatBeeperWeekEmail(
+  dayPlans: Record<string, DayPlan>,
+  config: Pick<RotationScheduleConfig, 'services' | 'pagers'>,
+  weekdays: string[],
+  everyone: ScheduleResident[],
+  header: WeekHeader = {},
+  unavailability: UnavailabilityStore = {},
+  teamList?: TeamRow[],
+  tagFor?: CaseTagFor,
+): string {
+  const residents = withEmailNames(everyone);
+  const byId = new Map(residents.map((r) => [r.id, r]));
+  const services = servicesOf(config);
+  const pagers = pagerServicesOf(config);
+  const planned = weekdays.filter((d) => dayPlans[d] && !(isEmptyPlan(dayPlans[d]) && !hasTypedText(dayPlans[d])));
+  const [, fm, fd] = (weekdays[0] ?? '').split('-');
+  const out: string[] = [
+    'Hi team,',
+    '',
+    `Here is the tentative plan for the week of ${Number(fm)}/${Number(fd)}, subject to change. Let me know if there are any questions or concerns.`,
+  ];
+
+  // The week's attending, when every planned day has the same one.
+  const attOn = (d: string) => serviceDay(dayPlans[d], services[0]).attending?.trim() || dayPlans[d].roundingAttending?.trim() || header.roundingByWeekday?.[weekdayOf(d)]?.trim() || '';
+  const atts = [...new Set(planned.map(attOn))];
+  const weekAtt = atts.length === 1 && atts[0] ? atts[0] : '';
+
+  const list: TeamRow[] = teamList?.length ? teamList
+    : everyone.map((r) => ({ name: r.name, tag: personTag(r), away: [], person: r }));
+  const students = list.filter((row) => row.tag === 'MS').map((row) => row.person?.name ?? row.name);
+  const intro = [
+    weekAtt && `Our attending this week will be ${/^dr\.?\s/i.test(weekAtt) ? weekAtt : `Dr. ${weekAtt}`}.`,
+    students.length === 1 && `Our medical student this week is ${students[0]} – welcome!`,
+    students.length > 1 && `Our medical students this week are ${andList(students)} – welcome, ${students.length === 2 ? 'both' : 'all'} of you!`,
+  ].filter(Boolean).join(' ');
+  if (intro) out.push('', intro);
+
+  const team = list.filter((row) => row.tag !== 'MS').sort((a, b) => (RANK_UP[a.tag] ?? 5) - (RANK_UP[b.tag] ?? 5)).map((row) => `${row.tag}: ${rowText(row)}`);
+  const nights = header.nights?.replace(/^\s*gyn nights\s*:\s*/i, '').trim();
+  if (nights) team.push(`Gyn Nights: ${nights}`);
+  if (team.length) out.push('', 'Our team this week:', ...team);
+  if (students.length) out.push('', `Med students: ${andList(students, '&')}`);
+  if (header.vacation?.trim()) out.push('', `Coverage: ${header.vacation.trim()}`);
+
+  for (const date of planned) {
+    const plan = dayPlans[date];
+    const items: string[] = [];
+    for (const svc of services) {
+      const s = serviceDay(plan, svc);
+      const att = s.attending || (svc === services[0] ? attOn(date) : undefined);
+      if (att && (att !== weekAtt || s.time || s.location)) items.push(`Round${services.length > 1 ? ` (${svc})` : ''} w/ ${att}${s.time ? ` at ${s.time}` : ''}${s.location ? ` in ${s.location}` : ''}`);
+    }
+    const conf = conferenceOf(plan, date, header);
+    if (conf) items.push(conf);
+    for (const l of clinicLines(plan, residents, date, unavailability)) {
+      const m = l.match(/^(?:(AM|PM) )?Clinic: (.+)$/);
+      if (m && l !== 'Clinic: None') items.push(`${m[2]} ${m[1] ? `${m[1]} ` : ''}Clinic`);
+    }
+    for (const [id, n] of Object.entries(plan.personNotes ?? {})) if (byId.has(id) && n.trim()) items.push(`${byId.get(id)!.name}: ${n.trim()}`);
+    if (plan.extraNote?.trim()) items.push(...plan.extraNote.split(';').map((n) => n.trim()).filter(Boolean));
+    items.push(...standingNotes(residents, date, plan, unavailability));
+    if (plan.overnightId && byId.has(plan.overnightId)) items.push(`Overnight onc PRN: ${byId.get(plan.overnightId)!.name}`);
+    if (plan.floorConsults?.trim()) items.push(`Floor/consults: ${plan.floorConsults.trim()}`);
+    const lines = ['', dateHeading(date), ...items.map((i) => `- ${i}`)];
+    for (const b of plan.or) {
+      const who = b.residentIds.map((id) => byId.get(id)?.name).filter((x): x is string => !!x);
+      const cases = (b.cases ?? []).filter((c) => c.trim());
+      if (!cases.length) { lines.push(`- ${weekRoomName(b)}: ${who.join('/') || 'Unassigned'}`); continue; }
+      lines.push(`- ${weekRoomName(b)}`);
+      cases.forEach((c, i) => {
+        const tag = tagFor?.(date, b, c);
+        lines.push(`   - ${weekCaseLine(b, c, i, who, residents.map((r) => r.name))}${tag ? ` — ${tag}` : ''}`);
+      });
+    }
+    if (pagers.length) lines.push('', ...pagers.map((svc) => `${pagers.length > 1 ? `${svc} Pager` : 'Consult Pager'}: ${weekPagerText(serviceDay(plan, svc), byId)}`));
+    out.push(...lines);
+  }
+  if (header.weekendCall?.trim()) out.push('', 'Weekend team:', header.weekendCall.trim());
+  out.push('', 'Please let me know if there are any questions or concerns about the above!');
+  if (header.signOff?.trim()) out.push('', header.signOff.trim());
+  return out.join('\n');
+}
+
+/**
+ * The GynOnc week (2026-12-07), laid out like the UU Onc emails the R4 sends the
+ * weekend before: one block per workday with rounding, conference, OR coverage
+ * by room (cases under each), clinic, pager and notes, then the weekend team.
+ */
+function formatOncWeekEmail(
+  dayPlans: Record<string, DayPlan>,
+  config: Pick<RotationScheduleConfig, 'services' | 'pagers'>,
+  weekdays: string[],
+  residents: ScheduleResident[],
+  header: WeekHeader = {},
+  unavailability: UnavailabilityStore = {},
+  /** The full team list for the week (team-list.ts): people away stay on it. Without it, `residents`. */
+  teamList?: TeamRow[],
+  tagFor?: CaseTagFor,
 ): string {
   const everyone = residents;
   residents = withEmailNames(everyone);
@@ -865,7 +1031,11 @@ export function formatWeekEmail(
     lines.push(`- OR Coverage${plan.or.length ? '' : ': None'}`);
     for (const b of plan.or) {
       lines.push(`   - ${orName(b)}: ${names(b.residentIds, byId) || 'Unassigned'}${b.note ? ` (${b.note})` : ''}`);
-      for (const c of b.cases ?? []) if (c.trim()) lines.push(`      - ${readableLine(c.trim(), attendingsOf(b))}`);
+      for (const c of b.cases ?? []) {
+        if (!c.trim()) continue;
+        const tag = tagFor?.(date, b, c);
+        lines.push(`      - ${readableLine(c.trim(), attendingsOf(b))}${tag ? ` — ${tag}` : ''}`);
+      }
     }
     lines.push(...clinicLines(plan, residents, date, unavailability).filter((l) => l !== 'Clinic: None').map((l) => `- ${l}`));
     if (plan.overnightId && byId.has(plan.overnightId)) lines.push(`- Overnight onc PRN: ${byId.get(plan.overnightId)!.name}`);

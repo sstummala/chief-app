@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { copyText } from '@/lib/copy';
+import { weekEmailHtml } from '@/lib/email-html';
 import {
   AlertTriangle, Info, Copy, ClipboardPaste, Wand2, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, Plus, X, Sparkles, Undo2,
 } from 'lucide-react';
@@ -29,7 +30,7 @@ import { conferenceNote, lastPlannedDay, notInOn, postCallOn, withWeekChanges } 
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
-import { casesNotIn, savedName, withSavedNames, loadOrPhi, readOrPaste, saveOrPhi, withPhi, withPhiWeek, type OrPhiStore } from '@/lib/utils/or-paste';
+import { casesNotIn, savedName, withSavedNames, loadOrPhi, readOrPaste, saveOrPhi, withPhi, phiTagFor, type OrPhiStore } from '@/lib/utils/or-paste';
 import { datesIn, dayProblem } from '@/lib/utils/paste-box';
 import { AlreadyThere, PasteDays, PasteLeftOut, PastedCases, ChooseScreenshots, DropHint, OrImagesReview, usePickedNames, useScreenshots, type DayCases } from '@/components/chief/OrImageReview';
 
@@ -196,7 +197,7 @@ export function NightlyPlanner({
     : [];
   const plannedDays = days.filter((d) => !isEmptyPlan(loadDayPlan(week, d.dateIso))).length;
   const email = whole
-    ? withPhiWeek(formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader, unavailability, weekList), days.map((d) => d.dateIso), phi)
+    ? formatWeekEmail(Object.fromEntries(days.map((d) => [d.dateIso, loadDayPlan(week, d.dateIso)])), config, days.map((d) => d.dateIso), residents, emailHeader, unavailability, weekList, (d, b, line) => phiTagFor(phi, d, b, line))
     : withPhi(withWeekChanges(formatNightEmail(plan, config, dateIso, residents, emailHeader, unavailability), rotationName, config, dateIso, residents, emailHeader, unavailability), dateIso, phi);
   const pastedText = useMemo(() => readOrPaste(orPaste ?? ''), [orPaste]);
   const [pastedCases, fixCase] = usePickedNames(pastedText.cases);
@@ -357,7 +358,7 @@ export function NightlyPlanner({
 
   async function copyEmail() {
     rememberIfWeek();
-    if (!await copyText(email)) return;
+    if (!await copyText(email, undefined, whole ? weekEmailHtml : undefined)) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }

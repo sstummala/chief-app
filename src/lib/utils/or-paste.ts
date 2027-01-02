@@ -679,13 +679,28 @@ export function withPhi(email: string, dateIso: string, store: OrPhiStore): stri
 }
 
 /**
+ * The tag for one case line of one room, when that day is set to include them:
+ * the same lookup as withPhi, for an email that writes the room and case in its
+ * own way (the week email, 2027-01-01).
+ */
+export function phiTagFor(store: OrPhiStore, dateIso: string, block: Pick<AssignmentBlock, 'room' | 'label'>, line: string): string | undefined {
+  if (!store.include[dateIso] || !store.tags[dateIso]) return undefined;
+  const tags = wordedTags(store.tags[dateIso]);
+  const room = roomKey(block.room?.trim() || block.label);
+  const t = militaryLine(readableLine(line.trim(), attendingsOf(block)));
+  return tags[`${room}|${t}`] ?? tags[`${room}|${t.replace(/ \([^()]+\)$/, '')}`];
+}
+
+/**
  * The same for the whole-week email: each day's initials and MRNs go only under
- * that day's heading ("Tuesday, 1/5"). Two days often have the same case line.
+ * that day's heading ("Tuesday, 1/5" or "Tuesday 1/5"). Two days often have the same case line.
  */
 export function withPhiWeek(email: string, dates: string[], store: OrPhiStore): string {
-  const headings = new Map(dates.map((d) => [
-    `${new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })}, ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`, d,
-  ]));
+  const headings = new Map(dates.flatMap((d) => {
+    const day = new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+    const md = `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+    return [[`${day}, ${md}`, d], [`${day} ${md}`, d]] as [string, string][];
+  }));
   const parts: { day: string | null; lines: string[] }[] = [{ day: null, lines: [] }];
   for (const l of email.split('\n')) {
     const day = headings.get(l);
