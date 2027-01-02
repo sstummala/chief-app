@@ -58,7 +58,7 @@ const listedTwice = (ors, where) => {
 };
 /** Whoever has the pager is not in an OR while someone who could hold it is free. */
 const pagerFault = (text, ors, service, upLastNight) => {
-  const holders = [...text.matchAll(/^\W*Pager[^:]*: *\w+ (\w+)/gm)].map((m) => m[1]);
+  const holders = [...text.matchAll(/^\W*(?:Consult )?Pager[^:]*: *\w+ (\w+)/gm)].map((m) => m[1]);
   const holder = holders[0];
   const inOr = (n) => ors.some((o) => o.who.includes(n));
   return holder && inOr(holder) && ['Linden', 'Elm', 'Birch', ...(service === 'onc' ? [] : ['Cedar'])].some((n) => n !== upLastNight && !holders.includes(n) && !inOr(n)) ? `${holder} has the pager and is in an OR while someone is free` : null;
@@ -217,7 +217,7 @@ async function check(scenario) {
   await page.waitForURL(/nightly/);
   const preview = page.getByLabel('Email preview');
   await preview.waitFor();
-  await page.waitForFunction(() => /tentative schedule/.test(document.querySelector('[aria-label="Email preview"]')?.textContent ?? ''));
+  await page.waitForFunction(() => /tentative (?:schedule|plan)/.test(document.querySelector('[aria-label="Email preview"]')?.textContent ?? ''));
   const email = await preview.textContent();
   if (shots) { await page.screenshot({ path: `${shots}/${week.id}-email.png`, fullPage: true }); writeFileSync(`${shots}/${week.id}-email.txt`, email); }
 
@@ -230,10 +230,10 @@ async function check(scenario) {
     }
   };
   const e = { emailRight: 0, emailOf: 0, emailExtra: 0, weekRooms: 0, weekRoomsOf: 0, nightRooms: 0, nightRoomsOf: 0, staffed: 0, staffable: 0, staffFaults: 0 };
-  const blocks = email.split(/\n(?=(?:Monday|Tuesday|Wednesday|Thursday|Friday), \d)/).slice(1);
+  const blocks = email.split(/\n(?=(?:Monday|Tuesday|Wednesday|Thursday|Friday),? \d)/).slice(1);
   for (const [d, day] of week.days.entries()) {
     const [, m, dd] = day.date.split('-').map(Number);
-    const block = blocks.find((b) => b.split('\n')[0].endsWith(`, ${m}/${dd}`)) ?? '';
+    const block = blocks.find((b) => b.split('\n')[0].match(/\d+\/\d+$/)?.[0] === `${m}/${dd}`) ?? '';
     const r = readEmail(block.split('\n'), day.cases, true);
     e.emailRight += r.right; e.emailOf += r.want; e.emailExtra += r.extra; e.weekRooms += r.clear; e.weekRoomsOf += r.rooms;
     for (const f of r.faults) log.push(`week email, day ${d + 1}: ${f}`);

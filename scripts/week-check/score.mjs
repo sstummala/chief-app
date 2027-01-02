@@ -53,9 +53,19 @@ export function pair(rows, cases) {
 }
 
 /** The lines of one OR in one day of an email, with what each case line says. */
+/** The Beeper week (2027-01-01): "- KFK OR 5 (Finch)" has no colon, and the team ends each case, "(Elm/Fern)". */
+const TEAM_END = /\s*\(([^()]*\b(?:Linden|Elm|Birch|Cedar|Aspen|Fern|Moss)\b[^()]*)\)\s*$/;
 function orsIn(lines) {
   const out = [];
   for (const l of lines) {
+    const bare = l.match(/^- (.*?\bOR\s*\d+(?:\s*\([^()]*\))?)$/);
+    if (bare) { out.push({ head: bare[1].replace(/\((.*)\)/, (_, a) => `(${a.split(/\s*\/\s*/).join(' / ')})`), who: '', cases: [], bare: true }); continue; }
+    if (out.at(-1)?.bare && /^\s{2,}/.test(l)) {
+      const o = out.at(-1);
+      o.who ||= l.match(TEAM_END)?.[1].replaceAll('/', ', ') ?? '';
+      o.cases.push(l.replace(/^[\s\-•*]+/, '').replace(TEAM_END, ''));
+      continue;
+    }
     const m = l.match(/^[\s\-•*]*(.*?\bOR\s*\d+.*?):\s*(.*)$/);
     if (m && !/^\s*(?:\d{1,2}:\d\d|\d{4}\b)/.test(l.replace(/^[\s\-•*]+/, ''))) out.push({ head: m[1], who: m[2], cases: [] });
     else if (/^[\s\-•*]*OR \(.*?\):/.test(l)) out.push({ head: '', who: '', cases: [], end: true }); // a case with no OR yet
