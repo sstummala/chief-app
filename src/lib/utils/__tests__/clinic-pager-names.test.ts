@@ -1,9 +1,10 @@
 // Her Dec 31 notes on the nightly email: one clinic line per half day,
 // recurring clinic days, AM/PM pager and an assist, students by last name.
 import assert from 'node:assert/strict';
-import { clinicLines, dutiesFor, formatNightEmail, formatWeekEmail, pagerLine } from '../nightly-plan';
+import { checkDay, clinicLines, dutiesFor, formatNightEmail, formatWeekEmail, pagerLine } from '../nightly-plan';
 import { clinicDaysOf, clinicHalfOf, clinicHalvesOn, emailName, emptyDayPlan, type DayPlan, type ScheduleResident } from '../schedule-builder';
-import { emailHtml } from '../../email-html';
+import { placesFor, placesOf, togglePlace } from '../rotation-team';
+import { emailHtml, weekEmailHtml } from '../../email-html';
 
 const wed = '2027-01-06';
 const team: ScheduleResident[] = [
@@ -61,5 +62,36 @@ assert.ok(html.includes('<b>OR:</b>'));
 assert.ok(html.includes('0730 TLH, BS &amp; &lt;x&gt;'));
 assert.ok(html.includes('<div><br></div>'));
 assert.equal(html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'), 'Wednesday 1/6PM Clinic: Chief' + 'OR:KFK OR 2 (Quill): Chief0730 TLH, BS & <x>');
+
+// Placed for one half day, the other weekly half still prints; the chips name the half (2027-01-02).
+const halfDay: DayPlan = { ...emptyDayPlan(), clinic: [{ id: 'k', label: '', half: 'AM', residentIds: ['i'] }] };
+assert.deepEqual(clinicLines(halfDay, team, wed), ['AM Clinic: Intern, Junior', 'PM Clinic: Intern']);
+assert.deepEqual(dutiesFor(team[2], halfDay, ['Onc'], wed, {}), ['AM clinic', 'PM clinic']);
+
+// Tap a name: the PM pager and the assist are places of their own, one part per person.
+const labels = (p: DayPlan, id: string) => { const all = placesFor(p, ['Onc'], ['Onc'], false); const at = placesOf(p, id, all); return all.filter((x) => at.includes(x.key)).map((x) => x.label); };
+assert.deepEqual(labels(split, 'c'), ['Rounding', 'AM pager']);
+assert.deepEqual(labels(split, 'j'), ['PM pager']);
+let q = togglePlace(split, 'pagerassist:Onc', 'i');
+assert.deepEqual(labels(q, 'i'), ['Pager assist']);
+q = togglePlace(q, 'pagerassist:Onc', 'j');
+assert.deepEqual([q.services!.Onc.pagerId, q.services!.Onc.pagerPmId, q.services!.Onc.pagerBackupId], ['c', null, 'j'], 'moved from PM to assist');
+q = togglePlace(q, 'pagerassist:Onc', 'j');
+assert.equal(q.services!.Onc.pagerBackupId, null);
+assert.deepEqual(labels(q, 'c'), ['Rounding', 'Pager'], 'nobody else at noon: all day');
+
+// Only the half of the pager someone holds clashes with their clinic.
+const warns = (p: DayPlan) => checkDay(p, { services: ['Onc'] }, wed, team, {}).map((c) => c.text).filter((t) => /pager/.test(t));
+const hold = (pagerId: string | null, pagerPmId?: string): DayPlan => ({ ...emptyDayPlan(), services: { Onc: { pagerId, pagerPmId } } });
+const pmOnly = team.map((r) => (r.id === 'c' ? { ...r, clinicDays: [{ weekday: 3 as const, half: 'PM' as const }] } : r));
+const warnsPm = (p: DayPlan) => checkDay(p, { services: ['Onc'] }, wed, pmOnly, {}).map((c) => c.text).filter((t) => /pager/.test(t));
+assert.deepEqual(warnsPm(hold('c', 'j')), [], 'AM pager and PM clinic do not clash');
+assert.deepEqual(warnsPm(hold('j', 'c')).filter((t) => /Chief/.test(t) && /PM clinic/.test(t)).length, 1);
+assert.ok(warns(hold(null, 'j')).some((t) => /pager in the AM/.test(t)));
+
+// The GynOnc week bolds the labels only; the Beeper week keeps its bold bullets.
+const oncHtml = weekEmailHtml(wk);
+assert.ok(oncHtml.includes('<b>AM Clinic:</b> Alder (Zinnia), Junior') && oncHtml.includes('<b>Team</b>'), oncHtml);
+assert.ok(weekEmailHtml('Wednesday 1/6\n- Junior AM Clinic').includes('<b>Junior AM Clinic</b>'));
 
 console.log('clinic, pager and names ok');

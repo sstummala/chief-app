@@ -15,19 +15,20 @@ import { cn } from '@/lib/utils';
 import { checkForPhi } from '@/lib/utils/phi-check';
 import {
   weekDaysFrom, loadDayPlan, setDayPlan, setWeekHeader, saveWeekSchedule, unavailableResidentIdsOn, personTag,
-  emptyDayPlan, loadWeekSchedule, orName, localToday, shiftWeek, mondayOf, clinicHalvesOn, halvesText,
+  emptyDayPlan, loadWeekSchedule, orName, localToday, shiftWeek, mondayOf, clinicDaysOf, clinicHalfOf, clinicHalvesOn, halvesText,
   type DayPlan, type ScheduleResident, type UnavailabilityStore, type WeekSchedule, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from '@/lib/utils/schedule-builder';
 import {
   checkDay, checkWeek, formatNightEmail, formatWeekEmail, suggestDay, restPostCall, spreadResidents, freePagers, rememberWeekSent, suggestOrTeam, suggestPager, suggestOvernight, tallyRecent,
-  weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, hasTypedText, keepTyped, dutiesFor, DIDACTICS_LINE,
+  weekdayName, weekdayOf, servicesOf, pagerServicesOf, serviceDay, isEmptyPlan, hasTypedText, keepTyped, dutiesFor, DIDACTICS_LINE, clinicLines, pagerLine,
 } from '@/lib/utils/nightly-plan';
 import {
   prefillDay, prefillHeader, learnDefault, loadServiceDefaults, saveServiceDefaults, namesOf, serviceSummary,
 } from '@/lib/utils/nightly-prefill';
 import { conferenceNote, lastPlannedDay, notInOn, postCallOn, withWeekChanges } from '@/lib/utils/nightly-draft';
 import { PeoplePicker, ScheduleBlockList } from '@/components/chief/ScheduleBlockList';
+import { RegularDays } from '@/components/chief/ScheduleRosterPanel';
 import { OutlookButton } from '@/components/chief/OutlookButton';
 import { placesFor, placesOf, togglePlace } from '@/lib/utils/rotation-team';
 import { casesNotIn, savedName, withSavedNames, loadOrPhi, readOrPaste, saveOrPhi, withPhi, phiTagFor, type OrPhiStore } from '@/lib/utils/or-paste';
@@ -107,7 +108,7 @@ const lineInput = 'h-7 border-0 bg-transparent px-1 text-sm shadow-none focus-vi
  * be sent. An empty upcoming day fills itself from the last planned day.
  */
 export function NightlyPlanner({
-  rotationName, config, dateIso, onDateChange, week, onWeekChange, residents, unavailability, onMarkOut, onClearOut,
+  rotationName, config, dateIso, onDateChange, week, onWeekChange, residents, unavailability, onPerson, onMarkOut, onClearOut,
   teamIds, allowedIds, onVacation, cover, weekList, weekendCallText, standing, tonight, upBefore, startWhole = false, onAddDays,
 }: {
   rotationName: string;
@@ -118,6 +119,8 @@ export function NightlyPlanner({
   onWeekChange: (week: WeekSchedule) => void;
   residents: ScheduleResident[];
   unavailability: UnavailabilityStore;
+  /** Changes someone on the roster (their weekly clinic days). */
+  onPerson: (residentId: string, patch: Partial<ScheduleResident>) => void;
   onMarkOut: (residentId: string) => void;
   onClearOut: (residentId: string) => void;
   /** Roster ids of this week's team from the master schedule. */
@@ -368,6 +371,9 @@ export function NightlyPlanner({
   const warnCount = whole ? weekChecks.reduce((n, d) => n + d.checks.length, 0) : checks.filter((c) => c.level === 'warn').length;
   const onCallRows = header.onCall ?? [];
 
+  /** The email's clinic lines without the label ("PM: Oak"), so weekly clinic days show here too. */
+  const clinicText = (p: DayPlan, date: string) => clinicLines(p, residents, date, unavailability)
+    .filter((l) => l !== 'Clinic: None').map((l) => l.replace(/^(AM |PM )?Clinic: /, (_, half?: string) => (half ? `${half.trim()}: ` : '')));
   const blocksSummary = (blocks: DayPlan['or']) => blocks
     .map((b) => `${orName(b)}${b.residentIds.length ? ` (${namesOf(b.residentIds, byId)})` : ''}`)
     .join('; ');
@@ -395,6 +401,7 @@ export function NightlyPlanner({
         config={config}
         byId={byId}
         header={header}
+        clinicText={clinicText}
       />
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
@@ -431,7 +438,7 @@ export function NightlyPlanner({
                   {residents.map((r) => {
                     const at = placesOf(plan, r.id, places);
                     const out = outIds.has(r.id);
-                    const clinicHalves = clinicHalvesOn(r, weekday);
+                    const clinicHalves = clinicHalvesOn(r, weekday).filter((h) => !plan.clinic.some((b) => b.residentIds.includes(r.id) && (clinicHalfOf(b) ?? h) === h));
                     const standingDay = clinicHalves.length ? `${halvesText(clinicHalves)} clinic` : r.offWeekdays?.includes(weekday) ? 'off' : '';
                     const where = out ? 'out' : [...places.filter((p) => at.includes(p.key)).map((p) => p.label), standingDay].filter(Boolean).join(', ');
                     return (
@@ -547,8 +554,9 @@ export function NightlyPlanner({
             <Input value={plan.conference ?? ''} onChange={(e) => patch({ conference: e.target.value || undefined })} placeholder="None" className={lineInput} />
           </Line>
 
-          <Fold label="Clinic" summary={blocksSummary(plan.clinic)} empty="None" open={open.has('clinic')} onToggle={() => toggle('clinic')}>
+          <Fold label="Clinic" summary={clinicText(plan, dateIso).join('; ')} empty="None" open={open.has('clinic')} onToggle={() => toggle('clinic')}>
             <ScheduleBlockList kind="Clinic" blocks={plan.clinic} residents={residents} onChange={(clinic) => patch({ clinic })} />
+            <WeeklyClinic residents={residents} onPerson={onPerson} />
           </Fold>
 
           <Fold
@@ -805,7 +813,7 @@ export function NightlyPlanner({
                 <Button size="sm" onClick={copyEmail} className="gap-1.5">
                   <Copy className="h-3.5 w-3.5" />{copied ? 'Copied' : 'Copy'}
                 </Button>
-                <OutlookButton onOpen={rememberIfWeek} sensitive={whole ? days.some((d) => phi.include[d.dateIso] && Object.keys(phi.tags[d.dateIso] ?? {}).length > 0) : !!phi.include[dateIso] && phiCount > 0} draft={{ subject, body: email }} names={residents.filter((r) => !r.role || r.role === 'resident').map((r) => r.name)} label="Outlook" />
+                <OutlookButton onOpen={rememberIfWeek} sensitive={whole ? days.some((d) => phi.include[d.dateIso] && Object.keys(phi.tags[d.dateIso] ?? {}).length > 0) : !!phi.include[dateIso] && phiCount > 0} draft={{ subject, body: email }} names={residents.filter((r) => !r.role || r.role === 'resident').map((r) => r.name)} label="Outlook" html={whole ? weekEmailHtml : undefined} />
               </div>
             </div>
             {whole ? (
@@ -852,10 +860,52 @@ export function NightlyPlanner({
   );
 }
 
+/** Who has clinic every week, set right where the clinic line is. It is kept on the person, so it fills every week. */
+function WeeklyClinic({ residents, onPerson }: { residents: ScheduleResident[]; onPerson: (id: string, patch: Partial<ScheduleResident>) => void }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const has = residents.filter((r) => clinicDaysOf(r).length > 0);
+  const edited = residents.find((r) => r.id === editing);
+  const others = residents.filter((r) => !has.includes(r) && r.id !== editing);
+  if (!residents.length) return null;
+  return (
+    <div className="space-y-1.5 border-t border-border/60 pt-2.5" role="group" aria-label="Clinic every week">
+      <p className="text-xs font-medium">Clinic every week</p>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        {has.map((r) => (
+          <button key={r.id} type="button" aria-expanded={editing === r.id} onClick={() => setEditing(editing === r.id ? null : r.id)} title="Change the days"
+            className="min-h-7 rounded-full border border-primary/25 bg-primary/10 px-2.5 text-primary hover:bg-primary/15">
+            {r.name}: {clinicDaysOf(r).map((c) => `${WEEKDAYS[c.weekday - 1].label} ${c.half}`).join(', ')}
+          </button>
+        ))}
+        {others.length > 0 && (
+          <select aria-label="Add someone's weekly clinic" value="" onChange={(e) => e.target.value && setEditing(e.target.value)} className="h-7 rounded-md border border-dashed border-input bg-transparent px-1 text-muted-foreground">
+            <option value="">+ someone&apos;s clinic days</option>
+            {others.map((r) => <option key={r.id} value={r.id}>{r.name} ({personTag(r)})</option>)}
+          </select>
+        )}
+      </div>
+      {edited && (
+        <div className="rounded-lg border border-border bg-card p-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium">{edited.name}</span>
+            <button type="button" onClick={() => setEditing(null)} className="min-h-7 px-1 font-medium text-primary hover:underline">Done</button>
+          </div>
+          <RegularDays r={edited} onChange={(p) => onPerson(edited.id, p)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** An empty list is an empty cell. */
+const filled = (cell: React.ReactNode) => (Array.isArray(cell) && !cell.length ? null : cell);
+
 /** Mon–Fri across, each service down: the whole week at a glance. Tap a day to open it. */
 function WeekGrid({
-  days, week, dateIso, onDateChange, services, config, byId, header, tonight,
+  days, week, dateIso, onDateChange, services, config, byId, header, tonight, clinicText,
 }: {
+  /** The day's clinic lines, weekly clinic included: "PM: Oak". */
+  clinicText: (p: DayPlan, dateIso: string) => string[];
   days: { label: string; dateIso: string }[];
   week: WeekSchedule;
   dateIso: string;
@@ -885,8 +935,8 @@ function WeekGrid({
           <>
             {attending && <div className="truncate font-medium">{attending}{s.time ? ` · ${s.time}` : ''}</div>}
             {team && <div className="truncate text-muted-foreground">{team}</div>}
-            {pagers.includes(svc) && (s.pagerId
-              ? <div className="truncate">Pager {byId.get(s.pagerId)?.name}</div>
+            {pagers.includes(svc) && (s.pagerId || s.pagerPmId
+              ? <div>Pager: {pagerLine({ ...s, pagerNote: undefined }, byId)}</div>
               : !isEmptyPlan(p) && <div className="text-[var(--soon)]">No pager</div>)}
           </>
         );
@@ -907,7 +957,7 @@ function WeekGrid({
     },
     {
       label: 'Clinic',
-      cell: (p) => p.clinic.length > 0 && <div className="truncate">{namesOf(p.clinic.flatMap((b) => b.residentIds), byId) || `${p.clinic.length} clinic`}</div>,
+      cell: (p, i) => clinicText(p, days[i].dateIso).map((l) => <div key={l}>{l}</div>),
     },
     ...(config.overnight ? [{ label: 'Overnight', cell: (p: DayPlan) => p.overnightId && <div className="truncate">{byId.get(p.overnightId)?.name}</div> }] : []),
   ];
@@ -966,7 +1016,7 @@ function WeekGrid({
                       days[i].dateIso === dateIso ? 'bg-primary/10' : 'hover:bg-muted/60',
                     )}
                   >
-                    {row.cell(p, i) || <span className="text-muted-foreground/50">·</span>}
+                    {filled(row.cell(p, i)) || <span className="text-muted-foreground/50">·</span>}
                   </td>
                 ))}
               </tr>

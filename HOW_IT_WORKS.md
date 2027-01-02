@@ -1,6 +1,6 @@
 # How the chief app works
 
-_Last updated: 2026-12-28_
+_Last updated: 2027-01-02_
 
 Shilpa's plain-language description of the app. No patient information goes in this file.
 
@@ -50,6 +50,10 @@ UUMC GynOnc (the master schedule's "Onc" rotation), UUMC Beeper (its "UU Gyn" ro
 
 ## 6. Current state
 
+- **Clinic days and pagers easier to set (2027-01-02, after trying her Dec 31 notes on screen):**
+  - *Weekly clinic days* can be set right in the day's Clinic line ("Clinic every week"), as well as in the team card and roster. They now show on the Clinic line and in the week grid, not only in the email. Someone with clinic all day who is placed in an AM clinic keeps their PM clinic in the email.
+  - *Pager by tapping a name:* each name now offers Pager, PM pager and Pager assist, and says which one they have. The week grid shows all of them. Swapping two people in the request box moves the PM pager too. Someone with the AM pager and PM clinic is no longer flagged; someone with the PM pager and PM clinic is.
+  - *Copy:* the GynOnc whole-week email bolds only the labels and days. When a long whole-week email goes through the Outlook button, it pastes with the same format as Copy.
 - **Automatic backups (2027-01-01, her pick):** once a day, the first time the app is open (and hourly while it stays open), the app saves the same backup file as "Download backup" into the app's folder on her Mac: `chief-app/data/backups/chief-backup-<date>.json`. The newest 30 days are kept; older ones are deleted. It goes nowhere else, and patient initials and MRNs are never in it. This week, ⋯ menu, "Back up to this Mac now" saves one at once. To restore: Nightly email, ⋯ menu, "Load backup", and pick a file from that folder. If saving fails, a message says so once.
 - **What you used (2027-01-01, her pick: trim what she doesn't use):** the app counts which pages she opens and which buttons, links and menu items she presses, by their wording, in this browser only. It never keeps wording with a digit, a person's name or initials, and nothing inside the Epic screens. This week, ⋯ menu, "What you used" shows the counts, "Copy summary for Claude" copies them to paste into a chat, and "Start counting again" resets them. After a week of use, the summary decides what gets folded away or removed.
 - **Her edited week email reads back in (2027-01-01, her ask):** after she edits the week email in Outlook, she pastes the final version into "Paste the team's weekly email" (⋯ menu on Nightly email) and presses "Fill that week", so the app's plan matches what she sent. It reads the attending, Gyn Nights, each day's clinics, conferences, notes, OR rooms with their cases and who is on each, the consult pager (AM > PM, a handoff note or an assist), the weekend call (as lines or by date) and her sign-off. The team list and students are not read: they come from the schedule and her cover picks. Cell numbers are never kept. In the week email, a case that ends in her own note in brackets, such as "(no resident coverage)", gets no team added.

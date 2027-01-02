@@ -154,6 +154,7 @@ function reassign(plan: DayPlan, to: (id: string) => string | null): DayPlan {
         ...s,
         ...(s.teamIds ? { teamIds: many(s.teamIds) } : {}),
         ...(s.pagerId ? { pagerId: one(s.pagerId) } : {}),
+        ...(s.pagerPmId ? { pagerPmId: one(s.pagerPmId) } : {}),
         ...(s.pagerBackupId ? { pagerBackupId: one(s.pagerBackupId) } : {}),
       }])),
     } : {}),
