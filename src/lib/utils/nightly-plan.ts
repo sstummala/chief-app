@@ -851,27 +851,36 @@ function weekRoomName(b: AssignmentBlock): string {
   return b.note?.trim() ? `${name} (${b.note.trim()})` : name;
 }
 
+const lastWord = (name: string) => name.trim().split(/\s+/).pop()!.toLowerCase();
+const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The people written at the end of a case, "(Elm/Wren)" or "> Elm", when they are on the team. */
+function casePeople(line: string, atts: string[], teamNames: string[]): string {
+  const end = line.match(/(\s>\s*\S.*|\s\(([^()]*)\))\s*$/);
+  if (!end) return '';
+  if (end[1].trim().startsWith('>')) return end[1];
+  const text = end[2].toLowerCase();
+  return !atts.includes(end[2]) && teamNames.some((t) => new RegExp(`\\b${escapeRe(lastWord(t))}\\b`).test(text)) ? end[1] : '';
+}
+
 /**
  * One case as her sample writes it: "5.2: TLH/BS – Gale (Elm/Lark)". A case
  * numbered "5.2" gets its colon; one with no number or time is numbered from the
  * room. In a room two attendings share, whose case it is follows a dash; with one
  * attending it is left off, since the room says it. The room's team goes at the
- * end unless the line already names people from the team.
+ * end unless the case already names people from the team or ends in a note of
+ * hers in brackets, such as "(no resident coverage)".
  */
 function weekCaseLine(b: AssignmentBlock, raw: string, index: number, team: string[], teamNames: string[]): string {
   const atts = attendingsOf(b);
   let line = readableLine(raw.trim(), atts).replace(/^([A-Z]?\d{1,2}\.\d{1,2})[\s:–-]*/i, '$1: ');
   const n = roomNumber(b);
   if (!CASE_LEAD.test(raw) && n !== null) line = `${n}.${index + 1}: ${line}`;
-  // People she wrote at the end, "(Elm/Wren)" or "> Elm", stay there.
-  const last = (name: string) => name.trim().split(/\s+/).pop()!.toLowerCase();
-  const hasTeamName = (text: string) => teamNames.some((t) => new RegExp(`\\b${last(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text.toLowerCase()));
-  const end = line.match(/(\s>\s*\S.*|\s\(([^()]*)\))\s*$/);
-  const people = end && (end[1].trim().startsWith('>') || (!atts.includes(end[2]) && hasTeamName(end[2]))) ? end[1] : '';
-  if (people) line = line.slice(0, line.length - end![0].length);
+  const people = casePeople(line, atts, teamNames);
+  if (people) line = line.slice(0, line.length - people.length).trimEnd();
   const whose = atts.find((a) => line.endsWith(` (${a})`));
   if (whose) line = line.slice(0, -whose.length - 3) + (atts.length > 1 ? ` – ${whose}` : '');
-  return people ? line + people : team.length ? `${line} (${team.join('/')})` : line;
+  // A case that ends in her own note, "(no resident coverage)", gets no team added.
+  return people ? line + people : team.length && !/\)\s*$/.test(line) ? `${line} (${team.join('/')})` : line;
 }
 
 /** The pager as her sample writes it: "Elm", "Elm AM > Fir PM", then any note, then "; Oak assist". */
@@ -961,9 +970,10 @@ function formatBeeperWeekEmail(
       const cases = (b.cases ?? []).filter((c) => c.trim());
       if (!cases.length) { lines.push(`- ${weekRoomName(b)}: ${who.join('/') || 'Unassigned'}`); continue; }
       lines.push(`- ${weekRoomName(b)}`);
+      const teamNames = residents.map((r) => r.name);
       cases.forEach((c, i) => {
         const tag = tagFor?.(date, b, c);
-        lines.push(`   - ${weekCaseLine(b, c, i, who, residents.map((r) => r.name))}${tag ? ` — ${tag}` : ''}`);
+        lines.push(`   - ${weekCaseLine(b, c, i, who, teamNames)}${tag ? ` — ${tag}` : ''}`);
       });
     }
     if (pagers.length) lines.push('', ...pagers.map((svc) => `${pagers.length > 1 ? `${svc} Pager` : 'Consult Pager'}: ${weekPagerText(serviceDay(plan, svc), byId)}`));

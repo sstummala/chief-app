@@ -118,7 +118,170 @@ function serviceIn(label: string, services: string[]): string | undefined {
 }
 
 export function parseServiceEmail(text: string, roster: ScheduleResident[], services: string[], today: string): ServiceEmailWeek | null {
+  if (/^\W*our team this week\s*:?\s*$/im.test(text) || /^\W*consult pager\s*:/im.test(text)) {
+    const beeper = parseBeeperWeekEmail(text, roster, services, today);
+    if (beeper) return beeper;
+  }
   return parseShortDayEmail(text, roster, services, today) ?? parseDayListEmail(text, roster, services, today);
+}
+
+/* ── Beeper week layout (2027-01-01, her sample and the app's own week email) ──────
+ * "Our team this week:" and the med students are skipped: the app builds the team
+ * from the schedule and her cover picks. Read: "Our attending this week is Dr. X",
+ * "Gyn Nights: X" (no number kept), then each "Monday 1/4" with, as bullets or
+ * plain lines: clinics ("Clinic: Fir AM", "Fir AM Clinic", "AM Clinic: Fir"),
+ * conferences ("Pre-Op: …", "M&M …", "Robot Sim …"), other notes, OR rooms
+ * ("E OR 05 (Moss/Gale)") with their cases under them ("0730 TLH, BS – Moss
+ * (Ash/Lark)"), and "Consult Pager: Elm AM > Fir PM". After the days, the weekend
+ * call (as lines or grouped by date) and the sign-off after "Please let me know".
+ */
+const BEEPER_DAY = /^(monday|tuesday|wednesday|thursday|friday),? (\d{1,2})\/(\d{1,2})$/i;
+const CALL_DAY = /^(friday|saturday|sunday|monday|thursday),? \d{1,2}\/\d{1,2}$/i;
+const CONFERENCE = /\b(pre-?op|m&m|conference|sim\b|didactics|grand rounds|journal club|tumor board|lecture|teaching|case conference)/i;
+const ROOM = /^(.*?\bOR\b\s*\d*[a-z]?)(?:\s*\(([^()]*)\))?(?:\s*\(([^()]*)\))?\s*(?::\s*(.*))?$/i;
+const CASE_START = /^(?:\d{1,2}:\d{2}|\d{4}\b|[A-Z]?\d{1,2}\.\d{1,2}\b)/;
+
+/** A weekend grouped by date back into one line per shift: "R4 Fri/Sun: Ash". */
+function ungroupWeekend(lines: string[]): string[] {
+  if (!lines.some((l) => CALL_DAY.test(l))) return lines;
+  const order: string[] = [];
+  const daysOf = new Map<string, Set<string>>();
+  const rest: string[] = [];
+  let day = '';
+  for (const l of lines) {
+    const d = l.match(CALL_DAY);
+    if (d) { day = d[1].toLowerCase(); continue; }
+    if (!day) { rest.push(l); continue; }
+    if (!daysOf.has(l)) { daysOf.set(l, new Set()); order.push(l); }
+    daysOf.get(l)!.add(day);
+  }
+  const out = order.map((item) => {
+    const set = daysOf.get(item)!;
+    const has = (d: string) => set.has(d);
+    const days = set.size === 3 && has('friday') && has('saturday') && has('sunday') ? ''
+      : set.size === 2 && has('friday') && has('sunday') ? 'Fri/Sun'
+        : set.size === 1 && has('saturday') ? 'Sat'
+          : ['thursday', 'friday', 'saturday', 'sunday', 'monday'].filter(has).map((d) => d[0].toUpperCase() + d.slice(1)).join('/');
+    const i = item.indexOf(': ');
+    const label = i < 0 ? '' : item.slice(0, i);
+    const names = i < 0 ? item : item.slice(i + 2);
+    const shift = [label, days].filter(Boolean).join(' ');
+    return shift ? `${shift}: ${names}` : names;
+  });
+  return [...out, ...rest];
+}
+
+export function parseBeeperWeekEmail(text: string, roster: ScheduleResident[], services: string[], today: string): ServiceEmailWeek | null {
+  const unmatched = new Set<string>();
+  const addresses = addressesIn(text);
+  const rows = text.split(/\r?\n/).map((l) => ({ raw: l.trim(), line: clean(l) })).filter((r) => r.line && !/^_{5,}$/.test(r.line));
+  if (!rows.some((r) => BEEPER_DAY.test(r.line))) return null;
+  const svc = services[0];
+  const header: WeekHeader = {};
+  const days: Record<string, DayPlan> = {};
+  const weekend: string[] = [];
+  const signOff: string[] = [];
+  let section: 'team' | 'weekend' | 'end' | null = null;
+  let day: string | null = null;
+  let room: AssignmentBlock | null = null;
+  let monday = '';
+
+  const lastOf = (names: string) => names.replace(/\([^)]*\)/g, ' ');
+  for (const { raw, line: cleaned } of rows) {
+    if (/^(from|sent|to|cc|subject):/i.test(cleaned)) continue;
+    // Cell numbers are never kept: "Elm (555-123-4567)" → "Elm".
+    const line = cleaned.replace(/\s*\(\s*\(?\d{3}\)?[-.\s]?\d{3}[-.\s]\d{4}\s*\)|\s*\(?\d{3}\)?[-.\s]?\d{3}[-.\s]\d{4}/g, '').trim();
+    if (section === 'end') { signOff.push(raw); continue; }
+    if (/^please let me know\b.*above/i.test(line)) { section = 'end'; day = null; continue; }
+    if (/^weekend\b.*(team|call)/i.test(line)) { section = 'weekend'; day = null; continue; }
+    if (section === 'weekend') { weekend.push(line); continue; }
+
+    const dh = line.match(BEEPER_DAY);
+    if (dh) {
+      day = nearestDate(Number(dh[2]), Number(dh[3]), today);
+      if (!monday) monday = mondayOf(day);
+      days[day] = days[day] ?? emptyDayPlan();
+      section = null; room = null;
+      continue;
+    }
+
+    if (!day) {
+      if (/^our team this week\s*:?$/i.test(line)) { section = 'team'; continue; }
+      const att = line.match(/\b[Oo]ur attending this week (?:is|will be)\s+(?:Dr\.?\s*)?([A-Z][\w'’-]+(?:[- ][A-Z][\w'’-]+)?)/);
+      if (att) header.roundingByWeekday = { 1: att[1], 2: att[1], 3: att[1], 4: att[1], 5: att[1] };
+      const nights = line.match(/^gyn nights\s*:\s*(.+)$/i);
+      if (nights) header.nights = nights[1].trim();
+      continue; // the team list, the students and the hello
+    }
+
+    const plan = days[day];
+    const pager = line.match(/^([A-Za-z ]{0,20}?)\s*pager\s*:\s*(.+)$/i);
+    if (pager) {
+      const who = services.length > 1 ? serviceIn(pager[1].trim(), services) ?? svc : svc;
+      let value = pager[2].trim();
+      const sd = { ...(plan.services?.[who] ?? {}) } as NonNullable<DayPlan['services']>[string];
+      const assist = value.match(/;\s*(.+?)\s+assist$/i);
+      if (assist) { sd.pagerBackupId = namesIn(assist[1], roster, unmatched)[0] ?? null; value = value.slice(0, assist.index).trim(); }
+      const split = value.match(/^(.+?)\s+AM\s*>\s*(.+?)\s+PM$/i);
+      const am = split ? namesIn(split[1], roster, unmatched) : [];
+      const pm = split ? namesIn(split[2], roster, new Set()) : [];
+      if (split && am.length === 1 && pm.length === 1) {
+        sd.pagerId = am[0]; sd.pagerPmId = pm[0];
+      } else {
+        const first = value.match(/^[A-Z][\w'’-]+(?:\s+(?!AM\b|PM\b)[A-Z][\w'’-]+)?/)?.[0] ?? '';
+        const ids = first ? namesIn(first, roster, unmatched) : [];
+        sd.pagerId = ids[0] ?? null;
+        const rest = ids.length ? value.slice(first.length).trim() : value;
+        if (rest) sd.pagerNote = rest;
+      }
+      plan.services = { ...(plan.services ?? {}), [who]: sd };
+      room = null;
+      continue;
+    }
+
+    const clinic = line.match(/^clinic\s*:\s*(.+)$/i) ?? line.match(/^(?:AM|PM)\s+clinic\s*:\s*(.+)$/i) ?? line.match(/^(.+?)\s+(?:(?:AM|PM)\s+)?clinic$/i);
+    if (clinic && !/^none$/i.test(clinic[1].trim())) {
+      const half = (line.match(/\b(AM|PM)\b/)?.[1]?.toUpperCase()) as 'AM' | 'PM' | undefined;
+      const site = clinic[1].match(/\(([^)]*)\)/)?.[1];
+      plan.clinic.push({ id: `${day}-c${plan.clinic.length}`, label: site ? `${site} clinic` : 'Clinic', residentIds: namesIn(lastOf(clinic[1]), roster, unmatched), ...(half ? { half } : {}) });
+      room = null;
+      continue;
+    }
+
+    const r = !CASE_START.test(line) && line.match(ROOM);
+    if (r && (/\bOR\s*\d/i.test(r[1]) || /add[- ]?ons?/i.test(line))) {
+      const atts = (r[2] ?? '').split('/').map((a) => a.trim()).filter(Boolean);
+      const looksLikeAtts = atts.length && atts.every((a) => /^[A-Z][\w'’-]+$/.test(a)) && !namesIn(r[2] ?? '', roster, new Set()).length;
+      room = {
+        id: `${day}-${plan.or.length}`,
+        label: looksLikeAtts ? `${atts.join(' / ')} OR` : 'OR',
+        room: r[1].replace(/\s*:\s*$/, '').trim(),
+        residentIds: r[4] ? namesIn(r[4], roster, unmatched) : [],
+        cases: [],
+        ...(svc ? { service: svc } : {}),
+        ...(!looksLikeAtts && r[2] ? { note: r[2] } : r[3] ? { note: r[3] } : {}),
+      };
+      plan.or.push(room);
+      continue;
+    }
+    if (room) {
+      room.cases!.push(line);
+      // The people on a case, "(Ash/Lark)" at its end, are on the room's team.
+      const people = line.match(/\(([^()]*)\)\s*$/)?.[1] ?? '';
+      for (const id of namesIn(people.replace(/\s[-–].*$/, ''), roster, new Set())) if (!room.residentIds.includes(id)) room.residentIds.push(id);
+      continue;
+    }
+    if (CONFERENCE.test(line)) { plan.conference = [plan.conference, line].filter(Boolean).join(' | '); continue; }
+    // One note per line; a semicolon inside it would split it into two bullets.
+    plan.extraNote = [plan.extraNote, line.replace(/;\s*/g, ', ')].filter(Boolean).join('; ');
+  }
+
+  if (!monday) return null;
+  const call = ungroupWeekend(weekend).filter((l) => l && !/^(hi|thanks|thank you)\b/i.test(l));
+  if (call.length) header.weekendCall = call.join('\n');
+  const sign = signOff.filter((l) => l.trim());
+  if (sign.length) header.signOff = sign.join('\n');
+  return { monday, header, days, addresses, unmatched: [...unmatched] };
 }
 
 /* ── UU / HCI Gyn Onc layout (2026-12-07, her examples) ─────────────────────────

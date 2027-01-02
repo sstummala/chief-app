@@ -7,6 +7,7 @@ import { emptyDayPlan, type DayPlan, type ScheduleResident } from '../schedule-b
 import { phiTagFor, tagCases } from '../or-paste';
 import { weekEmailHtml } from '../../email-html';
 import { fridayOfWeek, weekendCallByDate } from '../master-schedule';
+import { parseServiceEmail } from '../service-email';
 
 const mon = '2027-01-04', tue = '2027-01-05', wed = '2027-01-06';
 const team: ScheduleResident[] = [
@@ -79,5 +80,76 @@ assert.deepEqual(weekendCallByDate('2027-01-08', ['R4 Friday to Monday: Ash'], [
 const withCall = formatWeekEmail(days, config, [mon, tue, wed], team, { weekendCall: 'R4 Fri/Sun: Ash\nR2-R3 Home: Fir' });
 assert.ok(withCall.includes('\n\nWeekend call:\nFriday 1/8\n- R4: Ash\n- R2-R3 Home: Fir\nSaturday 1/9\n- R2-R3 Home: Fir\nSunday 1/10\n- R4: Ash\n- R2-R3 Home: Fir\n\nPlease let me know'), withCall);
 assert.ok(weekEmailHtml(withCall).includes('<b>Saturday 1/9</b>'));
+
+// Her edited week email reads back into the plan (2027-01-01, her ask), and the
+// app writes the same week again. Plain lines, as she edits it in Outlook.
+const edited = `Hi team,
+
+Here is the tentative plan for the week of 1/4, subject to change. Our attending this week is Dr. Gale. Let me know if there are any questions or concerns.
+
+Our team this week:
+R1: Elm (555-123-0001)
+R2: Fir (on vacation 1/4–1/8) > Coverage: Oak (555-123-0002)
+R4: Ash (555-123-0003)
+Gyn Nights: Pine (555-123-0004)
+
+Med students: Ann Lark & Ben Wren
+
+Monday 1/4
+E OR 04 (Reed)
+0730 Laparoscopic bilateral salpingectomy (Elm/Lark)
+1113 TLH, BS (Ash/Lark)
+E OR 05 (Moss/Gale)
+0730 TLH, BS – Moss (Oak/Wren)
+
+Consult Pager: Ash AM > Elm PM
+
+Tuesday 1/5
+Clinic: Oak AM
+Pre-Op: lists Ash, Oak; article Elm; faculty Reed, Moss
+E OR 07 (Gale)
+0745 Diagnostic laparoscopy (Elm/Lark - until didactics)
+1433 EUA (no resident coverage, didactics PM)
+
+Consult Pager: Oak AM > didactics coverage PM
+
+Weekend team:
+UUMC Friday/Sunday: Birch (R4), Oak (R2)
+UUMC Saturday: Cedar (R4)
+Home Call: Alder
+
+Please let me know if there are any questions or concerns about the above!
+
+Thanks,
+-Ash`;
+const crew = team;
+const back = parseServiceEmail(edited, crew, ['Beeper'], '2027-01-01')!;
+assert.equal(back.monday, mon);
+assert.equal(back.header.roundingByWeekday?.[3], 'Gale');
+assert.equal(back.header.nights, 'Pine', 'no cell number kept');
+assert.ok(!JSON.stringify(back).includes('555'), 'no cell numbers at all');
+assert.equal(back.header.signOff, 'Thanks,\n-Ash');
+assert.equal(back.header.weekendCall, 'UUMC Friday/Sunday: Birch (R4), Oak (R2)\nUUMC Saturday: Cedar (R4)\nHome Call: Alder');
+const m1 = back.days[mon];
+assert.deepEqual(m1.or.map((b) => [b.label, b.room, b.cases?.length]), [['Reed OR', 'E OR 04', 2], ['Moss / Gale OR', 'E OR 05', 1]]);
+assert.deepEqual(m1.or[0].residentIds, ['e', 'l', 'a'], 'the people on its cases are on the room');
+assert.deepEqual([m1.services?.Beeper.pagerId, m1.services?.Beeper.pagerPmId], ['a', 'e']);
+const t1 = back.days[tue];
+assert.deepEqual(t1.clinic.map((c) => [c.residentIds, c.half]), [[['o'], 'AM']]);
+assert.equal(t1.conference, 'Pre-Op: lists Ash, Oak; article Elm; faculty Reed, Moss');
+assert.deepEqual([t1.services?.Beeper.pagerId, t1.services?.Beeper.pagerNote], ['o', 'AM > didactics coverage PM']);
+const again = formatWeekEmail(back.days, config, [mon, tue], crew, back.header, { 'f__2027-01-04': 'vacation', 'f__2027-01-05': 'vacation' });
+assert.ok(again.includes('- E OR 04 (Reed)\n   - 0730 Laparoscopic bilateral salpingectomy (Elm/Lark)\n   - 1113 TLH, BS (Ash/Lark)'), again);
+assert.ok(again.includes('   - 0730 TLH, BS – Moss (Oak/Wren)'), again);
+assert.ok(again.includes('   - 1433 EUA (no resident coverage, didactics PM)'), 'a case she wrote with no resident gets none');
+assert.ok(again.includes('Consult Pager: Ash AM > Elm PM') && again.includes('Consult Pager: Oak AM > didactics coverage PM'), again);
+assert.ok(again.includes('- Oak AM Clinic') && again.includes('Our attending this week will be Dr. Gale.'), again);
+assert.ok(again.includes('Weekend call:\nFriday 1/8\n- UUMC: Birch (R4), Oak (R2)\n- Home Call: Alder\nSaturday 1/9\n- UUMC: Cedar (R4)'), again);
+assert.ok(again.endsWith('Thanks,\n-Ash'));
+
+// The app's own week email reads back to the same week, weekend grouped by date included.
+const own = formatWeekEmail(days, config, [mon, tue, wed], team, { nights: 'Pine', weekendCall: 'R4 Fri/Sun: Ash\nR2-R3 Home: Fir\nR2-R3 IMC Sat: Oak', signOff: 'Thanks,\nAsh' });
+const read = parseServiceEmail(own, team, ['Beeper'], '2027-01-01')!;
+assert.equal(formatWeekEmail(read.days, config, [mon, tue, wed], team, read.header), own);
 
 console.log('week email ok');
