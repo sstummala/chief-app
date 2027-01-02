@@ -131,7 +131,7 @@ async function main() {
   assert.match(email, /KFK OR 02 \(KTS\): Bravo, Delta\n {4}2\.1 EUA, vulvar biopsies > Delta/);
   assert.match(email, /Delta: do NOT come to HCH in the AM/);
   assert.match(email, /Gyn Onc on call: Dood/);
-  assert.match(email, /Weekend call:\nUofU Sat: Alpha/);
+  assert.match(email, /Weekend call:\nSaturday 10\/24\n- UofU: Alpha/);
   assert.match(email, /Thanks,\nTeam$/);
   assert.ok(!np.formatNightEmail(blank, ONC, TUE, team, { weekendCall: 'x' }).includes('Weekend'), 'weekend call only on Fridays');
 

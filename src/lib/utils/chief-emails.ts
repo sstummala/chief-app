@@ -11,7 +11,7 @@
  * lines from her "Gyn Onc Rotation Expectations" note, shortened.
  */
 
-import { holidayCall, teamOn, weekIndexOf, weekendCallFor, sameName, type MasterSchedule } from './master-schedule';
+import { holidayCall, teamOn, weekIndexOf, weekendCallByDate, weekendCallFor, sameName, type MasterSchedule } from './master-schedule';
 import { eventLine, eventsBetween, type ConferenceEvent } from './conferences';
 import { STORAGE_KEYS } from './storage-keys';
 import type { ChiefService } from './team-sync';
@@ -252,7 +252,7 @@ export function weeklyEmail(
     if (vac.length) sections.push(`${noted.length ? 'Also on vacation' : 'Vacation this week'}\n${bullets([vac.join(', ')])}`);
 
     const call = weekendCallFor(master, friday);
-    if (call) sections.push(`Weekend call (Fri ${md(call.friday)})\n${bullets(call.lines)}`);
+    if (call) sections.push(`Weekend call\n${weekendCallByDate(call.friday, call.lines, call.fromCalendar).join('\n')}`);
   }
 
   const teach = services.map((s) => {

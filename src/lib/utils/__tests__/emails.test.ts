@@ -94,7 +94,7 @@ assert.ok(w.body.startsWith("Hi all,\n\nHere's the week of Jan 4."));
 assert.ok(w.body.includes('- Wed 1/6 Pre-Op: lists Elm; article Dogwood; faculty Fac Three, Fac One'));
 assert.ok(w.body.includes('- Thu: didactics from 1230, forward pagers'));
 assert.ok(w.body.includes('UUMC GynOnc team\n- R4: Elm\n- R3: Alder'));
-assert.ok(w.body.includes('Weekend call (Fri 1/8)\n- R4 Fri/Sun: Elm\n- R4 Sat/Mon: Alder'));
+assert.ok(w.body.includes('Weekend call\nFriday 1/8\n- R4: Elm\nSaturday 1/9\n- R4: Alder\nSunday 1/10\n- R4: Elm'), w.body);
 assert.ok(w.body.includes('Reminders\n- Evals due Friday'));
 assert.ok(w.body.endsWith('Thanks,\nShilpa'));
 assert.ok(!w.body.includes('Vacation this week'));
