@@ -57,7 +57,7 @@ assert.deepEqual(orderedMembers(['i', 's', 't', 'c'], roster).map((r) => r.id), 
 // Tap a name, pick where.
 const plan: DayPlan = { clinic: [{ id: 'k', label: 'Reed KFK', residentIds: [] }], or: [{ id: 'o', label: 'Quill OR', room: 'KFK OR 2', residentIds: ['c'] }] };
 const places = placesFor(plan, ['Onc'], ['Onc'], false);
-assert.deepEqual(places.map((p) => p.label), ['Rounding', 'Pager', 'KFK OR 2 (Quill)', 'Reed KFK clinic']);
+assert.deepEqual(places.map((p) => p.label), ['Rounding', 'Pager', 'PM pager', 'Pager assist', 'KFK OR 2 (Quill)', 'Reed KFK clinic']);
 assert.deepEqual(placesOf(plan, 'c', places), ['or:o']);
 let p = togglePlace(plan, 'or:o', 'i');
 assert.deepEqual(p.or[0].residentIds, ['c', 'i']);

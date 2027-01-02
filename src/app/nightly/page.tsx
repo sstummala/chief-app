@@ -17,7 +17,7 @@ import { nextEmailDay, nightTeam, serviceForNight, sundayPostCall } from '@/lib/
 import { loadMyName } from '@/lib/utils/conference-prep';
 import {
   addResident, clearUnavailable, loadAllConfigs, loadResidents, loadRotationConfig, loadUnavailability, loadWeekSchedule,
-  localToday, mondayOf, nextWorkday, setUnavailable, setWeekHeader, personTag,
+  localToday, mondayOf, nextWorkday, setUnavailable, setWeekHeader, updateResident, personTag,
   type RotationScheduleConfig, type ScheduleResident, type UnavailabilityStore, type WeekSchedule,
 } from '@/lib/utils/schedule-builder';
 import {
@@ -423,6 +423,7 @@ export default function NightlyPlanPage() {
         onWeekChange={setWeek}
         residents={people}
         unavailability={unavailability}
+        onPerson={(id, p) => setRoster(updateResident(id, p))}
         onMarkOut={markOut}
         onClearOut={clearOut}
         teamIds={teamIds}

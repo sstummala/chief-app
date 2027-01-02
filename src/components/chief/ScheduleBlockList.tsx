@@ -131,7 +131,7 @@ export function ScheduleBlockList({
                     type="button"
                     aria-pressed={on}
                     onClick={() => update(b.id, { half: h, ...(h ? {} : { note: b.note?.replace(/\b(AM|PM)\b( only)?/gi, '').trim() || undefined }) })}
-                    className={'rounded-full border px-2.5 py-0.5 ' + (on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:text-foreground')}
+                    className={'min-h-7 rounded-full border px-3 ' + (on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:text-foreground')}
                   >
                     {h ?? 'All day'}
                   </button>

@@ -92,6 +92,10 @@ async function main() {
   assert.ok(p1.did.some((x) => /Alder/.test(x) && /Birch/.test(x) && /Tuesday 1\/5/.test(x)), p1.did.join('|'));
   assert.ok(d1.check.some((x) => /Birch/.test(x) && /floor/i.test(x)), 'typed text still naming someone is pointed out');
 
+  // The PM pager moves with the swap too (2027-01-02).
+  const split = days.map((d) => (d.dateIso === TUE ? { ...d, draft: { ...d.draft, plan: { ...d.draft.plan, services: { Onc: { ...d.draft.plan.services!.Onc, pagerId: C, pagerPmId: B } } } } } : d));
+  assert.equal(ok([{ type: 'swap', date: TUE, a, b }], split).days[0].after.plan.services!.Onc.pagerPmId, A);
+
   // ── out: off everything that day, and marked out ──
   const p2 = ok([{ type: 'out', date: TUE, person: b }]);
   assert.ok(!JSON.stringify(p2.days[0].after.plan.services).includes(B));

@@ -14,7 +14,7 @@ import { addressesFor, missingAddresses, loadAddressBook, loadOutlookMode, outlo
  * `names` are looked up in the address book; `draft.to` is used as given.
  */
 export function OutlookButton({
-  draft, names = [], size = 'sm', variant = 'outline', label = 'Open in Outlook', onOpen, sensitive = false,
+  draft, names = [], size = 'sm', variant = 'outline', label = 'Open in Outlook', onOpen, sensitive = false, html,
 }: {
   draft: Draft;
   names?: string[];
@@ -25,6 +25,8 @@ export function OutlookButton({
   onOpen?: () => void;
   /** Holds patient initials/MRNs: the text goes by clipboard only, never inside a link. */
   sensitive?: boolean;
+  /** The formatted copy, when the message has its own layout (the whole-week email). */
+  html?: (text: string) => string;
 }) {
   async function open() {
     onOpen?.();
@@ -39,7 +41,7 @@ export function OutlookButton({
     if (sensitive || tooLong(d)) {
       if (!await copyText(d.body, sensitive
         ? 'It has patient initials and MRNs, so it is on your clipboard. Press ⌘V in Outlook, and send it encrypted.'
-        : 'It is too long for a link, so it is on your clipboard. Press ⌘V in Outlook.')) return;
+        : 'It is too long for a link, so it is on your clipboard. Press ⌘V in Outlook.', html)) return;
       href = outlookHref(d, mode, PASTE_NOTE);
     }
     const missing = missingAddresses(people, book);

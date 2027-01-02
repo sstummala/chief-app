@@ -13,7 +13,7 @@ import { blocksFor } from './chief-emails';
 import { myBlocks } from './evaluations';
 import { rotationMatches, sameName, type MasterSchedule } from './master-schedule';
 import { serviceDay } from './nightly-plan';
-import { orName, type DayPlan, type ScheduleResident } from './schedule-builder';
+import { clinicName, orName, type DayPlan, type ScheduleResident } from './schedule-builder';
 import type { ChiefService } from './team-sync';
 
 export interface RotationTeam {
@@ -114,9 +114,14 @@ export function placesFor(plan: DayPlan, services: string[], pagerServices: stri
   const multi = services.length > 1;
   const out: Place[] = [];
   for (const s of services) out.push({ key: `round:${s}`, label: `Rounding${multi ? ` (${s})` : ''}` });
-  for (const s of pagerServices) out.push({ key: `pager:${s}`, label: `Pager${pagerServices.length > 1 ? ` (${s})` : ''}` });
+  for (const s of pagerServices) {
+    const which = pagerServices.length > 1 ? ` (${s})` : '';
+    const { pagerPmId, pagerId } = serviceDay(plan, s);
+    out.push({ key: `pager:${s}`, label: `${pagerPmId && pagerPmId !== pagerId ? 'AM pager' : 'Pager'}${which}` });
+    out.push({ key: `pagerpm:${s}`, label: `PM pager${which}` }, { key: `pagerassist:${s}`, label: `Pager assist${which}` });
+  }
   plan.or.forEach((b, i) => out.push({ key: `or:${b.id}`, label: b.label || b.room ? orName(b) : `OR ${i + 1}` }));
-  plan.clinic.forEach((b, i) => out.push({ key: `clinic:${b.id}`, label: `${b.label || `Clinic ${i + 1}`}${/clinic/i.test(b.label) ? '' : ' clinic'}` }));
+  plan.clinic.forEach((b, i) => out.push({ key: `clinic:${b.id}`, label: clinicName(b, plan.clinic.length > 1 ? `Clinic ${i + 1}` : 'Clinic') }));
   if (overnight) out.push({ key: 'overnight', label: 'Overnight PRN' });
   return out;
 }
@@ -130,6 +135,8 @@ function isAt(plan: DayPlan, key: string, id: string): boolean {
   const [kind, ref] = [key.slice(0, key.indexOf(':') < 0 ? key.length : key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   if (kind === 'round') return !!serviceDay(plan, ref).teamIds?.includes(id);
   if (kind === 'pager') return serviceDay(plan, ref).pagerId === id;
+  if (kind === 'pagerpm') return serviceDay(plan, ref).pagerPmId === id && serviceDay(plan, ref).pagerId !== id;
+  if (kind === 'pagerassist') return serviceDay(plan, ref).pagerBackupId === id;
   if (kind === 'or') return !!plan.or.find((b) => b.id === ref)?.residentIds.includes(id);
   if (kind === 'clinic') return !!plan.clinic.find((b) => b.id === ref)?.residentIds.includes(id);
   if (kind === 'overnight') return plan.overnightId === id;
@@ -143,9 +150,15 @@ export function togglePlace(plan: DayPlan, key: string, id: string): DayPlan {
   const kind = colon < 0 ? key : key.slice(0, colon);
   const ref = key.slice(colon + 1);
   const flip = (ids: string[] = []) => (on ? ids.filter((x) => x !== id) : [...ids, id]);
-  if (kind === 'round' || kind === 'pager') {
+  const spot = ({ pager: 'pagerId', pagerpm: 'pagerPmId', pagerassist: 'pagerBackupId' } as const)[kind as 'pager' | 'pagerpm' | 'pagerassist'];
+  if (kind === 'round' || spot) {
     const s = serviceDay(plan, ref);
-    const next = kind === 'round' ? { ...s, teamIds: flip(s.teamIds) } : { ...s, pagerId: on ? null : id };
+    let next = { ...s, ...(kind === 'round' ? { teamIds: flip(s.teamIds) } : {}) };
+    if (spot) {
+      // One part of a pager per person: picking another part moves them to it.
+      for (const k of ['pagerId', 'pagerPmId', 'pagerBackupId'] as const) if (next[k] === id) next = { ...next, [k]: null };
+      if (!on) next = { ...next, [spot]: id };
+    }
     return { ...plan, services: { ...(plan.services ?? {}), [ref]: next } };
   }
   if (kind === 'or') return { ...plan, or: plan.or.map((b) => (b.id === ref ? { ...b, residentIds: flip(b.residentIds) } : b)) };

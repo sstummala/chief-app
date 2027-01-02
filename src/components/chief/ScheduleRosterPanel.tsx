@@ -64,7 +64,7 @@ export function RegularDays({ r, onChange }: { r: ScheduleResident; onChange: (p
               type="button"
               aria-pressed={on}
               onClick={() => flip(d, h)}
-              className={'rounded border px-1.5 py-0.5 ' + (on ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:text-foreground')}
+              className={'min-h-7 rounded border px-2 ' + (on ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:text-foreground')}
             >
               {WEEKDAY_SHORT[d]} {h}
             </button>
@@ -81,7 +81,7 @@ export function RegularDays({ r, onChange }: { r: ScheduleResident; onChange: (p
               type="button"
               aria-pressed={on}
               onClick={() => onChange({ offWeekdays: on ? r.offWeekdays!.filter((x) => x !== d) : [...(r.offWeekdays ?? []), d] })}
-              className={'rounded border px-1.5 py-0.5 ' + (on ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:text-foreground')}
+              className={'min-h-7 rounded border px-2 ' + (on ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:text-foreground')}
             >
               {WEEKDAY_SHORT[d]}
             </button>

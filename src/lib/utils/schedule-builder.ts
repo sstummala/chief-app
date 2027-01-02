@@ -155,6 +155,13 @@ export function clinicHalfOf(block: Pick<AssignmentBlock, 'half' | 'note' | 'lab
   return am && !pm ? 'AM' : pm && !am ? 'PM' : undefined;
 }
 
+/** A clinic by name with its half day: "Zinnia PM clinic", "PM clinic"; `unnamed` when it has neither. */
+export function clinicName(block: Pick<AssignmentBlock, 'half' | 'note' | 'label'>, unnamed: string): string {
+  const half = clinicHalfOf(block);
+  const where = block.label.replace(/\b(clinic|AM|PM)\b/gi, '').replace(/\s+/g, ' ').trim();
+  return where || half ? [where, half, 'clinic'].filter(Boolean).join(' ') : unnamed;
+}
+
 /** The attendings an OR block is for: "Dood OR" → Dood; "Quill / Marsh OR" → both. */
 export function attendingsOf(block: Pick<AssignmentBlock, 'label'>): string[] {
   return block.label.replace(/\s*\bOR\s*$/, '').split('/').map((s) => s.trim()).filter(Boolean);

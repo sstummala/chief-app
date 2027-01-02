@@ -26,7 +26,7 @@ import { readableLine } from './case-wording';
 import { minutesOf } from './or-paste';
 import {
   attendingsOf, loadWeekSchedule, mondayOf, previousWorkdays, unavailableResidentIdsOn, emptyDayPlan, orName, personTag,
-  clinicDaysOf, clinicHalfOf, clinicHalvesOn, emailName, halvesText, withEmailNames,
+  clinicDaysOf, clinicHalfOf, clinicHalvesOn, clinicName, emailName, halvesText, withEmailNames,
   type DayPlan, type AssignmentBlock, type ScheduleResident, type UnavailabilityStore, type WeekHeader,
   type RotationScheduleConfig, type ServiceDay,
 } from './schedule-builder';
@@ -264,7 +264,7 @@ export function suggestOrTeam(
   const weekday = weekdayOf(dateIso);
   const free = residents.filter((r) =>
     !busy.has(r.id) && !unavailableReason(r, dateIso, unavailability) && clinicHalvesOn(r, weekday).length === 0);
-  const holding = new Set(keepPagersFree ? Object.values(plan.services ?? {}).map((s) => s.pagerId) : []);
+  const holding = new Set(keepPagersFree ? pagerHolders(plan) : []);
   const orDays = (r: ScheduleResident) => (tally.get(r.id)?.or ?? 0) + (holding.has(r.id) ? 1000 : 0);
 
   if (block && needsSenior(block, config)) {
@@ -402,11 +402,11 @@ export function checkDay(
 
   for (const svc of pagerServicesOf(config)) {
     const holder = byId.get(serviceDay(plan, svc).pagerId ?? '');
-    if (!serviceDay(plan, svc).pagerId) checks.push({ level: 'warn', text: `No one is holding the ${svc} pager.` });
+    if (!serviceDay(plan, svc).pagerId) checks.push({ level: 'warn', text: `No one is holding the ${svc} pager${serviceDay(plan, svc).pagerPmId ? ' in the AM' : ''}.` });
     else if (holder) {
       const free = betterPager(plan, svc, dateIso, residents.filter((r) => !postCallIds.includes(r.id)), unavailability, new Map());
       const operating = plan.or.some((b) => b.residentIds.includes(holder.id));
-      const halves = clinicHalvesOn(holder, weekday);
+      const halves = pagerClinic(plan, svc, holder, weekday);
       const busy = operating ? 'is in the OR' : halves.length ? `has ${halvesText(halves)} clinic` : '';
       if (free && busy) checks.push({ level: 'warn', text: `${holder.name} has the ${svc} pager and ${busy}. ${free.name} is ${operating ? 'not in an OR' : 'free'}.` });
       else if (operating) {
@@ -504,6 +504,8 @@ export function checkDay(
     if (holder && why) checks.push({ level: 'warn', text: `${holder.name} holds the ${svc} pager but is ${why}.` });
     if (holder && postCallIds.includes(holder.id)) checks.push({ level: 'warn', text: `${holder.name} holds the ${svc} pager but is post-call today.` });
     const pm = s.pagerPmId ? byId.get(s.pagerPmId) : undefined;
+    const pmHalves = pm && s.pagerPmId !== s.pagerId ? clinicHalvesOn(pm, weekday) : [];
+    if (pm && pmHalves.includes('PM')) checks.push({ level: 'warn', text: `${pm.name} has the ${svc} pager in the PM and has PM clinic.` });
     const pmWhy = pm && unavailableReason(pm, dateIso, unavailability);
     if (pm && pmWhy) checks.push({ level: 'warn', text: `${pm.name} holds the ${svc} pager in the PM but is ${pmWhy}.` });
     if (pm && postCallIds.includes(pm.id)) checks.push({ level: 'warn', text: `${pm.name} holds the ${svc} pager in the PM but is post-call today.` });
@@ -616,9 +618,10 @@ export function clinicLines(plan: DayPlan, residents: ScheduleResident[], dateIs
   const weekday = weekdayOf(dateIso);
   const away = unavailableResidentIdsOn(unavailability, dateIso);
   const groups = new Map<string, string[]>([['AM', []], ['PM', []], ['', []]]);
-  const placed = new Set<string>();
+  /** The half days each person already has from a clinic block. */
+  const placed = new Map<string, Set<string>>();
   for (const b of plan.clinic) {
-    b.residentIds.forEach((id) => placed.add(id));
+    for (const id of b.residentIds) placed.set(id, new Set([...(placed.get(id) ?? []), ...(clinicHalfOf(b) ? [clinicHalfOf(b)!] : ['AM', 'PM'])]));
     // The site, without the words the line already says: "Zinnia clinic" → Zinnia, "PM Clinic" → nothing.
     const where = b.label.replace(/\b(clinic|AM|PM)\b/gi, '').replace(/\s+/g, ' ').replace(/^[\s,:;-]+|[\s,:;-]+$/g, '');
     const note = (b.note ?? '').replace(/\b(AM|PM)\b( only)?/gi, '').replace(/^[\s,;]+|[\s,;]+$/g, '');
@@ -626,8 +629,8 @@ export function clinicLines(plan: DayPlan, residents: ScheduleResident[], dateIs
     groups.get(clinicHalfOf(b) ?? '')!.push(`${names(b.residentIds, byId) || 'No resident/student'}${extra ? ` (${extra})` : ''}`);
   }
   for (const r of residents) {
-    if (away.has(r.id) || placed.has(r.id)) continue;
-    const halves = clinicHalvesOn(r, weekday);
+    if (away.has(r.id)) continue;
+    const halves = clinicHalvesOn(r, weekday).filter((h) => !placed.get(r.id)?.has(h));
     if (!halves.length) continue;
     const last = r.name.trim().split(/\s+/).pop() ?? r.name;
     const written = (t?: string) => !!t && t.toLowerCase().includes(last.toLowerCase()) && /clinic/i.test(t);
@@ -739,10 +742,10 @@ export function dutiesFor(
     }
     if (s.pagerBackupId === r.id) out.push(`${svc} pager assist`);
   }
-  for (const b of plan.clinic) if (b.residentIds.includes(r.id)) out.push(b.label || 'clinic');
+  for (const b of plan.clinic) if (b.residentIds.includes(r.id)) out.push(clinicHalfOf(b) ? clinicName(b, 'clinic') : b.label || 'clinic');
   for (const b of plan.or) if (b.residentIds.includes(r.id)) out.push(orName(b));
-  const halves = clinicHalvesOn(r, weekdayOf(dateIso));
-  if (!why && halves.length && !plan.clinic.some((b) => b.residentIds.includes(r.id))) out.push(`${halvesText(halves)} clinic`);
+  const halves = clinicHalvesOn(r, weekdayOf(dateIso)).filter((h) => !plan.clinic.some((b) => b.residentIds.includes(r.id) && (clinicHalfOf(b) ?? h) === h));
+  if (!why && halves.length) out.push(`${halvesText(halves)} clinic`);
   if (plan.overnightId === r.id) out.push('overnight onc PRN');
   const note = plan.personNotes?.[r.id]?.trim();
   if (note) out.push(note);
@@ -1097,6 +1100,13 @@ export function freePagers(
   return { plan: p, filled };
 }
 
+/** The clinic halves that clash with the first holder's share of the pager: only the morning when someone else takes it at noon. */
+function pagerClinic(plan: DayPlan, svc: string, r: ScheduleResident, weekday: number): ('AM' | 'PM')[] {
+  const s = serviceDay(plan, svc);
+  const split = !!s.pagerPmId && s.pagerPmId !== s.pagerId;
+  return clinicHalvesOn(r, weekday).filter((h) => !split || h === 'AM');
+}
+
 /** Someone suitable for the pager when its holder is in an OR or has continuity clinic that day (then only someone who has neither), or is post-call or away: `residents` are the ones who can work. */
 function betterPager(plan: DayPlan, svc: string, dateIso: string, residents: ScheduleResident[], unavailability: UnavailabilityStore, tally: Map<string, Tally>): ScheduleResident | null {
   const inOr = idsIn(plan.or);
@@ -1104,7 +1114,7 @@ function betterPager(plan: DayPlan, svc: string, dateIso: string, residents: Sch
   if (!holder) return null;
   const there = residents.find((x) => x.id === holder);
   const away = !there || !!unavailableReason(there, dateIso, unavailability);
-  const atClinic = (r: ScheduleResident) => clinicHalvesOn(r, weekdayOf(dateIso)).length > 0;
+  const atClinic = (r: ScheduleResident) => pagerClinic(plan, svc, r, weekdayOf(dateIso)).length > 0;
   if (!away && !inOr.has(holder) && !atClinic(there!)) return null;
   const inClinic = idsIn(plan.clinic);
   const r = suggestPager(plan, svc, dateIso, residents.filter((x) => !inClinic.has(x.id)), unavailability, tally);
