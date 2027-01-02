@@ -22,3 +22,39 @@ export function emailHtml(text: string): string {
   });
   return `<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt">${lines.join('')}</div>`;
 }
+
+const DAY_HEADING = /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),? \d{1,2}\/\d{1,2}$/;
+
+/**
+ * The week email as Outlook bullets (2027-01-01, her sample): Garamond 12pt, each
+ * day's heading in bold, "- " lines as real bullets nested by their indent (the
+ * top ones bold, the cases under a room plain), and the pager label in bold.
+ * Nothing is added or left out.
+ */
+export function weekEmailHtml(text: string): string {
+  const font = 'font-family:Garamond,serif;font-size:12pt;color:black';
+  const out: string[] = [];
+  let depth = 0;
+  const closeTo = (level: number) => { while (depth > level) { out.push('</ul>'); depth--; } };
+  for (const line of text.split('\n')) {
+    const bullet = line.match(/^(\s*)- (.*)$/);
+    if (bullet) {
+      const level = Math.floor(bullet[1].length / 3) + 1;
+      closeTo(level);
+      while (depth < level) { out.push('<ul style="margin-top:0;margin-bottom:0">'); depth++; }
+      const body = escape(bullet[2]);
+      out.push(`<li style="${font}">${level === 1 ? `<b>${body}</b>` : body}</li>`);
+      continue;
+    }
+    closeTo(0);
+    const body = line.trim();
+    const pager = body.match(/^([A-Za-z ]{0,30}Pager):(.*)$/);
+    const html = !body ? '&nbsp;'
+      : DAY_HEADING.test(body) ? `<b>${escape(body)}</b>`
+        : pager ? `<b>${escape(pager[1])}:</b>${escape(pager[2])}`
+          : escape(body);
+    out.push(`<p style="margin:0;${font}">${html}</p>`);
+  }
+  closeTo(0);
+  return `<div style="${font}">${out.join('')}</div>`;
+}

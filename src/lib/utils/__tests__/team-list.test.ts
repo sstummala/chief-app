@@ -158,7 +158,7 @@ assert.ok(weekly.includes('- Students: Rowan Quill, Sage Alder'), weekly);
 assert.ok(!weekly.includes('Vacation this week'), 'said once');
 assert.ok(!/555/.test(weeklyEmail('2027-01-11', master, services, [], settings, loadTeamData()).body), 'no cell numbers when several services are in one email');
 const week = formatWeekEmail({}, { services: ['Beeper'] }, ['2027-01-11'], [], {}, {}, teamRows(beeper, '2027-01-11', '2027-01-17', master, loadTeamData()));
-assert.ok(week.includes('- R2: Cedar (555-123-0001; on vacation'), week);
+assert.ok(week.includes('\nR2: Cedar (555-123-0001; on vacation'), week);
 
 // The nightly plan offers each student on their own days.
 for (const m of ['Hazel', 'Cedar', 'Alder', 'Dogwood']) addResident(m, 1);
